@@ -4,10 +4,10 @@
   "network_passphrase": "Test SDF Network ; September 2015",
   "rpc_url": "https://soroban-testnet.stellar.org",
   "channel": "beta",
-  "deployed_at": "2026-10-22T13:41:43Z",
-  "deployed_ledger": 5330546,
+  "deployed_at": "2026-12-02T18:17:39Z",
+  "deployed_ledger": 6042339,
   "source": {
-    "commit": "c135aca277745434f2abf679edd9868c95204b51",
+    "commit": "e844485f0a5abe460916482b033489a4349eebbd",
     "dirty": false
   },
   "toolchain": {
@@ -23,6 +23,29 @@
     "manager": "GAMPJROHOAW662FINQ4XQOY2ULX5IEGYXCI4SMZYE75EHQBR6PSTJG3M",
     "root": "CAAXJETKPYAATU4HVVQUTE2FFBULNFGZNEOC3MS635U5K3GZLAY2HI4M"
   },
+  "verifiers": {
+    "id": "CCHJ7RWPMO33JB5PS74B64N4LVTWCGLEMH5IAKYCV32X56MXGYLHN5HW",
+    "wasm_hash": "0acc4da2b0b44b70988fe9a3b64b31e7ace166e5a949e9e6846f72c6ce93c055",
+    "admin": "GAMPJROHOAW662FINQ4XQOY2ULX5IEGYXCI4SMZYE75EHQBR6PSTJG3M",
+    "manager": "GAMPJROHOAW662FINQ4XQOY2ULX5IEGYXCI4SMZYE75EHQBR6PSTJG3M",
+    "root": "CAAXJETKPYAATU4HVVQUTE2FFBULNFGZNEOC3MS635U5K3GZLAY2HI4M",
+    "contracts": {
+      "perch-ed25519-verifier": {
+        "version": "10.0.3",
+        "sha256": "019639007ca1ed13cc0a584734eb4deb8e8daba575bd976db17c3b33fe38b7fe",
+        "bytes": 1863,
+        "name": "perch-ed25519-verifier@10.0.3",
+        "address": "CB56PBTP4NNJHBC2MJ25LNQVMUTRB6IUQHM4OZCJIKYB7IQB3MMKXEQI"
+      },
+      "perch-webauthn-verifier": {
+        "version": "0.1.3",
+        "sha256": "5544d316407718809b0b22fd2389dc574d2decc9d3be0992ad0fd7ccdbc25840",
+        "bytes": 11825,
+        "name": "perch-webauthn-verifier@0.1.3",
+        "address": "CB5OHHMFCANLWLHXROFNUA2EBOBR6VCBIIT7YNQD6DM4TFVGBGEFFHTS"
+      }
+    }
+  },
   "zk": {
     "circuit_id": "9e39c41f4f35aad43e64b255dfe3ba13f10e8c9d36d6f56fce23c2d97c0a0b4a",
     "tree_depth": 32,
@@ -30,100 +53,100 @@
   },
   "contracts": {
     "perch-doc-compiler": {
-      "version": "0.3.5",
+      "version": "0.4.0",
       "wasm": "perch_doc_compiler.wasm",
-      "sha256": "2730a7d39d619579bb7873818900fa5f9150d69d49fa1ee3b4a38f61ba768a16",
-      "bytes": 109947,
+      "sha256": "c92b48e47e83c333e24db25873418857c255569ff154b53c1e6a27f3a516405e",
+      "bytes": 117026,
       "tier": 0,
       "pins": {},
-      "address": "CAYCPM5O6SGGAZOCCAUJ27CZZ7SMHU4VYSA25ZHDMGKILP4Z5RGF467E"
+      "address": "CB66WZHQ5XH6BERTN45BYRGTM2GXOQ2ZZMFTJ7IYB4E4K2PLMOAEEXE4"
     },
     "perch-interpreter": {
-      "version": "0.1.6",
+      "version": "0.2.0",
       "wasm": "perch_interpreter.wasm",
-      "sha256": "f884913eba4a9491f8bcf89d1a687381c7c0699b148f98f8dc344e9a6223b26e",
-      "bytes": 17999,
+      "sha256": "668a8ea48deb16a54448435f4576dce09fe85b0b573c042eef54ac5b0bcf6e45",
+      "bytes": 19031,
       "tier": 0,
       "pins": {},
-      "address": "CBOGVUQWY5G7BP7OWEJX3Z5PSZLYJXHM54A7OEMXQQ7ZO4GHHM4WCEAP"
+      "address": "CC6HX5JUB326BHVXKUQYHBCLIOUD6XL7DMVWTL5GVP6QCYLH3JZ42GYC"
     },
     "perch-spending-limit": {
-      "version": "0.1.4",
+      "version": "0.1.5",
       "wasm": "perch_spending_limit.wasm",
-      "sha256": "8c043dcc24f944d7c3e349fb5fd83cedba4a9124b5791b625bd76b520b0f4a80",
-      "bytes": 12923,
+      "sha256": "05fc411729f6f727f1a7839ddd5988ef6b369f1a2f63c8ed54829e518eb83647",
+      "bytes": 13945,
       "tier": 0,
       "pins": {},
-      "address": "CAG3IDO3FXE2HQVQHRGRBKWGL2IPAA2V6B3UMHES4ZUNS7OEV646HYV5"
+      "address": "CBFXAZBNU47SW7TFPVUNBIBTYMKLO5VEGWJTKAMDRHAB2XE3FO4OAW4N"
     },
     "perch-ed25519-verifier": {
-      "version": "10.0.2",
+      "version": "10.0.3",
       "wasm": "perch_ed25519_verifier.wasm",
-      "sha256": "defdab3434b361272c2461a174b94271a49e67fa0a6714b53689aca32e8d1592",
+      "sha256": "019639007ca1ed13cc0a584734eb4deb8e8daba575bd976db17c3b33fe38b7fe",
       "bytes": 1863,
       "tier": 0,
       "pins": {},
-      "address": "CC7ZFUIENDZPX3C7R4XTA4LG3PCLJM63UGAFYW5XKN35ACIKHZPEDXOG"
+      "address": "CAMUVWZGKEIGKDYQE55X4X4GRITEDW3BOFYWQSG6GGPOD4KBQF7HUUSS"
     },
     "perch-webauthn-verifier": {
-      "version": "0.1.2",
+      "version": "0.1.3",
       "wasm": "perch_webauthn_verifier.wasm",
-      "sha256": "f2e1dfce8c496be6d318045bc5a24ac5eb799ada837f92e8032ec953f1994230",
+      "sha256": "5544d316407718809b0b22fd2389dc574d2decc9d3be0992ad0fd7ccdbc25840",
       "bytes": 11825,
       "tier": 0,
       "pins": {},
-      "address": "CDEV5YPS5IITPLQPYTKJGWBNZ2YZ7FQZIJNSHUMJRBE4QWYK2IVK4EJT"
+      "address": "CD5KNZFUMGDZWFBPQPI5WEGBBRF7YYR2CVSYNF6BRSWCAHPQJW7LCQ4S"
     },
     "perch-zk-pool": {
-      "version": "0.1.4",
+      "version": "0.2.0",
       "wasm": "perch_zk_pool.wasm",
-      "sha256": "985660d4a6d6baa31a863158e89b8cbecc37cececd7104382172a1805b7289d5",
-      "bytes": 47959,
+      "sha256": "6960dc976a75366829d2a1dfd90654c713b4cd1c12324bf352fb45e4b754a2a1",
+      "bytes": 27027,
       "tier": 0,
       "pins": {},
-      "address": "CASXCXSBIG6ECB3LO4LCEW6SZIFHZDTJ3PFOZJK5JI56VKXLSZY6J67P"
+      "address": "CCJJXQNCLJCSOZ3NLN3XEXM7W2GOW4KNDVUBSRU64NRQX67LXNF5OVWC"
     },
     "perch-zk-adapter": {
-      "version": "0.1.4",
+      "version": "0.2.0",
       "wasm": "perch_zk_adapter.wasm",
-      "sha256": "95869bab4b89e5a4306ffe0d7a9e91931a56518ef18b3f61e95df86145dda63e",
-      "bytes": 69803,
+      "sha256": "cd9ac55d7cafa9c544c4b6e6b5e45e3c767cde99885aef78a8965d752edfd6b8",
+      "bytes": 57020,
       "tier": 0,
       "pins": {},
-      "address": "CDWVAUSTU2DHBBWANQKGSHCXFK5C46WMUEMWRBOV2LBVXQGK4PGIFBQS"
+      "address": "CB4YSTHEO4BVLH4F3XOZM5RFSFQREMM56V2L7A6SK5CGB6SLQCN7PKOB"
     },
     "perch-recovery": {
-      "version": "0.1.5",
+      "version": "0.2.0",
       "wasm": "perch_recovery.wasm",
-      "sha256": "daaf09d9f73f6890753572b33a5c41a22c2ebf0e9ce29593e8407ff858844eb8",
-      "bytes": 68263,
+      "sha256": "59efda3e745244965c3139ca87bd7cb4a7f1d0868504833da57326c65485bf43",
+      "bytes": 68087,
       "tier": 0,
       "pins": {},
-      "address": "CBOFO5KWQKCZ7LBS4LDIYXA6LGZSUSA6JKOHHBBL64KQNZLPGDJ252FT"
+      "address": "CAPP4XYVRWUNXTE44MICR5NV33MJE32JHQM732V3QGS3Z3VZ6MCDLMWB"
     },
     "perch-account": {
-      "version": "0.5.1",
+      "version": "0.6.0",
       "wasm": "perch_account.wasm",
-      "sha256": "2c976bfd98678f3b6fcf5514420a81ef5e5b9fc1c5b6c60ec6f2dd64448479d5",
-      "bytes": 70702,
+      "sha256": "b7cbceb23296d8fb4ee06f1aa4fbf05ca2b92479019e498c2f610ecf2581215c",
+      "bytes": 109905,
       "tier": 1,
       "pins": {
-        "perch-doc-compiler": "2730a7d39d619579bb7873818900fa5f9150d69d49fa1ee3b4a38f61ba768a16",
-        "perch-interpreter": "f884913eba4a9491f8bcf89d1a687381c7c0699b148f98f8dc344e9a6223b26e",
-        "perch-spending-limit": "8c043dcc24f944d7c3e349fb5fd83cedba4a9124b5791b625bd76b520b0f4a80"
+        "perch-doc-compiler": "c92b48e47e83c333e24db25873418857c255569ff154b53c1e6a27f3a516405e",
+        "perch-interpreter": "668a8ea48deb16a54448435f4576dce09fe85b0b573c042eef54ac5b0bcf6e45",
+        "perch-spending-limit": "05fc411729f6f727f1a7839ddd5988ef6b369f1a2f63c8ed54829e518eb83647"
       }
     },
     "perch-account-factory": {
-      "version": "0.3.1",
+      "version": "0.4.0",
       "wasm": "perch_account_factory.wasm",
-      "sha256": "6b434991d983063c92a47ba1573514f46e5c2ecb184d8c654af60a637ccd3fc2",
-      "bytes": 4533,
+      "sha256": "f81e560fc672a15acdcb51410048b37769283b9ee3631a0dc579a1c689302503",
+      "bytes": 4605,
       "tier": 2,
       "pins": {
-        "perch-account": "2c976bfd98678f3b6fcf5514420a81ef5e5b9fc1c5b6c60ec6f2dd64448479d5",
-        "perch-webauthn-verifier": "f2e1dfce8c496be6d318045bc5a24ac5eb799ada837f92e8032ec953f1994230"
+        "perch-account": "b7cbceb23296d8fb4ee06f1aa4fbf05ca2b92479019e498c2f610ecf2581215c",
+        "perch-webauthn-verifier": "5544d316407718809b0b22fd2389dc574d2decc9d3be0992ad0fd7ccdbc25840"
       },
-      "address": "CC7QOMXP6IJRBE6APO7FVCBCPJTDHP3USE3XSQF7AAXWSJ2DZWDV3YXK"
+      "address": "CAWQ35Q5J56MKE47KIEDUNJ63W2NFRWVY3FLUGLZRXAGJTT2BTENDIZB"
     }
   }
 }

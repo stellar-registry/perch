@@ -670,6 +670,13 @@ jobs:
     uses: ./.github/workflows/nido-dispatch.yml
     with:
       tag: ${{ needs.detect-releases.outputs.artifacts_tag || needs.npm-recovery-plan.outputs.artifacts_tag }}
+    # Only the Nido app's two secrets, by name: a called workflow sees no
+    # secret its caller does not pass. This job has no environment, so these
+    # resolve empty here; nido-dispatch.yml's dispatch job binds the network's
+    # environment, whose secrets of the same names take precedence.
+    secrets:
+      PERCH_NIDO_SYNC_CLIENT_ID: ${{ secrets.PERCH_NIDO_SYNC_CLIENT_ID }}
+      PERCH_NIDO_SYNC_PRIVATE_KEY: ${{ secrets.PERCH_NIDO_SYNC_PRIVATE_KEY }}
 
   # ── Constructorless contract publishes ────────────────────────────────────
   # The generic, contract-agnostic half: any released infra contract in the

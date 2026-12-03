@@ -38,6 +38,13 @@ on:
         description: The perch-artifacts-v<version> tag the calling release run published
         required: true
         type: string
+    # Declared so release.yml can pass them; the dispatch job's environment
+    # (testnet/mainnet) supplies the values.
+    secrets:
+      PERCH_NIDO_SYNC_CLIENT_ID:
+        required: false
+      PERCH_NIDO_SYNC_PRIVATE_KEY:
+        required: false
   # Re-send by hand, e.g. after the secrets were added or a Nido-side receiver
   # failure: the network's manifest in the latest perch-artifacts release.
   # Runs only from main (enforced in `plan`).

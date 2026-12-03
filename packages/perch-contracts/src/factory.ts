@@ -5,7 +5,7 @@
 // deployments/testnet.json. Regenerate with scripts/bindings-contracts.sh.
 
 /** sha256 of the wasm these bindings were generated from. */
-export const WASM_SHA256 = "6b434991d983063c92a47ba1573514f46e5c2ecb184d8c654af60a637ccd3fc2";
+export const WASM_SHA256 = "f81e560fc672a15acdcb51410048b37769283b9ee3631a0dc579a1c689302503";
 
 import { Buffer } from "buffer";
 import { Address } from "@stellar/stellar-sdk";
@@ -53,7 +53,8 @@ export interface Client {
    * Construct and simulate a create transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
    * Deploy an account whose constructor installs `admin_signers` as its
    * admin rule, at [`Self::address_of`], and emit `AccountCreated`.
-   * Permissionless. Fails if that account already exists.
+   * Permissionless. Fails if that account already exists, or if an
+   * external signer's verifier is not one `perch/verifiers` deployed.
    */
   create: ({salt, admin_signers}: {salt: Buffer, admin_signers: Array<Signer>}, options?: MethodOptions) => Promise<AssembledTransaction<string>>
 
@@ -122,7 +123,7 @@ export class Client extends ContractClient {
   constructor(public readonly options: ContractClientOptions) {
     super(
       new ContractSpec([ "AAAABQAAAC5FbWl0dGVkIGZvciBldmVyeSBhY2NvdW50IHRoZSBmYWN0b3J5IGNyZWF0ZXMuAAAAAAAAAAAADkFjY291bnRDcmVhdGVkAAAAAAABAAAAD2FjY291bnRfY3JlYXRlZAAAAAADAAAAAAAAAAdhY2NvdW50AAAAABMAAAABAAAAAAAAAARzYWx0AAAD7gAAACAAAAAAAAAAAAAAAA1hZG1pbl9zaWduZXJzAAAAAAAD6gAAB9AAAAAGU2lnbmVyAAAAAAAAAAAAAg==",
-        "AAAAAAAAALlEZXBsb3kgYW4gYWNjb3VudCB3aG9zZSBjb25zdHJ1Y3RvciBpbnN0YWxscyBgYWRtaW5fc2lnbmVyc2AgYXMgaXRzCmFkbWluIHJ1bGUsIGF0IFtgU2VsZjo6YWRkcmVzc19vZmBdLCBhbmQgZW1pdCBgQWNjb3VudENyZWF0ZWRgLgpQZXJtaXNzaW9ubGVzcy4gRmFpbHMgaWYgdGhhdCBhY2NvdW50IGFscmVhZHkgZXhpc3RzLgAAAAAAAAZjcmVhdGUAAAAAAAIAAAAAAAAABHNhbHQAAAPuAAAAIAAAAAAAAAANYWRtaW5fc2lnbmVycwAAAAAAA+oAAAfQAAAABlNpZ25lcgAAAAAAAQAAABM=",
+        "AAAAAAAAAQREZXBsb3kgYW4gYWNjb3VudCB3aG9zZSBjb25zdHJ1Y3RvciBpbnN0YWxscyBgYWRtaW5fc2lnbmVyc2AgYXMgaXRzCmFkbWluIHJ1bGUsIGF0IFtgU2VsZjo6YWRkcmVzc19vZmBdLCBhbmQgZW1pdCBgQWNjb3VudENyZWF0ZWRgLgpQZXJtaXNzaW9ubGVzcy4gRmFpbHMgaWYgdGhhdCBhY2NvdW50IGFscmVhZHkgZXhpc3RzLCBvciBpZiBhbgpleHRlcm5hbCBzaWduZXIncyB2ZXJpZmllciBpcyBub3Qgb25lIGBwZXJjaC92ZXJpZmllcnNgIGRlcGxveWVkLgAAAAZjcmVhdGUAAAAAAAIAAAAAAAAABHNhbHQAAAPuAAAAIAAAAAAAAAANYWRtaW5fc2lnbmVycwAAAAAAA+oAAAfQAAAABlNpZ25lcgAAAAAAAQAAABM=",
         "AAAAAAAAAF1UaGUgZmFjdG9yeSdzIGludGVyZmFjZSB2ZXJzaW9uIChbYFZFUlNJT05gXSkuIEEgbmV3IHZlcnNpb24gaXMgYQpuZXcgd2FzbSBhbmQgYSBuZXcgYWRkcmVzcy4AAAAAAAAHdmVyc2lvbgAAAAAAAAAAAQAAAAQ=",
         "AAAAAAAAAERUaGUgYWRkcmVzcyBbYFNlbGY6OmNyZWF0ZWBdIGRlcGxveXMgZm9yIGBzYWx0YCBhbmQgYGFkbWluX3NpZ25lcnNgLgAAAAphZGRyZXNzX29mAAAAAAACAAAAAAAAAARzYWx0AAAD7gAAACAAAAAAAAAADWFkbWluX3NpZ25lcnMAAAAAAAPqAAAH0AAAAAZTaWduZXIAAAAAAAEAAAAT",
         "AAAAAAAAAFhEZXBsb3kgYW4gYWNjb3VudCBhZG1pbmlzdGVyZWQgYnkgb25lIHBhc3NrZXksIHZlcmlmaWVkIGJ5IHRoZSBwaW5uZWQKV2ViQXV0aG4gdmVyaWZpZXIuAAAADmNyZWF0ZV9wYXNza2V5AAAAAAACAAAAAAAAAARzYWx0AAAD7gAAACAAAAAAAAAACGtleV9kYXRhAAAADgAAAAEAAAAT",

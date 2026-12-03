@@ -5,7 +5,7 @@
 // deployments/testnet.json. Regenerate with scripts/bindings-contracts.sh.
 
 /** sha256 of the wasm these bindings were generated from. */
-export const WASM_SHA256 = "f2e1dfce8c496be6d318045bc5a24ac5eb799ada837f92e8032ec953f1994230";
+export const WASM_SHA256 = "5544d316407718809b0b22fd2389dc574d2decc9d3be0992ad0fd7ccdbc25840";
 
 import { Buffer } from "buffer";
 import { Address } from "@stellar/stellar-sdk";

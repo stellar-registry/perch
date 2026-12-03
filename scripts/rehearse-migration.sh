@@ -82,7 +82,9 @@
 #   --out      where everything lands (default target/rehearse-migration):
 #              <network>/ for each fork's report, logs and manifest, and
 #              release/ for the scratch clone, the versions and the tier-0
-#   --bootstrap-only   steps 1, 2 and 5
+#   --bootstrap-only   steps 1, 2 and 5. Also what a run does when release-pr
+#              would bump nothing (for example right after a deploy
+#              PR): it says so in summary.md and exits 0 if those pass
 #   --accept-known-gaps   for a local run or an inspection: a bridged known
 #              gap is a warning and the exit status 0. The workflow never
 #              passes it. REHEARSE_ACCEPT_KNOWN_GAPS=verifiers does the same
@@ -246,11 +248,11 @@ release_versions() {
     done
 }
 
-# The release commit, built once for both networks: a scratch clone of this
-# checkout (HEAD and its uncommitted changes) with the release PR's bumps,
-# and each released ALLOW-listed tier-0 built from it.
-prepare_release() {
-    local head f c cur next moved
+# The scratch clone of HEAD with stellar-registry/perch's release tags, and
+# the versions release-pr would bump there ($rel/versions, empty when
+# nothing is releasable). Run once, before the forks.
+clone_release() {
+    local head
     rm -rf "$rel"
     mkdir -p "$rel/dist" "$rel/build"
     head="$(git -C "$REPO" rev-parse HEAD)"
@@ -261,7 +263,14 @@ prepare_release() {
     git -C "$src" fetch --quiet --force "$RELEASES_REPO" 'refs/tags/*:refs/tags/*' \
         || die "release: cannot fetch $RELEASES_REPO's release tags"
     release_versions >"$rel/versions"
-    [ -s "$rel/versions" ] || die "release: release-pr would bump nothing at $head: there is no release to rehearse"
+}
+
+# The release commit, built once for both networks: the scratch clone
+# (HEAD and this checkout's uncommitted changes) with the release PR's
+# bumps, and each released ALLOW-listed tier-0 built from it.
+prepare_release() {
+    local f c cur next moved
+    [ -s "$rel/versions" ] || die "release: release-pr would bump nothing: there is no release to rehearse"
     log "release: release-pr's bumps: $(awk '{printf "%s%s %s -> %s", sep, $1, $2, $3; sep=", "}' "$rel/versions")"
     note "Release versions (release-pr's, at $(git -C "$src" rev-parse --short HEAD)): $(awk '{printf "%s%s %s → %s", sep, $1, $2, $3; sep=", "}' "$rel/versions")"
 
@@ -894,6 +903,20 @@ fork_report_check() {
     note "Fork report: passed; $(jq -r '.report.fees | "\(.transactions) transactions (\(.applied) applied, \(.failed) failed, \(.rejected) rejected), \(.total_charged / 10000000) XLM charged"' <<<"$report"); ${#labels[@]} overrides, all listed; no replayable signatures"
     log "$network: passed. $(jq -r '.report.fees | "\(.transactions) transactions (\(.applied) applied, \(.failed) failed, \(.rejected) rejected), \(.total_charged / 10000000) XLM charged"' <<<"$report"); overrides: ${#labels[@]}, all listed; no replayable signatures"
 }
+
+# Nothing releasable, as right after a deploy(<network>) PR records the last
+# release while main has not moved on: there is no release or consumer step
+# to rehearse, so rehearse the bootstrap alone (as --bootstrap-only) rather
+# than fail. Decided by what release-pr would bump, not by the branch: a
+# deploy PR tested against a main that has moved on still rehearses a release.
+if ! $bootstrap_only; then
+    clone_release
+    if [ ! -s "$rel/versions" ]; then
+        log "release: release-pr would bump nothing at $(git -C "$src" rev-parse --short HEAD): rehearsing the bootstrap only"
+        note "Release: release-pr would bump nothing at $(git -C "$src" rev-parse --short HEAD), so steps 3 and 4 are skipped, as with --bootstrap-only"
+        bootstrap_only=true
+    fi
+fi
 
 for n in "${networks[@]}"; do rehearse "$n"; done
 stop_servers

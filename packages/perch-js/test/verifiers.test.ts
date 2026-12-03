@@ -76,10 +76,25 @@ describe('perch/verifiers', () => {
     // crates/integration-tests/tests/registry_path.rs pins the same ids.
     expect(verifierRegistryId(TESTNET)).toBe('CCHJ7RWPMO33JB5PS74B64N4LVTWCGLEMH5IAKYCV32X56MXGYLHN5HW');
     expect(verifierRegistryId(MAINNET)).toBe('CCDCKRUV4W4DQYBWFWT4FNQ2QXQPGUQ7EXOZHIHSSLB6YJHMLHPMGDPH');
-    // scripts/derive-id.py content <testnet perch/verifiers> <webauthn hash>.
+    // A fixed vector, so a redeploy that moves the committed pin cannot break
+    // it: scripts/derive-id.py content <testnet perch/verifiers> <this hash>.
+    expect(
+      verifierAddress(TESTNET, 'f2e1dfce8c496be6d318045bc5a24ac5eb799ada837f92e8032ec953f1994230'),
+    ).toBe('CDMTSU5TO2EGN4Q76N376L3DX4MXGEDI6PVNXIWBDEUIFX74Y6PO2JMQ');
+  });
+
+  it('derives the webauthn verifier address the testnet deployment records', () => {
+    // Read from the committed pin and deployments/testnet.json, not hardcoded,
+    // so the deploy(testnet) PR that moves both keeps this passing.
+    const manifest = JSON.parse(readFileSync(resolve(here, '../../../deployments/testnet.json'), 'utf8'));
+    const recorded = manifest.verifiers?.contracts?.['perch-webauthn-verifier'];
+    // A deployment from before perch/verifiers existed records no verifiers
+    // registry, so there is no address to compare.
+    if (!recorded) return;
+    expect(manifest.verifiers.id).toBe(verifierRegistryId(TESTNET));
     const hash = readFileSync(resolve(here, '../../../crates/perch-account-factory/wasm/perch-webauthn-verifier.sha256'), 'utf8').trim();
-    expect(hash).toBe('f2e1dfce8c496be6d318045bc5a24ac5eb799ada837f92e8032ec953f1994230');
-    expect(verifierAddress(TESTNET, hash)).toBe('CDMTSU5TO2EGN4Q76N376L3DX4MXGEDI6PVNXIWBDEUIFX74Y6PO2JMQ');
+    expect(hash).toBe(recorded.sha256);
+    expect(verifierAddress(TESTNET, hash)).toBe(recorded.address);
   });
 
   it('resolves a name through the registry the caller reads', async () => {

@@ -279,24 +279,52 @@ Each name is then bound to the perch-author account, and every later version
 publishes with the delegate alone. Finally set `vars.PERCH_DEPLOY_STACK=true`
 so the `deploy-stack` jobs run on the next release.
 
-`perch-mldsa-verifier` is tagged but not allow-listed for now: it is built
-on soroban-sdk 30, which only stellar-cli 30 builds, and the attested build
-(`contract-release.yml`) is older, so its releases publish nothing until that
-builder moves and it is allow-listed again. The script does not bind it
-either: it takes its names from the tier-0 an author's `apply_doc` needs and
-from the deployment manifest, and the ML-DSA verifier is in neither. So
-before its first release publishes into a registry, the manager binds the
-name there by hand, the way `names` binds a stack name:
+`perch-mldsa-verifier` is allow-listed too, but the script does not bind it:
+it takes its names from the tier-0 an author's `apply_doc` needs and from the
+deployment manifest, and the ML-DSA verifier is in neither. So before its
+first release publishes into a registry, the manager binds the name there by
+hand, the way `names` binds a stack name:
 
 ```sh
-stellar contract invoke --id <registry> --network <network> --source-account <manager> -- \
+# Dry run first: --send=no simulates it, and needs only the manager's address.
+stellar contract invoke --id <registry> --network <network> --source-account <manager> --send=no -- \
   publish_hash --wasm_name perch-mldsa-verifier --author <perch author> \
   --wasm_hash "$(printf %s perch-bootstrap:perch-mldsa-verifier | shasum -a 256 | cut -d' ' -f1)" \
   --version 0.0.0
+# Then the same call without --send=no, signed by the manager.
 ```
 
 A release that publishes first fails that leg with `#12 ManagerRequired`; its
 tag stays, and a `publish_tag` dispatch publishes it once the name is bound.
+Testnet's `perch/constructorless` already binds it to the perch author (its
+0.1.1 release published there), so this is for a registry that does not.
+
+The release publishes the ML-DSA verifier only into `perch/constructorless`.
+A document's `verifier-name` resolves in `perch/verifiers`
+(`crates/*/wasm/verifiers.path`), and no release job publishes the ML-DSA
+verifier there. So that registry's manager publishes each version there
+by hand, the way `seed-verifiers` publishes the stack's verifiers: the
+attested release asset's hash, authored by the perch author, then a
+permissionless `deploy_stateless` at its content address. Testnet first.
+
+```sh
+V=$(scripts/derive-id.py registry "<network passphrase>" crates/perch-smart-account/wasm/verifiers.path)
+gh release download perch-mldsa-verifier-v<version> -R stellar-registry/perch -p '*.wasm'
+gh attestation verify perch-mldsa-verifier_v<version>.wasm --owner stellar-registry \
+  --signer-workflow stellar-registry/actions/.github/workflows/contract-release.yml --source-ref refs/heads/main
+H=$(shasum -a 256 perch-mldsa-verifier_v<version>.wasm | cut -d' ' -f1)
+# The code must be on the network: the publish leg into perch/constructorless
+# uploaded it. Dry run, then the same call without --send=no, signed by the manager:
+stellar contract invoke --id "$V" --network <network> --source-account <manager> --send=no -- \
+  publish_hash --wasm_name perch-mldsa-verifier --author <perch author> --wasm_hash "$H" --version <version>
+# Anyone, once that has landed:
+stellar contract invoke --id "$V" --network <network> --source-account <any funded account> -- \
+  deploy_stateless --wasm_name perch-mldsa-verifier --version '"<version>"'
+# Check: the name resolves to H, and the instance is at its content address.
+stellar contract invoke --id "$V" --network <network> --source-account <manager> --send=no -- \
+  fetch_hash --wasm_name perch-mldsa-verifier --version '"<version>"'
+scripts/derive-id.py content "$V" "$H" "<network passphrase>"
+```
 
 ### Registry migration
 
@@ -686,7 +714,7 @@ environment's reviewer approves. A dispatch is a dry run unless
 
 | Input | |
 | --- | --- |
-| `publish_tags` | release tags of allow-listed contracts (`perch-interpreter`, `perch-doc-compiler`, `perch-ed25519-verifier`, `perch-spending-limit`), separated by spaces |
+| `publish_tags` | release tags of allow-listed contracts (`perch-interpreter`, `perch-doc-compiler`, `perch-ed25519-verifier`, `perch-spending-limit`, `perch-mldsa-verifier`), separated by spaces |
 | `stack_tag` | the release tag of a recovery-stack contract; mainnet gets the stack the testnet deployment from its commit runs |
 | `dry_run` | default on: run every check, simulate each transaction a real run would send, and print it with its fee; submit nothing and open no PR |
 

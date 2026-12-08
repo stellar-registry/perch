@@ -14,7 +14,7 @@ name: Release
 #      `constructorless-publish`) — a generic, contract-AGNOSTIC fan-out:
 #      whichever infra contracts this run released (the ALLOW list in
 #      publish-plan: perch-interpreter, perch-doc-compiler,
-#      perch-ed25519-verifier, perch-spending-limit) are
+#      perch-ed25519-verifier, perch-spending-limit, perch-mldsa-verifier) are
 #      each built+attested and published + `deploy_stateless`'d
 #      (content-addressed, salt = wasm_hash) into perch's testnet registry via
 #      the reusable stellar-registry/actions workflows (contract-release →
@@ -746,16 +746,12 @@ jobs:
           # pin order (reusing these allow-listed tier-0 bytes for the account's
           # pins) and records the deployment manifest. That job stays gated off
           # until the manager's one-time initial publish of each new name.
-          # perch-mldsa-verifier is tagged too (CONTRACTS) but held out: it is
-          # built on soroban-sdk 30, which needs stellar-cli 30 to build, and
-          # contract-release.yml's scaffold build is older. Allow-list it again
-          # once that builder is on stellar-cli 30.
-          ALLOW='["perch-interpreter","perch-doc-compiler","perch-ed25519-verifier","perch-spending-limit"]'
+          ALLOW='["perch-interpreter","perch-doc-compiler","perch-ed25519-verifier","perch-spending-limit","perch-mldsa-verifier"]'
           if [ -n "$DISPATCH_TAG" ]; then
             # Strict allow-list regex, not a prefix glob: the tag and the package
             # parsed from it flow into later `run:` shells and perch-deploy args,
             # so anything beyond exact <pkg>-v<semver> shape is rejected.
-            if [[ "$DISPATCH_TAG" =~ ^(perch-interpreter|perch-doc-compiler|perch-ed25519-verifier|perch-spending-limit)-v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+            if [[ "$DISPATCH_TAG" =~ ^(perch-interpreter|perch-doc-compiler|perch-ed25519-verifier|perch-spending-limit|perch-mldsa-verifier)-v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
               matrix=$(jq -cn \
                 --arg p "${BASH_REMATCH[1]}" --arg t "$DISPATCH_TAG" --arg v "${BASH_REMATCH[2]}" \
                 '[{package: $p, tag: $t, version: $v}]')
@@ -1023,7 +1019,8 @@ jobs:
       STELLAR_RPC_URL: https://soroban-testnet.stellar.org
       STELLAR_NETWORK_PASSPHRASE: "Test SDF Network ; September 2015"
       # The ALLOW-listed tier-0 to reuse (published by the constructorless jobs,
-      # not rebuilt here): publish-plan's ALLOW list.
+      # not rebuilt here): publish-plan's ALLOW list but perch-mldsa-verifier,
+      # which no stack contract pins and the stack does not deploy.
       REUSE: "perch-doc-compiler perch-interpreter perch-spending-limit perch-ed25519-verifier"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

@@ -909,9 +909,10 @@ fork_report_check() {
 # to rehearse, so rehearse the bootstrap alone (as --bootstrap-only) rather
 # than fail. Decided by what release-pr would bump, not by the branch: a
 # deploy PR tested against a main that has moved on still rehearses a release.
-# The same holds when every bump is a contract release.yml only tags (one in
-# neither ALLOW nor DEPLOY_SET, as perch-mldsa-verifier while the attested
-# build cannot build it): that release publishes and deploys nothing.
+# The same holds when the release bumps no recovery-stack contract (none in
+# DEPLOY_SET): steps 3 and 4 rehearse the stack deploy and what consumers
+# read of its manifest, and such a release, at most an infra publish,
+# deploys no stack (deploy-plan skips it).
 if ! $bootstrap_only; then
     clone_release
     at="$(git -C "$src" rev-parse --short HEAD)"
@@ -919,10 +920,10 @@ if ! $bootstrap_only; then
         log "release: release-pr would bump nothing at $at: rehearsing the bootstrap only"
         note "Release: release-pr would bump nothing at $at, so steps 3 and 4 are skipped, as with --bootstrap-only"
         bootstrap_only=true
-    elif ! awk '{print $1}' "$rel/versions" | grep -qxF -f <(tr ' ' '\n' <<<"$ALLOW $DEPLOY_SET" | grep .); then
+    elif ! awk '{print $1}' "$rel/versions" | grep -qxF -f <(tr ' ' '\n' <<<"$DEPLOY_SET" | grep .); then
         tagged="$(awk '{printf "%s%s %s -> %s", sep, $1, $2, $3; sep=", "}' "$rel/versions")"
-        log "release: release-pr would bump only $tagged at $at, which no publish or deploy job takes: rehearsing the bootstrap only"
-        note "Release: release-pr would bump only $tagged at $at, tagged but neither published nor deployed, so steps 3 and 4 are skipped, as with --bootstrap-only"
+        log "release: release-pr would bump only $tagged at $at, no recovery-stack contract: rehearsing the bootstrap only"
+        note "Release: release-pr would bump only $tagged at $at, no recovery-stack contract, so no stack deploys and steps 3 and 4 are skipped, as with --bootstrap-only"
         bootstrap_only=true
     fi
 fi

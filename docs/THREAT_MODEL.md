@@ -239,8 +239,8 @@ accounts use ZK recovery is out of scope.
      (audit scope, "Deployment provenance").
    - **Dependencies.** rule-core is a git dependency at a fixed rev; the
      OZ fork is a fork of a fork (bitswell-hq/theahaco__stellar-contracts-OZ
-     `42089fc`), now linked only by the verifiers, interpreter, spending
-     limit, and off-chain tools. Five crates are pinned to git commits that
+     `42089fc`), now linked only by the WebAuthn and ed25519 verifiers,
+     interpreter, spending limit, and off-chain tools. Five crates are pinned to git commits that
      move them to soroban-sdk 29 (`soroban-sdk-tools`, `soroban-poseidon`,
      `soroban-flux`, `registry-traits`, `admin-sep`); each is a change to
      third-party code not yet released upstream, and the comment on its pin

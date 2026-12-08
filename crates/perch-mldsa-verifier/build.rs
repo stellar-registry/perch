@@ -1,13 +1,12 @@
-// The contract's wasm gets a 256 KiB stack instead of rustc's 1 MiB default.
-// Every cross-contract call instantiates a fresh VM and is charged its whole
-// initial linear memory (docs/recovery/budgets.md, "Wasm stack"), but the
-// other contracts' 64 KiB is too small here: fips204 verifies with no
-// allocation, so the expanded public-key matrix and the signature's vectors
-// all live on the stack. Measured on 2026-10-22 (rustc 1.97.1), `verify`
-// traps at 120 KiB and passes at 122 KiB, and its stack use does not depend
-// on its input; like the ZK adapter, this links more than twice that.
+// The contract's wasm gets a 64 KiB stack instead of rustc's 1 MiB default,
+// as the other contracts do: every cross-contract call instantiates a fresh VM
+// and is charged its whole initial linear memory (docs/recovery/budgets.md,
+// "Wasm stack"). The host verifies the signature (`verify_sig_ml_dsa_65`), so
+// the contract only decodes and hashes. Measured on 2026-12-08 (rustc 1.99.1,
+// soroban-sdk 30.0.0): `verify` passes with a 4 KiB stack. Verifying in guest
+// wasm (fips204, in 0.1) needed 122 KiB and linked 256 KiB.
 fn main() {
     if std::env::var("CARGO_CFG_TARGET_FAMILY").as_deref() == Ok("wasm") {
-        println!("cargo:rustc-link-arg-cdylib=-zstack-size=262144");
+        println!("cargo:rustc-link-arg-cdylib=-zstack-size=65536");
     }
 }

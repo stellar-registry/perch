@@ -14,12 +14,17 @@ crate-type = ["lib", "cdylib"]
 doctest = false
 
 [dependencies]
-soroban-sdk = { workspace = true }
-stellar-accounts = { workspace = true }
-fips204 = { workspace = true }
+# Protocol 30, for the native ML-DSA-65 host function (CAP-0087). Only this
+# crate: the rest of the workspace stays on the workspace soroban-sdk (29), so
+# this one does not inherit it, and it implements OZ's `Verifier` interface
+# without linking stellar-accounts, which is built on 29.
+soroban-sdk = "30.0.0"
 
 [dev-dependencies]
-soroban-sdk = { workspace = true, features = ["testutils"] }
+soroban-sdk = { version = "30.0.0", features = ["testutils"] }
+# Signs the test fixtures, and checks the host against a second FIPS 204
+# implementation. Never linked into the contract.
+fips204 = { workspace = true }
 # The test vectors (NIST ACVP, @noble/post-quantum) are JSON with hex fields.
 hex = "0.4"
 serde_json = "1"

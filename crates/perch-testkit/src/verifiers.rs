@@ -37,6 +37,21 @@ pub fn deploy<C: ContractFunctionSet + 'static>(env: &Env, contract: C) -> Addre
     instance(env, &hash)
 }
 
+/// Deploy the compiled verifier `wasm` at its hash's content address in
+/// `perch/verifiers`: a released build, say, where the crate's own source
+/// cannot run on this env's host.
+pub fn deploy_wasm(env: &Env, wasm: &[u8]) -> Address {
+    let hash = env.deployer().upload_contract_wasm(wasm);
+    instance(env, &hash)
+}
+
+/// [`deploy_wasm`] and publish it as `name_at_version` ([`name`]).
+pub fn deploy_wasm_named(env: &Env, wasm: &[u8], name_at_version: &str) -> Address {
+    let verifier = deploy_wasm(env, wasm);
+    name(env, name_at_version, &verifier);
+    verifier
+}
+
 /// [`deploy`] `contract` and publish it as `name_at_version` ([`name`]): a
 /// verifier a document can name.
 pub fn deploy_named<C: ContractFunctionSet + 'static>(

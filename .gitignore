@@ -2,6 +2,8 @@ target/
 node_modules/
 dist/
 *.wasm
+# A released wasm a test pins by hash (crates/integration-tests/tests/mldsa_signer.rs).
+!crates/integration-tests/tests/fixtures/*.wasm
 .DS_Store
 .lake/
 fuzz/corpus/

@@ -6,8 +6,22 @@ use crate::{
 };
 use fips204::ml_dsa_65;
 use fips204::traits::{KeyGen, SerDes, Signer};
-use soroban_sdk::xdr::ToXdr;
-use soroban_sdk::{vec, Address, Bytes, BytesN, Env, IntoVal, Symbol, Val, Vec};
+use soroban_sdk::auth::{Context, CustomAccountInterface};
+use soroban_sdk::xdr::{ScErrorCode, ScErrorType, ToXdr};
+use soroban_sdk::{
+    contract, contracterror, contractimpl, contracttype, panic_with_error, symbol_short, vec,
+    Address, Bytes, BytesN, Env, Error, IntoVal, Symbol, Val, Vec,
+};
+
+/// The host's refusal of a signature that does not verify: `verify` traps
+/// with this error.
+const ML_DSA_REFUSED: Error =
+    Error::from_type_and_code(ScErrorType::Crypto, ScErrorCode::InvalidInput);
+
+/// How a `try_` call reports a callee's trap on a host error: the host
+/// narrows every error but a contract's own to this one (`try_call`); the
+/// granular error is in the diagnostic events.
+const TRAPPED: Error = Error::from_type_and_code(ScErrorType::Context, ScErrorCode::InvalidAction);
 
 /// A deterministic ML-DSA-65 key: its encoded public key and private key.
 fn key(seed: u8) -> ([u8; PUBLIC_KEY_LEN], ml_dsa_65::PrivateKey) {
@@ -72,22 +86,26 @@ impl Fixture {
         sig_data(&self.env, &self.public_key, &signature)
     }
 
-    /// `verify` through the host; `Some(verdict)`, or `None` if it trapped.
-    fn verdict(&self, payload: &Bytes, key_data: &BytesN<32>, sig_data: &Bytes) -> Option<bool> {
+    /// `verify` through the host: `Ok(verdict)`, or `Err` with the error it
+    /// trapped with.
+    fn verdict(
+        &self,
+        payload: &Bytes,
+        key_data: &BytesN<32>,
+        sig_data: &Bytes,
+    ) -> Result<bool, Error> {
         match self.client().try_verify(payload, key_data, sig_data) {
-            Ok(Ok(verdict)) => Some(verdict),
-            _ => None,
+            Ok(Ok(verdict)) => Ok(verdict),
+            Err(Ok(e)) => Err(e),
+            other => panic!("expected a verdict or a trap, got {other:?}"),
         }
     }
 
     fn error(&self, payload: &Bytes, sig_data: &Bytes) -> MlDsaVerifierError {
-        match self
-            .client()
-            .try_verify(payload, &self.key_data(), sig_data)
-        {
-            Err(Ok(e)) => e.try_into().expect("a verifier error"),
-            other => panic!("expected a verifier error, got {other:?}"),
-        }
+        let e = self
+            .verdict(payload, &self.key_data(), sig_data)
+            .expect_err("a verifier error");
+        e.try_into().expect("a verifier error")
     }
 }
 
@@ -118,7 +136,7 @@ fn a_signature_over_another_payload_is_refused() {
         &f.key_data(),
         &f.signed(),
     );
-    assert_eq!(verdict, Some(false));
+    assert_eq!(verdict, Err(TRAPPED));
 }
 
 #[test]
@@ -132,7 +150,7 @@ fn a_tampered_signature_is_refused() {
         tampered[at] ^= 1;
         let sig = sig_data(&f.env, &f.public_key, &tampered);
         let verdict = f.verdict(&f.payload(), &f.key_data(), &sig);
-        assert_eq!(verdict, Some(false), "a flipped bit at byte {at} verified");
+        assert_eq!(verdict, Err(TRAPPED), "a flipped bit at byte {at}");
     }
 }
 
@@ -141,12 +159,12 @@ fn another_keys_signature_is_refused() {
     let f = Fixture::new();
     let (other_key, other_sk) = key(8);
     let signature = sign(&other_sk, &f.payload, SIG_CONTEXT);
-    // Presenting the other key fails the commitment; presenting the signer's
-    // own key fails the signature.
-    for presented in [other_key, f.public_key] {
-        let sig = sig_data(&f.env, &presented, &signature);
-        assert_eq!(f.verdict(&f.payload(), &f.key_data(), &sig), Some(false));
-    }
+    // Presenting the other key fails the commitment, before any signature
+    // check; presenting the signer's own key fails the signature.
+    let sig = sig_data(&f.env, &other_key, &signature);
+    assert_eq!(f.verdict(&f.payload(), &f.key_data(), &sig), Ok(false));
+    let sig = sig_data(&f.env, &f.public_key, &signature);
+    assert_eq!(f.verdict(&f.payload(), &f.key_data(), &sig), Err(TRAPPED));
 }
 
 #[test]
@@ -156,7 +174,7 @@ fn a_key_the_commitment_does_not_name_is_refused() {
     // another key.
     let (other_key, _) = key(8);
     let verdict = f.verdict(&f.payload(), &commitment(&f.env, &other_key), &f.signed());
-    assert_eq!(verdict, Some(false));
+    assert_eq!(verdict, Ok(false));
 
     // A tampered key under its own commitment: the commitment matches, the
     // signature does not.
@@ -165,7 +183,7 @@ fn a_key_the_commitment_does_not_name_is_refused() {
     let signature = sign(&f.sk, &f.payload, SIG_CONTEXT);
     let sig = sig_data(&f.env, &tampered, &signature);
     let verdict = f.verdict(&f.payload(), &commitment(&f.env, &tampered), &sig);
-    assert_eq!(verdict, Some(false));
+    assert_eq!(verdict, Err(TRAPPED));
 }
 
 #[test]
@@ -175,7 +193,7 @@ fn a_signature_under_another_context_is_refused() {
         let signature = sign(&f.sk, &f.payload, context);
         let sig = sig_data(&f.env, &f.public_key, &signature);
         let verdict = f.verdict(&f.payload(), &f.key_data(), &sig);
-        assert_eq!(verdict, Some(false), "context {context:?} verified");
+        assert_eq!(verdict, Err(TRAPPED), "context {context:?}");
     }
 }
 
@@ -239,7 +257,111 @@ fn sig_data_that_is_not_ml_dsa_sig_data_traps() {
     }
     // Bytes that are not XDR at all trap in the host, before the contract.
     let garbage = Bytes::from_array(&f.env, &[0xff; 16]);
-    assert_eq!(f.verdict(&f.payload(), &f.key_data(), &garbage), None);
+    assert_eq!(
+        f.verdict(&f.payload(), &f.key_data(), &garbage),
+        Err(TRAPPED)
+    );
+}
+
+/// The account's refusal (`SmartAccountError::ExternalVerificationFailed`).
+#[contracterror]
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+#[repr(u32)]
+enum AccountError {
+    ExternalVerificationFailed = 3003,
+}
+
+/// An external signer, as the account stores it.
+#[contracttype]
+#[derive(Clone)]
+struct ExternalSigner {
+    verifier: Address,
+    key_data: Bytes,
+}
+
+/// A custom account with one external signer, checking it the way
+/// `perch_smart_account::auth::authenticate` does: it calls `verify`
+/// directly (not `try_verify`) and fails on `false`. A trap in `verify`
+/// fails `__check_auth` with it.
+#[contract]
+struct OneSignerAccount;
+
+#[contractimpl]
+impl OneSignerAccount {
+    pub fn __constructor(e: &Env, verifier: Address, key_data: Bytes) {
+        e.storage().instance().set(
+            &symbol_short!("signer"),
+            &ExternalSigner { verifier, key_data },
+        );
+    }
+}
+
+#[contractimpl]
+impl CustomAccountInterface for OneSignerAccount {
+    type Signature = Bytes;
+    type Error = AccountError;
+
+    fn __check_auth(
+        e: Env,
+        signature_payload: soroban_sdk::crypto::Hash<32>,
+        sig_data: Bytes,
+        _auth_contexts: Vec<Context>,
+    ) -> Result<(), AccountError> {
+        let signer: ExternalSigner = e
+            .storage()
+            .instance()
+            .get(&symbol_short!("signer"))
+            .unwrap();
+        let verified: bool = e.invoke_contract(
+            &signer.verifier,
+            &Symbol::new(&e, "verify"),
+            vec![
+                &e,
+                signature_payload.to_bytes().to_bytes().into_val(&e),
+                signer.key_data.into_val(&e),
+                sig_data.into_val(&e),
+            ],
+        );
+        if !verified {
+            panic_with_error!(&e, AccountError::ExternalVerificationFailed);
+        }
+        Ok(())
+    }
+}
+
+#[test]
+fn an_accounts_check_auth_refuses_what_the_verifier_refuses() {
+    let f = Fixture::new();
+    let account = f
+        .env
+        .register(OneSignerAccount, (f.id.clone(), Bytes::from(f.key_data())));
+    let digest = BytesN::from_array(&f.env, &f.payload);
+    let check = |sig: Bytes| {
+        f.env.try_invoke_contract_check_auth::<Error>(
+            &account,
+            &digest,
+            sig.into_val(&f.env),
+            &Vec::new(&f.env),
+        )
+    };
+    assert_eq!(check(f.signed()), Ok(()));
+
+    let mut tampered = sign(&f.sk, &f.payload, SIG_CONTEXT);
+    tampered[1000] ^= 1;
+    // `__check_auth` calls `verify` directly, so the host's error fails it
+    // as is.
+    let refused = check(sig_data(&f.env, &f.public_key, &tampered));
+    assert_eq!(refused, Err(Ok(ML_DSA_REFUSED)));
+
+    let (other_key, other_sk) = key(8);
+    let other = sign(&other_sk, &f.payload, SIG_CONTEXT);
+    let refused = check(sig_data(&f.env, &other_key, &other));
+    assert_eq!(
+        refused,
+        Err(Ok(Error::from_contract_error(
+            AccountError::ExternalVerificationFailed as u32
+        )))
+    );
 }
 
 /// `verify` and `canonicalize_key` invoked with a key of `len` bytes, as an

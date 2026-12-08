@@ -195,8 +195,10 @@ DEPLOYER_G="$(stellar keys public-key "$DEPLOYER")"
 stellar registry current-version registry "${net_args[@]}" >/dev/null 2>&1 \
     || die "root registry has no published 'registry' wasm — cannot deploy the subregistry from it"
 
-log "building contract wasms (stellar scaffold build)"
-(cd "$REPO_ROOT" && run stellar scaffold build)
+log "building contract wasms (stellar scaffold build --package, the four below)"
+for p in perch-ed25519-verifier perch-doc-compiler perch-account perch-interpreter; do
+    (cd "$REPO_ROOT" && run stellar scaffold build --package "$p")
+done
 if [ "$DRY_RUN" -eq 0 ]; then
     for w in perch_ed25519_verifier perch_doc_compiler perch_account perch_interpreter; do
         [ -f "$WASM_DIR/$w.wasm" ] || die "missing $WASM_DIR/$w.wasm after build"

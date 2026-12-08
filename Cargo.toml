@@ -88,9 +88,11 @@ perch-program = { version = "0.1.1", path = "crates/perch-program" }
 # https://github.com/nidohq/soroban-flux/pull/2 is released.
 soroban-flux = { version = "0.1.0", git = "https://github.com/nidohq/soroban-flux", rev = "c486b6c1a3dc66e07d08be1a71e30ec002cb04ba" }
 
-# ML-DSA (FIPS 204) verification in guest wasm, for perch-mldsa-verifier: pure
-# Rust, no_std, no allocation. Unaudited. Verification needs no randomness, so
-# the OS RNG feature stays off; only the ML-DSA-65 parameter set is compiled.
+# ML-DSA (FIPS 204) in pure Rust, a dev-dependency only: it signs test fixtures
+# and is the differential check against the host's ML-DSA-65, which is what
+# perch-mldsa-verifier verifies with. Unaudited. Keys and signatures come from
+# fixed seeds, so the OS RNG feature stays off; only the ML-DSA-65 parameter
+# set is compiled.
 fips204 = { version = "0.4.6", default-features = false, features = ["ml-dsa-65"] }
 
 # Poseidon2 on the Soroban host (`poseidon2_permutation` host function). Must

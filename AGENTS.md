@@ -129,9 +129,9 @@ longer chain of recovered panics in one `Env`; prefer a fresh `Env` (a new
 The host charges every cross-contract call's VM its whole initial linear
 memory, and rustc's default wasm stack is 1 MiB (17 pages). Each stack
 contract crate therefore has a `build.rs` linking `-zstack-size=65536` for
-its cdylib (the ML-DSA verifier 262144 and the ZK adapter 131072, whose
-verifiers need more). A new deployable contract crate needs the same `build.rs`, or
-every call to it costs over 1 MB of the transaction's 41.9 MB. Measure with
+its cdylib (the ZK adapter 131072, whose verifier needs more). A new
+deployable contract crate needs the same `build.rs`, or every call to it
+costs over 1 MB of the transaction's 41.9 MB. Measure with
 `release_stack.rs` (`cap_sweep`, the `worst_case_*` tests) before changing
 the document caps; `docs/recovery/budgets.md` "Document caps" has the
 method. In soroban tests, `budget().reset_limits(...)` also caps the host's

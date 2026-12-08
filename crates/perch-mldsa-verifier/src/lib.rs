@@ -2,9 +2,10 @@
 //! names as the `verifier` half of `Signer::External(verifier, key)`.
 //!
 //! ML-DSA-65 is FIPS 204's lattice signature at NIST security category 3. It
-//! is verified here in guest wasm by the `fips204` crate (pure Rust, no
-//! allocation), so it needs no host function: the network has no ML-DSA host
-//! function yet (CAP-0087).
+//! is verified by the host's `verify_sig_ml_dsa_65` (CAP-0087, protocol 30),
+//! so this contract only decodes and checks its input. It is the one Perch
+//! contract built on soroban-sdk 30, and a host before protocol 30 refuses to
+//! load it.
 //!
 //! # Encoding
 //!
@@ -25,16 +26,29 @@
 //!   deterministic signatures both verify.
 //!
 //! This is the format of Nido's ML-DSA verifier and its SDK encoder
-//! (`@noble/post-quantum` signing), so one key and one signature work under
-//! either verifier; the context string names Nido for that reason.
+//! (`@noble/post-quantum` signing), and of perch-mldsa-verifier 0.1, which
+//! verified in guest wasm: one key and one signature work under any of them;
+//! the context string names Nido for that reason.
+//!
+//! # Refusals
 //!
 //! Malformed input traps with an [`MlDsaVerifierError`], as OZ's `Verifier`
-//! asks; a well-formed signature that does not verify, or a key the
-//! commitment does not name, returns `false`. Undecodable `sig_data` XDR
-//! traps in the host before the contract sees it, and a `key_data` that is
-//! not 32 bytes traps converting the argument. `MlDsaSigData` is not in the
-//! contract spec (no entry point takes it as a typed argument), so
-//! [`PerchMlDsaVerifier::verify`]'s spec doc spells out its encoding.
+//! asks. A key the commitment does not name returns `false`, before any
+//! signature check. A well-formed signature that does not verify traps in the
+//! host with `Error(Crypto, InvalidInput)`, as the host's ed25519 check does
+//! for Perch's ed25519 verifier, so `verify` returns `true` only for one that
+//! does. A caller's `try_call` sees that trap as `Error(Context,
+//! InvalidAction)`, as it sees every host error; the account calls `verify`
+//! directly, so either way its `__check_auth` fails. Undecodable
+//! `sig_data` XDR traps in the host before the contract sees it, and a
+//! `key_data` that is not 32 bytes traps converting the argument.
+//! `MlDsaSigData` is not in the contract spec (no entry point takes it as a
+//! typed argument), so [`PerchMlDsaVerifier::verify`]'s spec doc spells out
+//! its encoding.
+//!
+//! The entry points are OZ's `stellar_accounts::verifiers::Verifier`
+//! interface, implemented directly rather than through the trait because
+//! stellar-accounts is built on soroban-sdk 29.
 //!
 //! Constructorless and stateless, with no admin and no upgrade path: every
 //! instance of one wasm verifies identically, so it is deployed
@@ -42,18 +56,15 @@
 //! other contract pins it.
 #![no_std]
 
-use fips204::ml_dsa_65;
-use fips204::traits::{SerDes, Verifier as _};
 use soroban_sdk::{
     contract, contracterror, contractimpl, contracttype, panic_with_error, xdr::FromXdr, Bytes,
     BytesN, Env, Vec,
 };
-use stellar_accounts::verifiers::Verifier;
 
 /// Length of an encoded ML-DSA-65 public key.
-pub const PUBLIC_KEY_LEN: usize = ml_dsa_65::PK_LEN;
+pub const PUBLIC_KEY_LEN: usize = 1952;
 /// Length of an ML-DSA-65 signature.
-pub const SIGNATURE_LEN: usize = ml_dsa_65::SIG_LEN;
+pub const SIGNATURE_LEN: usize = 3309;
 /// Length of the message every signature is over: the account's auth digest.
 pub const PAYLOAD_LEN: usize = 32;
 /// The FIPS 204 context string every signature binds. It separates these
@@ -91,51 +102,53 @@ pub enum MlDsaVerifierError {
 pub struct PerchMlDsaVerifier;
 
 #[contractimpl]
-impl Verifier for PerchMlDsaVerifier {
-    type KeyData = BytesN<32>;
-    type SigData = Bytes;
-
+impl PerchMlDsaVerifier {
     /// Whether `sig_data` proves the key `key_data` names signed `signature_payload`.
     ///
     /// `key_data` is the sha256 of an encoded ML-DSA-65 public key. `sig_data` is
     /// the XDR of `MlDsaSigData`, the map { public_key: Bytes (1952),
     /// signature: Bytes (3309) }. True when `public_key` hashes to `key_data`
     /// and `signature` is its FIPS 204 ML-DSA-65 signature (pure, context
-    /// "nido-mldsa-v1") over the 32-byte `signature_payload`. Malformed input
+    /// "nido-mldsa-v1") over the 32-byte `signature_payload`; false when
+    /// `public_key` does not hash to `key_data`. A signature that does not
+    /// verify traps in the host (Crypto, InvalidInput), and malformed input
     /// traps (`MlDsaVerifierError`).
-    fn verify(e: &Env, signature_payload: Bytes, key_data: BytesN<32>, sig_data: Bytes) -> bool {
+    pub fn verify(
+        e: &Env,
+        signature_payload: Bytes,
+        key_data: BytesN<32>,
+        sig_data: Bytes,
+    ) -> bool {
         if signature_payload.len() as usize != PAYLOAD_LEN {
             panic_with_error!(e, MlDsaVerifierError::PayloadLength);
         }
         let sig = MlDsaSigData::from_xdr(e, &sig_data)
             .unwrap_or_else(|_| panic_with_error!(e, MlDsaVerifierError::SigDataEncoding));
-        if sig.public_key.len() as usize != PUBLIC_KEY_LEN {
-            panic_with_error!(e, MlDsaVerifierError::PublicKeyLength);
-        }
-        if sig.signature.len() as usize != SIGNATURE_LEN {
-            panic_with_error!(e, MlDsaVerifierError::SignatureLength);
-        }
+        let public_key = BytesN::<PUBLIC_KEY_LEN>::try_from(&sig.public_key)
+            .unwrap_or_else(|_| panic_with_error!(e, MlDsaVerifierError::PublicKeyLength));
+        let signature = BytesN::<SIGNATURE_LEN>::try_from(&sig.signature)
+            .unwrap_or_else(|_| panic_with_error!(e, MlDsaVerifierError::SignatureLength));
         if key_commitment(e, &sig.public_key) != key_data {
             return false;
         }
-        let mut message = [0u8; PAYLOAD_LEN];
-        signature_payload.copy_into_slice(&mut message);
-        let mut public_key = [0u8; PUBLIC_KEY_LEN];
-        sig.public_key.copy_into_slice(&mut public_key);
-        let mut signature = [0u8; SIGNATURE_LEN];
-        sig.signature.copy_into_slice(&mut signature);
-        verify_signature(&public_key, &message, SIG_CONTEXT, &signature)
+        e.crypto().ml_dsa_65_verify(
+            &public_key,
+            &signature_payload,
+            &signature,
+            &Bytes::from_slice(e, SIG_CONTEXT),
+        );
+        true
     }
 
     /// The key's canonical form: the 32-byte commitment itself. One public key
     /// has one encoding and so one commitment; OZ compares these to detect
     /// duplicate signers. A key of any other length traps.
-    fn canonicalize_key(_e: &Env, key_data: BytesN<32>) -> Bytes {
+    pub fn canonicalize_key(_e: &Env, key_data: BytesN<32>) -> Bytes {
         key_data.into()
     }
 
-    /// [`Self::canonicalize_key`] for each key, in input order.
-    fn batch_canonicalize_key(e: &Env, keys_data: Vec<BytesN<32>>) -> Vec<Bytes> {
+    /// `canonicalize_key` for each key, in input order.
+    pub fn batch_canonicalize_key(e: &Env, keys_data: Vec<BytesN<32>>) -> Vec<Bytes> {
         Vec::from_iter(e, keys_data.iter().map(Bytes::from))
     }
 }
@@ -143,19 +156,6 @@ impl Verifier for PerchMlDsaVerifier {
 /// The signer key (`key_data`) for an encoded ML-DSA-65 public key.
 pub fn key_commitment(e: &Env, public_key: &Bytes) -> BytesN<32> {
     e.crypto().sha256(public_key).to_bytes()
-}
-
-/// FIPS 204 `ML-DSA.Verify` (pure) of `signature` by `public_key` over
-/// `message` with `context`: the check [`PerchMlDsaVerifier::verify`] runs,
-/// with [`SIG_CONTEXT`] and the auth digest.
-pub fn verify_signature(
-    public_key: &[u8; PUBLIC_KEY_LEN],
-    message: &[u8],
-    context: &[u8],
-    signature: &[u8; SIGNATURE_LEN],
-) -> bool {
-    ml_dsa_65::PublicKey::try_from_bytes(*public_key)
-        .is_ok_and(|key| key.verify(message, signature, context))
 }
 
 #[cfg(test)]

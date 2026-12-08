@@ -1,7 +1,8 @@
-//! Metered resource costs of the compiled verifier, against the network's
-//! per-transaction limits and the budget rule's 75% of them
-//! (`docs/recovery/budgets.md` §2). Metering accrues only to code running as
-//! wasm, so this registers the release wasm.
+//! The compiled verifier: its verdicts and its metered resource costs,
+//! against the network's per-transaction limits and the budget rule's 75% of
+//! them (`docs/recovery/budgets.md` §2). Metering accrues only to code
+//! running as wasm, and the host function is only reached from wasm the way
+//! the network reaches it, so this registers the release wasm.
 //!
 //! `#[ignore]`d because it needs the wasm built first:
 //!
@@ -14,16 +15,23 @@
 
 use fips204::ml_dsa_65;
 use fips204::traits::{KeyGen, SerDes, Signer};
-use perch_mldsa_verifier::{key_commitment, MlDsaSigData, PerchMlDsaVerifierClient, SIG_CONTEXT};
+use perch_mldsa_verifier::{
+    key_commitment, MlDsaSigData, MlDsaVerifierError, PerchMlDsaVerifierClient, SIG_CONTEXT,
+};
 use soroban_sdk::testutils::EnvTestConfig;
-use soroban_sdk::xdr::ToXdr;
-use soroban_sdk::{Bytes, BytesN, Env, Vec};
+use soroban_sdk::xdr::{ScErrorCode, ScErrorType, ToXdr};
+use soroban_sdk::{Bytes, BytesN, Env, Error, Vec};
 
-/// Protocol-29 per-transaction limits (`stellar network settings`,
-/// 2026-10-03; identical on testnet and mainnet).
+/// Protocol-30 per-transaction limits (`stellar network settings`,
+/// 2026-12-08, testnet; unchanged from protocol 29).
 const TX_MAX_INSTRUCTIONS: u64 = 400_000_000;
 const TX_MEMORY_LIMIT: u64 = 41_943_040;
 const BUDGET_PCT: u64 = 75;
+
+/// How a `try_` call reports the verifier's trap on the host's refusal
+/// (`Error(Crypto, InvalidInput)`): the host narrows every error but a
+/// contract's own to this one.
+const TRAPPED: Error = Error::from_type_and_code(ScErrorType::Context, ScErrorCode::InvalidAction);
 
 fn wasm() -> std::vec::Vec<u8> {
     let path = std::env::var("PERCH_MLDSA_WASM").unwrap_or_else(|_| {
@@ -61,11 +69,15 @@ fn setup() -> Metered {
 fn report(label: &str, e: &Env) {
     let r = e.cost_estimate().resources();
     println!(
-        "\n{{\"case\":\"{label}\",\"instructions\":{},\"instructions_pct_of_tx_limit\":{:.1},\"mem_bytes\":{},\"mem_pct_of_tx_limit\":{:.1}}}",
+        "\n{{\"case\":\"{label}\",\"instructions\":{},\"instructions_pct_of_tx_limit\":{:.2},\"mem_bytes\":{},\"mem_pct_of_tx_limit\":{:.2},\"disk_read_entries\":{},\"memory_read_entries\":{},\"disk_read_bytes\":{},\"write_entries\":{}}}",
         r.instructions,
         r.instructions as f64 * 100.0 / TX_MAX_INSTRUCTIONS as f64,
         r.mem_bytes,
         r.mem_bytes as f64 * 100.0 / TX_MEMORY_LIMIT as f64,
+        r.disk_read_entries,
+        r.memory_read_entries,
+        r.disk_read_bytes,
+        r.write_entries,
     );
     assert!(
         r.instructions as u64 * 100 <= TX_MAX_INSTRUCTIONS * BUDGET_PCT,
@@ -77,10 +89,16 @@ fn report(label: &str, e: &Env) {
     );
 }
 
-/// The signer key, and `sig_data` signing `payload` (`rnd` = `seed`).
-fn signed(env: &Env, payload: &[u8; 32], seed: [u8; 32]) -> (BytesN<32>, Bytes) {
+/// The signer key, and `sig_data` signing `payload` with `context`
+/// (`rnd` = `seed`).
+fn signed_with(
+    env: &Env,
+    payload: &[u8; 32],
+    seed: [u8; 32],
+    context: &[u8],
+) -> (BytesN<32>, Bytes) {
     let (pk, sk) = ml_dsa_65::KG::keygen_from_seed(&[7; 32]);
-    let signature = sk.try_sign_with_seed(&seed, payload, SIG_CONTEXT).unwrap();
+    let signature = sk.try_sign_with_seed(&seed, payload, context).unwrap();
     let public_key = Bytes::from_slice(env, &pk.into_bytes());
     let key_data = key_commitment(env, &public_key);
     let sig_data = MlDsaSigData {
@@ -89,6 +107,10 @@ fn signed(env: &Env, payload: &[u8; 32], seed: [u8; 32]) -> (BytesN<32>, Bytes) 
     }
     .to_xdr(env);
     (key_data, sig_data)
+}
+
+fn signed(env: &Env, payload: &[u8; 32], seed: [u8; 32]) -> (BytesN<32>, Bytes) {
+    signed_with(env, payload, seed, SIG_CONTEXT)
 }
 
 #[test]
@@ -106,17 +128,35 @@ fn verify_is_within_budget() {
         report(&format!("verify, valid signature {i}"), &m.env);
     }
 
+    // Refused by the host: the call traps.
     let (key_data, sig_data) = signed(&m.env, &payload, [0; 32]);
     let mut other = payload;
     other[0] ^= 1;
-    assert!(!m
+    let verdict = m
         .verifier
-        .verify(&Bytes::from_array(&m.env, &other), &key_data, &sig_data));
+        .try_verify(&Bytes::from_array(&m.env, &other), &key_data, &sig_data);
+    assert_eq!(verdict, Err(Ok(TRAPPED)));
     report("verify, signature over another payload", &m.env);
 
+    let (_, other_context) = signed_with(&m.env, &payload, [0; 32], b"perch-mldsa-v1");
+    let verdict = m.verifier.try_verify(&message, &key_data, &other_context);
+    assert_eq!(verdict, Err(Ok(TRAPPED)));
+    report("verify, signature under another context", &m.env);
+
+    // Refused by the contract, before the host verifies anything.
     let wrong_key = BytesN::from_array(&m.env, &[9; 32]);
     assert!(!m.verifier.verify(&message, &wrong_key, &sig_data));
     report("verify, key the commitment does not name", &m.env);
+
+    let short = Bytes::from_array(&m.env, &[0x42; 31]);
+    let verdict = m.verifier.try_verify(&short, &key_data, &sig_data);
+    assert_eq!(
+        verdict,
+        Err(Ok(Error::from_contract_error(
+            MlDsaVerifierError::PayloadLength as u32
+        )))
+    );
+    report("verify, 31-byte payload", &m.env);
 }
 
 #[test]

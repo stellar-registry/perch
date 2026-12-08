@@ -2,8 +2,10 @@
 //!
 //! - NIST's ACVP ML-DSA sigVer vectors for ML-DSA-65 through the pure
 //!   external interface (`ML-DSA.Verify` with a context string), the check
-//!   the contract runs, through [`verify_signature`]: valid signatures, and
-//!   ones with a modified message, commitment hash, response, or hint.
+//!   the contract asks the host for: valid signatures, and ones with a
+//!   modified message, commitment hash, response, or hint. Each runs through
+//!   the host's `verify_sig_ml_dsa_65` and through `fips204`, which the
+//!   contract verified with before protocol 30, and the two must agree.
 //! - Keys and signatures made by `@noble/post-quantum`, the signer Nido's SDK
 //!   uses, through the contract: the off-chain signer and this verifier agree
 //!   on the key, its commitment, the context, and the signature.
@@ -11,14 +13,36 @@
 //! `tests/vectors/*.json` record where each set comes from.
 
 use fips204::ml_dsa_65;
-use fips204::traits::{KeyGen, SerDes};
+use fips204::traits::{KeyGen, SerDes, Verifier as _};
 use perch_mldsa_verifier::{
-    key_commitment, verify_signature, MlDsaSigData, PerchMlDsaVerifier, PerchMlDsaVerifierClient,
-    PUBLIC_KEY_LEN, SIGNATURE_LEN, SIG_CONTEXT,
+    key_commitment, MlDsaSigData, PerchMlDsaVerifier, PerchMlDsaVerifierClient, PUBLIC_KEY_LEN,
+    SIGNATURE_LEN, SIG_CONTEXT,
 };
 use serde_json::Value;
-use soroban_sdk::xdr::ToXdr;
-use soroban_sdk::{Bytes, BytesN, Env};
+use soroban_sdk::xdr::{ScErrorCode, ScErrorType, ToXdr};
+use soroban_sdk::{contract, contractimpl, Bytes, BytesN, Env, Error};
+
+/// How a `try_` call reports the host function's refusal: the host narrows
+/// every error but a contract's own to this one.
+const TRAPPED: Error = Error::from_type_and_code(ScErrorType::Context, ScErrorCode::InvalidAction);
+
+/// The host function alone, with any message and context.
+#[contract]
+struct HostMlDsa65;
+
+#[contractimpl]
+impl HostMlDsa65 {
+    pub fn verify(
+        e: &Env,
+        public_key: BytesN<PUBLIC_KEY_LEN>,
+        message: Bytes,
+        signature: BytesN<SIGNATURE_LEN>,
+        context: Bytes,
+    ) {
+        e.crypto()
+            .ml_dsa_65_verify(&public_key, &message, &signature, &context);
+    }
+}
 
 fn vectors(name: &str) -> Value {
     let path = format!("{}/tests/vectors/{name}", env!("CARGO_MANIFEST_DIR"));
@@ -38,16 +62,33 @@ fn nist_acvp_ml_dsa_65_sigver() {
     let set = vectors("acvp-sigver-ml-dsa-65.json");
     let tests = set["tests"].as_array().unwrap();
     assert_eq!(tests.len(), 15);
+    let env = Env::default();
+    let host = HostMlDsa65Client::new(&env, &env.register(HostMlDsa65, ()));
     let mut reasons = std::collections::BTreeSet::new();
     for t in tests {
         let expected = t["testPassed"].as_bool().unwrap();
-        let verified = verify_signature(
-            &array::<PUBLIC_KEY_LEN>(&t["pk"]),
-            &bytes(&t["message"]),
-            &bytes(&t["context"]),
-            &array::<SIGNATURE_LEN>(&t["signature"]),
+        let case = format!("tcId {} ({})", t["tcId"], t["reason"]);
+        let public_key = array::<PUBLIC_KEY_LEN>(&t["pk"]);
+        let message = bytes(&t["message"]);
+        let context = bytes(&t["context"]);
+        let signature = array::<SIGNATURE_LEN>(&t["signature"]);
+
+        let verdict = host.try_verify(
+            &BytesN::from_array(&env, &public_key),
+            &Bytes::from_slice(&env, &message),
+            &BytesN::from_array(&env, &signature),
+            &Bytes::from_slice(&env, &context),
         );
-        assert_eq!(verified, expected, "tcId {} ({})", t["tcId"], t["reason"]);
+        if expected {
+            assert!(matches!(verdict, Ok(Ok(()))), "{case}: {verdict:?}");
+        } else {
+            assert_eq!(verdict, Err(Ok(TRAPPED)), "{case}");
+        }
+
+        let guest = ml_dsa_65::PublicKey::try_from_bytes(public_key)
+            .is_ok_and(|key| key.verify(&message, &signature, &context));
+        assert_eq!(guest, expected, "{case}: fips204");
+
         reasons.insert((expected, t["reason"].as_str().unwrap().to_owned()));
     }
     // Every kind of case the set holds was checked: valid signatures and
@@ -98,8 +139,9 @@ fn noble_signatures_verify_through_the_contract() {
             "{name}: verifies"
         );
         message[0] ^= 1;
-        assert!(
-            !verifier.verify(&Bytes::from_array(&env, &message), &commitment, &sig_data),
+        assert_eq!(
+            verifier.try_verify(&Bytes::from_array(&env, &message), &commitment, &sig_data),
+            Err(Ok(TRAPPED)),
             "{name}: another message"
         );
     }

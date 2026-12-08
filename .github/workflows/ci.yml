@@ -125,10 +125,22 @@ jobs:
       # with the vectors under the soroban host (rustc/LLVM/wasmi in the loop).
       - run: stellar contract build --package perch-bench-rpn --optimize=false
       - run: cargo test -p perch-conformance --test wasm_leg -- --ignored
-      # The ML-DSA verifier verifies in guest wasm, so its cost is its own
-      # code: the release wasm's metered instructions and memory, within the
-      # budget rule, and a stack sized to it (crates/perch-mldsa-verifier/build.rs).
-      - run: stellar contract build --package perch-mldsa-verifier
+      # The ML-DSA verifier is the one contract on soroban-sdk 30 (the
+      # protocol-30 ML-DSA host function), whose build script refuses any
+      # stellar-cli before 30; every other contract keeps setup-stellar's.
+      # Pinned and checksummed like it, and used for this one build only.
+      - name: Stellar CLI 30, for perch-mldsa-verifier
+        run: |
+          v=30.0.1
+          sha=48c70074020e09af0a3ebbd2bf62d53c9aec47935e49a112d3cd90fb4e37658f
+          curl -fsSL -o /tmp/stellar-30.tar.gz \
+            "https://github.com/stellar/stellar-cli/releases/download/v${v}/stellar-cli-${v}-x86_64-unknown-linux-gnu.tar.gz"
+          echo "$sha  /tmp/stellar-30.tar.gz" | sha256sum -c -
+          mkdir -p /tmp/stellar-30
+          tar -xzf /tmp/stellar-30.tar.gz -C /tmp/stellar-30 stellar
+      # The release wasm's verdicts under the host, and its metered
+      # instructions and memory within the budget rule.
+      - run: /tmp/stellar-30/stellar contract build --package perch-mldsa-verifier
       - run: cargo test -p perch-mldsa-verifier --test costs -- --ignored --nocapture
 
   # The PR's own source as a deployment of it would run: every contract built

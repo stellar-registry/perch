@@ -279,11 +279,14 @@ Each name is then bound to the perch-author account, and every later version
 publishes with the delegate alone. Finally set `vars.PERCH_DEPLOY_STACK=true`
 so the `deploy-stack` jobs run on the next release.
 
-`perch-mldsa-verifier` is allow-listed too, but the script does not bind it:
-it takes its names from the tier-0 an author's `apply_doc` needs and from the
-deployment manifest, and the ML-DSA verifier is in neither. So before its
-first release publishes into a registry, the manager binds the name there by
-hand, the way `names` binds a stack name:
+`perch-mldsa-verifier` is tagged but not allow-listed for now: it is built
+on soroban-sdk 30, which only stellar-cli 30 builds, and the attested build
+(`contract-release.yml`) is older, so its releases publish nothing until that
+builder moves and it is allow-listed again. The script does not bind it
+either: it takes its names from the tier-0 an author's `apply_doc` needs and
+from the deployment manifest, and the ML-DSA verifier is in neither. So
+before its first release publishes into a registry, the manager binds the
+name there by hand, the way `names` binds a stack name:
 
 ```sh
 stellar contract invoke --id <registry> --network <network> --source-account <manager> -- \
@@ -683,7 +686,7 @@ environment's reviewer approves. A dispatch is a dry run unless
 
 | Input | |
 | --- | --- |
-| `publish_tags` | release tags of allow-listed contracts (`perch-interpreter`, `perch-doc-compiler`, `perch-ed25519-verifier`, `perch-spending-limit`, `perch-mldsa-verifier`), separated by spaces |
+| `publish_tags` | release tags of allow-listed contracts (`perch-interpreter`, `perch-doc-compiler`, `perch-ed25519-verifier`, `perch-spending-limit`), separated by spaces |
 | `stack_tag` | the release tag of a recovery-stack contract; mainnet gets the stack the testnet deployment from its commit runs |
 | `dry_run` | default on: run every check, simulate each transaction a real run would send, and print it with its fee; submit nothing and open no PR |
 

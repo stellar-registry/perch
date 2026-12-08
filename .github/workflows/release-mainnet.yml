@@ -234,7 +234,8 @@ jobs:
           retention-days: 90
 
   # Attach each mainnet publish receipt to its release, beside the testnet
-  # one (publish-receipt.json). No secret.
+  # one (publish-receipt-testnet.json, or publish-receipt.json on releases
+  # published before registry-publish named receipts per network). No secret.
   mainnet-publish-record:
     needs: [mainnet-plan, mainnet-publish]
     if: >-

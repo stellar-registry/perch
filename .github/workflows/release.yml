@@ -788,10 +788,11 @@ jobs:
   # smart-account auth by discovering the account's context rule on-chain — no
   # perch-deploy shim, no smart-account flags.
 
-  # Attested build (scaffold build + optimize + GitHub release + provenance).
-  # CI-gated runs only: the reusable workflow has no ref input and builds this
-  # run's github.sha, which ci-green requires to equal the CI-tested head sha
-  # detect-releases tagged; a dispatch republishes the existing asset.
+  # Attested build (scaffold or stellar-cli build + optimize + GitHub release +
+  # provenance). CI-gated runs only: a release builds this run's github.sha
+  # (the reusable workflow's ref inputs are for build-only dry runs), which
+  # ci-green requires to equal the CI-tested head sha detect-releases tagged;
+  # a dispatch republishes the existing asset.
   constructorless-build:
     needs: [ci-green, publish-plan]
     if: >-
@@ -810,9 +811,23 @@ jobs:
     # commit, re-pin both reusable workflows to that merged commit and pass
     # them (docs/deploy/README.md "Follow-up: reusable-workflow integrity
     # inputs"). Never pin an unmerged commit.
-    uses: stellar-registry/actions/.github/workflows/contract-release.yml@57bfdf4b96279a28961cb76a48ec4204300b5818 # main 2026-10-14
+    uses: stellar-registry/actions/.github/workflows/contract-release.yml@f066f6c5111ac097ffc7a30794aeb17045099720 # main 2026-12-08
     with:
       package: ${{ matrix.package }}
+      # The build toolchain, per contract. The soroban-sdk 29 contracts keep
+      # the toolchain every release so far was built with (scaffold 0.0.27,
+      # stellar-cli 26.0.0; rustc from rust-toolchain.toml), so a new version
+      # changes only what its source changes. These are passed rather than
+      # left to the defaults, which moved to scaffold 0.0.31 and stellar-cli
+      # 28.1.0 and would change every contract's meta and hash.
+      # perch-mldsa-verifier is on soroban-sdk 30, which only stellar-cli 30
+      # builds and no scaffold release links yet: it builds with `stellar
+      # contract build` from stellar-cli 30.0.1, whose x86_64 Linux archive
+      # is checked against this sha256.
+      builder: ${{ matrix.package == 'perch-mldsa-verifier' && 'stellar' || 'scaffold' }}
+      scaffold_version: "0.0.27"
+      stellar_cli_version: ${{ matrix.package == 'perch-mldsa-verifier' && '30.0.1' || '26.0.0' }}
+      stellar_cli_sha256: ${{ matrix.package == 'perch-mldsa-verifier' && '48c70074020e09af0a3ebbd2bf62d53c9aec47935e49a112d3cd90fb4e37658f' || '' }}
       release_name: ${{ matrix.tag }}
       release_description: >-
         Attested build of ${{ matrix.package }}, published content-addressed to
@@ -843,7 +858,7 @@ jobs:
       contents: write
       id-token: write # gh attestation verify
     # FOLLOW-UP: see constructorless-build; this pin moves with that one.
-    uses: stellar-registry/actions/.github/workflows/registry-publish.yml@57bfdf4b96279a28961cb76a48ec4204300b5818 # main 2026-10-14
+    uses: stellar-registry/actions/.github/workflows/registry-publish.yml@f066f6c5111ac097ffc7a30794aeb17045099720 # main 2026-12-08
     with:
       # The registry publish-plan computed, and the perch-author-account
       # smart account (C…, a repository variable).

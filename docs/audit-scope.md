@@ -175,7 +175,7 @@ backend needs no integration review with the core paths it touches
 | `crates/perch-smart-account/src/lib.rs`: the recovery and capability paths | `check_auth`, `is_completion`, `complete_recovery`, the freeze mirror and `rcv_gate`, reserved names, `cancel_recovery`, `schedule_upgrade`/`execute_upgrade`/`cancel_upgrade`, `renew`, `execute`, the revision and consumer views, and inside `apply` the revocation and enrollment-id checks, `expected_revision`, and the `rcv_sync` gate |
 | `crates/perch-account/**` | The deployable account contract over `perch-smart-account` |
 | `crates/perch-rule-eval/**` | Perch's rules as rule-core's evaluator reads them: host-value conversions, the storage mirrors `__check_auth` reads, and the anti-brick checks |
-| `crates/perch-webauthn-verifier/**`, `crates/perch-ed25519-verifier/**`, `crates/perch-mldsa-verifier/**` | Constructorless signature verifiers for external signers (passkey over OZ `webauthn::verify`; ed25519 over OZ's `ed25519` verifier; ML-DSA-65 over the unaudited `fips204` crate) |
+| `crates/perch-webauthn-verifier/**`, `crates/perch-ed25519-verifier/**`, `crates/perch-mldsa-verifier/**` | Constructorless signature verifiers for external signers (passkey over OZ `webauthn::verify`; ed25519 over OZ's `ed25519` verifier; ML-DSA-65 over the protocol-30 host function `verify_sig_ml_dsa_65`, CAP-0087) |
 | `crates/perch-account-factory/**` | Constructorless factory: deploys the pinned account build at an address bound to the admin signers |
 | `crates/perch-registry-resolve/**`, `crates/perch-registry-resolve-macro/**` | Build-time infra resolution: the account and factory derive `deployer(registry, sha256(pinned wasm))` with no runtime address |
 | `crates/*/build.rs` | The Wasm stack size (see the toolchain table) |
@@ -210,8 +210,8 @@ shapes, so wallets select the same ids
 | `crates/perch-smart-account/src/lib.rs`: the install paths | `apply_rules`, the install half of `apply` (rules, enrollment write, `DocApplied`), `apply_grant`, `remove_grant`, `gc_grant`, the grant-escalation and normal-form checks, the signer tables, `installed_rules`, `rule_set`, and the OZ-shaped rule views |
 | `crates/perch-account-types/**` | The account's signer, `__check_auth` payload, context-rule, and error types, XDR- and spec-identical to OZ's (`tests/openzeppelin.rs` checks each against its OZ twin) |
 | `crates/perch-doc-compiler/src/lib.rs`: the caps | Account documents: `MAX_DOC_SIGNERS` = 8, `MAX_DOC_RULES` = 10, `MAX_DOC_CANONICAL_BYTES` = 8,192. Grant documents: `MAX_GRANT_SIGNERS` = 15, `MAX_GRANT_RULES` = 50, `MAX_GRANT_CANONICAL_BYTES` = 8,192, `MAX_GRANT_STORED_BYTES` = 49,152. Both: `MAX_RULE_NAME_BYTES` (OZ's `MAX_NAME_SIZE`, 20) and the `DocTooLarge` refusal |
-| `crates/perch-spending-limit/**`, `crates/perch-interpreter/**` | Legacy policy contracts, which current accounts attach to no rule: the deployable wrapper of OZ `spending_limit` and the interpreter policy. The account still pins both. With the verifiers, they are the deployed contracts that link `stellar-accounts` |
-| `Cargo.toml`: `stellar-accounts` | The fork pin, for the contracts that still link it: the WebAuthn, ed25519, and ML-DSA verifiers, the interpreter, and the spending limit |
+| `crates/perch-spending-limit/**`, `crates/perch-interpreter/**` | Legacy policy contracts, which current accounts attach to no rule: the deployable wrapper of OZ `spending_limit` and the interpreter policy. The account still pins both. With the WebAuthn and ed25519 verifiers, they are the deployed contracts that link `stellar-accounts` |
+| `Cargo.toml`: `stellar-accounts` | The fork pin, for the contracts that still link it: the WebAuthn and ed25519 verifiers, the interpreter, and the spending limit |
 
 **Evidence:** `crates/integration-tests/tests/{apply_delta,apply_grant_delta,delta_security,doc_caps,grant_docs,grant_stored_size,rule_set}.rs`;
 the full-replace oracle `crates/perch-testkit/src/delta.rs` and the fuzz
@@ -256,8 +256,8 @@ controller, the doc compiler, the factory, and the ZK pool and adapter link
 none of it: the account owns its authorization types
 (`perch-account-types`) and authenticates `Delegated` signers itself
 through the host's CAP-0071 `delegate_auth`. It is in scope because the
-WebAuthn, ed25519, and ML-DSA verifiers (OZ's `Verifier` trait, and
-`webauthn::verify` and `ed25519` for the first two) and the legacy
+WebAuthn and ed25519 verifiers (OZ's `Verifier` trait, `webauthn::verify`
+and `ed25519`) and the legacy
 interpreter and spending-limit policies link it, and the account still
 pins the latter two. The host and OZ behaviour the recovery design
 relies on is pinned by tests in [`recovery/cap-0071.md`](recovery/cap-0071.md).

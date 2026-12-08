@@ -48,7 +48,7 @@ limits; **Accepted**, inherent in the design at this revision.
 | Grant-key thief exceeds an intended total | E | 2 | `cap` on `transfer` only | none | Accepted: argument bounds are per call; only a cap is cumulative. |
 | Colluding guardians or a ZK-secret thief | S, E | 3 | D5, D6, D7 | none | Accepted: indistinguishable from the owner's factor; bounded by the delay, the uncapped `Loss` veto, and `Combined`. |
 | Griefer: evidence-free attempts, stale evidence, replayed proofs or approvals | D | 4 | D2, D9, D10, D13 | none | Mitigated. |
-| Verifier that accepts any signature | S, E | 5 | `is_verified_verifier`, `UnverifiedVerifier`, `Compiler_DocInvalid`; one signer per unverified verifier per rule | none | Partial: admin rules and recovery credentials use only verified, admin-free verifiers; grants may use unverified ones; the ML-DSA verifier's `fips204` dependency is unaudited. |
+| Verifier that accepts any signature | S, E | 5 | `is_verified_verifier`, `UnverifiedVerifier`, `Compiler_DocInvalid`; one signer per unverified verifier per rule | none | Partial: admin rules and recovery credentials use only verified, admin-free verifiers; grants may use unverified ones; the ML-DSA verifier's 0.1 releases verify with the unaudited `fips204` crate. |
 | Registry admin or manager approves a hostile verifier, replaces the registry's code, or fills an empty pinned address | T, E, D | 6 | §16 content addressing; no upgrade on deployed contracts; a resolved `verifier-name` must equal the signer's `verifier` | [contract-admin governance](./DEFERRED.md#contract-admin-governance-behind-a-multisig-and-timelock) | Open: one human-held key, changes take effect at once; the account checks verifiers' code but not its compiler's, interpreter's, or spending limit's; a broken or replaced `perch/verifiers` refuses every account document and recovery target that names a verifier until it is fixed. |
 | Supply-chain attacker or wrong artifacts | T | 7 | §16 pinned hashes; `fetch-infra-wasm.sh`, `check-pins.sh`, `testnet_pins`, `verify-deployment.sh` | Packaging rule | Partial: pins are hash- and address-checked; the deployed builds are unreproduced, npm integrity is the consumer's, and five crates are pinned to unreleased commits that move them to soroban-sdk 29. |
 | External signature replayed on another account | S | 9 | §15 `addr_oz_v1` digest | none | Mitigated. |
@@ -186,8 +186,10 @@ accounts use ZK recovery is out of scope.
      contract enforces nothing more (L7).
    - **The shipped verifiers.** WebAuthn, ed25519, and ML-DSA-65 are
      constructorless and stateless, with no admin and no upgrade path. The
-     ML-DSA verifier rests on the `fips204` crate, which is unaudited
-     (`Cargo.toml`).
+     ML-DSA verifier verifies with the protocol-30 host function
+     (CAP-0087); its 0.1 releases, still published in
+     `perch/constructorless`, rest on the `fips204` crate, which is
+     unaudited.
    - "Verified" means "the `perch/verifiers` registry deployed it", which is
      a statement about adversary 6, not about the verifier's code.
 6. **Malicious or compromised registry admin or manager.** One human-held

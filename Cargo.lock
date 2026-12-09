@@ -10,8 +10,9 @@ checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
 name = "admin-sep"
-version = "0.28.1"
-source = "git+https://github.com/bitswell-hq/theahaco__admin-sep?rev=7ef83abd064899e0e4b2636bd3961dd7b6dde5b3#7ef83abd064899e0e4b2636bd3961dd7b6dde5b3"
+version = "0.28.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "36b88b36fa938775bc6397d989d7c0fc8ffa0502734ea0d28e45cae0050c750f"
 dependencies = [
  "soroban-sdk 29.0.1",
 ]
@@ -3095,8 +3096,9 @@ dependencies = [
 
 [[package]]
 name = "soroban-sdk-tools"
-version = "0.1.4"
-source = "git+https://github.com/bitswell-hq/BlaineHeffron__soroban-sdk-tools?rev=87748d5fc133c47515094abb9144722aaa92a292#87748d5fc133c47515094abb9144722aaa92a292"
+version = "0.1.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5a318fecd849f3183bc1ec486d07609e3e5682bbbd35c2b3e56f95228b7a993c"
 dependencies = [
  "soroban-sdk 29.0.1",
  "soroban-sdk-tools-macro",
@@ -3104,8 +3106,9 @@ dependencies = [
 
 [[package]]
 name = "soroban-sdk-tools-macro"
-version = "0.1.4"
-source = "git+https://github.com/bitswell-hq/BlaineHeffron__soroban-sdk-tools?rev=87748d5fc133c47515094abb9144722aaa92a292#87748d5fc133c47515094abb9144722aaa92a292"
+version = "0.1.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "844dd8d87b712d024c1927771c8668115796a1a8ab54082fa6fb57429db20b53"
 dependencies = [
  "darling 0.23.0",
  "heck",

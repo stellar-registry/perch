@@ -50,9 +50,9 @@ repository = "https://github.com/stellar-registry/perch"
 [workspace.dependencies]
 soroban-sdk = "29.0.1"
 # scerr (sequentially-coded contract errors) + typed storage handles.
-# 0.1.4 moved to soroban-sdk 29, pinned to a commit until
-# https://github.com/BlaineHeffron/soroban-sdk-tools/pull/44 is released.
-soroban-sdk-tools = { version = "0.1.4", git = "https://github.com/bitswell-hq/BlaineHeffron__soroban-sdk-tools", rev = "87748d5fc133c47515094abb9144722aaa92a292" }
+# 0.1.5 is the soroban-sdk 29 release
+# (https://github.com/BlaineHeffron/soroban-sdk-tools/pull/44).
+soroban-sdk-tools = "0.1.5"
 # TEMPORARY dogfood pin: theahaco's OZ fork at the CAP-0071 patch
 # (theahaco/stellar-contracts-OZ PR #3, branch cap-71-delegate-auth) —
 # Signer::Delegated authenticates via delegate_account_auth (protocol 27,

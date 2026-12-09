@@ -32,11 +32,10 @@ registry-traits = { version = "0.1.0", git = "https://github.com/stellar-registr
 # same instance key — `symbol_short!("ADMIN")` (`admin_sep::STORAGE_KEY`) —
 # that `registry-traits`' internal auth reads
 # (`registry_traits::admin::ADMIN_KEY`, documented as byte-identical), so the
-# two interoperate on a single admin key. 0.28.1 moved to soroban-sdk 29,
-# pinned to a commit until https://github.com/theahaco/admin-sep/pull/22 is
-# released. Optional + gated behind `contract`
-# for the same reason as above.
-admin-sep = { version = "0.28.1", git = "https://github.com/bitswell-hq/theahaco__admin-sep", rev = "7ef83abd064899e0e4b2636bd3961dd7b6dde5b3", optional = true }
+# two interoperate on a single admin key. 0.28.2 is the soroban-sdk 29
+# release (https://github.com/theahaco/admin-sep/pull/22). Optional + gated
+# behind `contract` for the same reason as above.
+admin-sep = { version = "0.28.2", optional = true }
 
 [dev-dependencies]
 soroban-sdk = { workspace = true, features = ["testutils"] }

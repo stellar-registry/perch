@@ -6,6 +6,14 @@ are the on-chain wasm publishes and `perch-js` versions are the npm releases of
 
 ## [0.2.0] - 2026-12-09
 
+### ⚠️ Notes
+
+- Needs protocol 30: `verify` calls the ML-DSA-65 host function (CAP-0087).
+- An invalid signature now traps with `Error(Crypto, InvalidInput)`
+  instead of returning `false`.
+- Keys and signatures are unchanged: the same public key, `key_data`
+  (`sha256(pk)`) and `MlDsaSigData` encoding verify as under 0.1.x.
+
 ### 🚀 Features
 
 - *(perch-mldsa-verifier)* [**breaking**] Verify with the protocol-30 ML-DSA-65 host function

@@ -48,6 +48,13 @@ export const testnet: Deployment = {
         "bytes": 11825,
         "name": "perch-webauthn-verifier@0.1.3",
         "address": "CB5OHHMFCANLWLHXROFNUA2EBOBR6VCBIIT7YNQD6DM4TFVGBGEFFHTS"
+      },
+      "perch-mldsa-verifier": {
+        "version": "0.2.0",
+        "sha256": "a5f7b4e82219d386bdf33611b43706295ea243a6b8e35d27b3a793966f9c3a7c",
+        "bytes": 2759,
+        "name": "perch-mldsa-verifier@0.2.0",
+        "address": "CACOWV5F3DGV2GLGSS2HFV66WFLCHG3Z26X2EAWGV4JVEDDLKZ267I2J"
       }
     }
   },
@@ -152,6 +159,15 @@ export const testnet: Deployment = {
         "perch-webauthn-verifier": "5544d316407718809b0b22fd2389dc574d2decc9d3be0992ad0fd7ccdbc25840"
       },
       "address": "CAWQ35Q5J56MKE47KIEDUNJ63W2NFRWVY3FLUGLZRXAGJTT2BTENDIZB"
+    },
+    "perch-mldsa-verifier": {
+      "version": "0.2.0",
+      "wasm": "perch_mldsa_verifier.wasm",
+      "sha256": "a5f7b4e82219d386bdf33611b43706295ea243a6b8e35d27b3a793966f9c3a7c",
+      "bytes": 2759,
+      "tier": 0,
+      "pins": {},
+      "address": "CCULC2T2DBF7JAR2GBFLEPG66HMGMVE5SP66CUAVH7HRL2QA5GRIBDIQ"
     }
   }
 }

@@ -326,6 +326,13 @@ stellar contract invoke --id "$V" --network <network> --source-account <manager>
 scripts/derive-id.py content "$V" "$H" "<network passphrase>"
 ```
 
+Then record it in `deployments/<network>.json`: a `contracts` entry (the
+`perch/constructorless` copy, at its content address under `registry.id`) and
+a `verifiers.contracts` entry (`name` `perch-mldsa-verifier@<version>`, at its
+content address under `$V`). Regenerate `packages/perch-contracts/src/deployments.ts`
+from the manifest, as `scripts/bindings-contracts.sh` writes it, and run
+`scripts/verify-deployment.sh`.
+
 ### Registry migration
 
 `deployments/pending-registry.json` records, per network, a move the source

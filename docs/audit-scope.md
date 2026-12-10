@@ -42,11 +42,11 @@ jq -r '.contracts | to_entries[] | [.key, .value.version, .value.tier, .value.sh
 | Build toolchain | `toolchain` | rustc 1.99.1 (58cf8f9c3 2026-10-13), stellar 28.0.0-aha.0 (the `theahaco/stellar-cli` fork), scaffold 0.0.27 (`builder`: `scaffold`) |
 | Registry | `registry.id`, `registry.wasm_hash` | `CDZGU4AIND6QRCGAN72I7DCS2EKRZ76JSKYY7KKJR4CG5IR2AMFIBZTM`, the canonical `constructorless` registry ([`testnet-deployment.md`](testnet-deployment.md)) |
 | ZK circuit | `zk.circuit_id`, `zk.tree_depth` | the circuit in `circuits/manifest.json`, tree depth 32 |
-| Contracts | `contracts.<name>.version`, `.sha256`, `.address`, `.pins` | the ten below |
+| Contracts | `contracts.<name>.version`, `.sha256`, `.address`, `.pins` | the eleven below |
 
 | Tier | Contracts | Pins |
 | --- | --- | --- |
-| 0 | `perch-doc-compiler`, `perch-interpreter`, `perch-spending-limit`, `perch-ed25519-verifier`, `perch-webauthn-verifier`, `perch-zk-pool`, `perch-zk-adapter`, `perch-recovery` | none |
+| 0 | `perch-doc-compiler`, `perch-interpreter`, `perch-spending-limit`, `perch-ed25519-verifier`, `perch-webauthn-verifier`, `perch-mldsa-verifier`, `perch-zk-pool`, `perch-zk-adapter`, `perch-recovery` | none |
 | 1 | `perch-account` | the doc compiler, interpreter, and spending limit |
 | 2 | `perch-account-factory` | the account and the WebAuthn verifier |
 
@@ -66,6 +66,15 @@ using the manifest's toolchain, attesting each one's build provenance. The
 manifest does not record which contracts were reused. `source.dirty` is
 `false`: the checkout had no uncommitted changes in an input
 `scripts/source-dirty.sh` checks.
+
+**The ML-DSA verifier is not part of that build.** `perch-mldsa-verifier`
+0.2.0 (soroban-sdk 30) was added to the testnet manifest after the stack
+deployment. It is `release.yml`'s attested release build of tag
+`perch-mldsa-verifier-v0.2.0`, built with `stellar contract build` from
+stellar-cli 30.0.1 rather than the manifest's `toolchain`, published into
+`perch/constructorless` by the release and into `perch/verifiers` by its
+manager ([`deploy/README.md`](deploy/README.md)). The manifest's `source` and
+`toolchain` do not describe it. Mainnet's manifest does not record it.
 
 **Reproduction record.** No reproduction of these manifests' hashes is
 recorded. Rebuilding `c135aca` with `build-stack.sh` and the recorded

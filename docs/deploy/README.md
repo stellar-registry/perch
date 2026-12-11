@@ -970,7 +970,7 @@ through it, so the reviewer stays necessary either way.
 ## Follow-up: reusable-workflow integrity inputs
 
 The reusable `stellar-registry/actions` workflows that `release.yml` pins
-(`contract-release.yml` and `registry-publish.yml`, at `f066f6c`) check less
+(`contract-release.yml` and `registry-publish.yml`, at v2.2.0, `5541b94`) check less
 than `release.yml`'s own jobs do. They install the stellar-cli fork and
 scaffold with no checksum, though the job that installs the fork holds the
 seed. Their `gh attestation verify` binds the signer workflow but not the

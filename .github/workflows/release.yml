@@ -807,7 +807,7 @@ jobs:
     # commit, re-pin both reusable workflows to that merged commit and pass
     # them (docs/deploy/README.md "Follow-up: reusable-workflow integrity
     # inputs"). Never pin an unmerged commit.
-    uses: stellar-registry/actions/.github/workflows/contract-release.yml@f066f6c5111ac097ffc7a30794aeb17045099720 # main 2026-12-08
+    uses: stellar-registry/actions/.github/workflows/contract-release.yml@5541b945aa615e386eb13e05c09546e303cdf677 # v2.2.0
     with:
       package: ${{ matrix.package }}
       # The build toolchain, per contract. The soroban-sdk 29 contracts keep
@@ -854,7 +854,7 @@ jobs:
       contents: write
       id-token: write # gh attestation verify
     # FOLLOW-UP: see constructorless-build; this pin moves with that one.
-    uses: stellar-registry/actions/.github/workflows/registry-publish.yml@f066f6c5111ac097ffc7a30794aeb17045099720 # main 2026-12-08
+    uses: stellar-registry/actions/.github/workflows/registry-publish.yml@5541b945aa615e386eb13e05c09546e303cdf677 # v2.2.0
     with:
       # The registry publish-plan computed, and the perch-author-account
       # smart account (C…, a repository variable).

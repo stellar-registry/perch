@@ -1551,7 +1551,7 @@ class MainnetPlan(unittest.TestCase):
         self.repo = Repo()
         for c in ("perch-interpreter", "perch-account", "perch-doc-compiler"):
             self.version(c, "0.1.0")
-        self.registry_path("perch/constructorless")
+        self.path_files()
         self.repo.commit("feat: first release")
         self.released = self.head()
         for c in ("perch-interpreter", "perch-account", "perch-doc-compiler"):
@@ -1564,9 +1564,22 @@ class MainnetPlan(unittest.TestCase):
     def version(self, crate, v):
         self.repo.write(f"crates/{crate}/Cargo.toml", f'[package]\nname = "{crate}"\nversion = "{v}"\n')
 
-    def registry_path(self, path, crates=("perch-smart-account", "perch-account-factory")):
-        for crate in crates:
-            self.repo.write(f"crates/{crate}/wasm/registry.path", f"root-deployer G{'A' * 55}\nroot-salt s\npath {path}\n")
+    def path_files(self, registry="perch/constructorless", verifiers="perch/verifiers", factory_verifiers=None):
+        """The wasm/*.path files the account and the factory compile in: the
+        account derives the registry and perch/verifiers, the factory only
+        perch/verifiers (it has had no registry.path since perch#68)."""
+        for crate, name, path in (("perch-smart-account", "registry.path", registry),
+                                  ("perch-smart-account", "verifiers.path", verifiers),
+                                  ("perch-account-factory", "verifiers.path", factory_verifiers or verifiers)):
+            self.repo.write(f"crates/{crate}/wasm/{name}", f"root-deployer G{'A' * 55}\nroot-salt s\npath {path}\n")
+
+    def release_stack(self, change):
+        """A new account release that `change`s the tree, deployed to testnet."""
+        self.version("perch-account", "0.2.0")
+        change()
+        self.repo.commit("feat: new account")
+        self.tag("perch-account-v0.2.0")
+        self.deploy_testnet(self.head())
 
     def tag(self, tag):
         run(["git", "tag", tag], self.repo.dir)
@@ -1638,26 +1651,45 @@ class MainnetPlan(unittest.TestCase):
         self.deploy_testnet(self.head())
         self.assertIn("perch-doc-compiler 0.2.0", self.plan("--stack", "perch-account-v0.2.0", check=False))
 
+    def test_a_factory_with_no_registry_path_is_planned(self):
+        # perch#68 replaced the factory's registry.path with verifiers.path:
+        # a stack released since has none, and main has none either.
+        self.release_stack(lambda: None)
+        self.assertFalse(os.path.exists(os.path.join(
+            self.repo.dir, "crates", "perch-account-factory", "wasm", "registry.path")))
+        self.assertEqual(self.plan("--stack", "perch-account-v0.2.0")["stack"]["tag"], "perch-account-v0.2.0")
+
     def test_a_stack_from_before_one_build_for_every_network_is_refused(self):
-        self.version("perch-account", "0.2.0")
-        for crate in ("perch-smart-account", "perch-account-factory"):
-            os.remove(os.path.join(self.repo.dir, "crates", crate, "wasm", "registry.path"))
-        self.repo.commit("feat: new account")
-        self.tag("perch-account-v0.2.0")
-        self.deploy_testnet(self.head())
-        self.registry_path("perch/constructorless")
+        self.release_stack(lambda: os.remove(os.path.join(
+            self.repo.dir, "crates", "perch-smart-account", "wasm", "registry.path")))
+        self.path_files()
         self.repo.commit("feat: derive the registry")
-        self.assertIn("pin one network's registry", self.plan("--stack", "perch-account-v0.2.0", check=False))
+        err = self.plan("--stack", "perch-account-v0.2.0", check=False)
+        self.assertIn("has no crates/perch-smart-account/wasm/registry.path", err)
+        self.assertIn("not main's one build for every network", err)
 
     def test_a_stack_deriving_another_registry_than_main_is_refused(self):
-        self.version("perch-account", "0.2.0")
-        self.registry_path("unverified/perch/constructorless")
-        self.repo.commit("feat: new account")
-        self.tag("perch-account-v0.2.0")
-        self.deploy_testnet(self.head())
-        self.registry_path("perch/constructorless")
+        self.release_stack(lambda: self.path_files(registry="unverified/perch/constructorless"))
+        self.path_files()
         self.repo.commit("feat: move the registry")
-        self.assertIn("differs from main's", self.plan("--stack", "perch-account-v0.2.0", check=False))
+        self.assertIn("crates/perch-smart-account/wasm/registry.path at", self.plan("--stack", "perch-account-v0.2.0", check=False))
+
+    def test_a_factory_pinning_another_perch_verifiers_than_main_is_refused(self):
+        self.release_stack(lambda: self.path_files(factory_verifiers="other/verifiers"))
+        self.path_files()
+        self.repo.commit("feat: move perch/verifiers")
+        err = self.plan("--stack", "perch-account-v0.2.0", check=False)
+        self.assertIn("crates/perch-account-factory/wasm/verifiers.path at", err)
+        self.assertIn("differs from main's", err)
+
+    def test_a_path_file_main_no_longer_compiles_in_is_refused(self):
+        # The factory's registry.path from before perch#68.
+        self.release_stack(lambda: self.repo.write("crates/perch-account-factory/wasm/registry.path",
+                                                   f"root-deployer G{'A' * 55}\nroot-salt s\npath perch/constructorless\n"))
+        os.remove(os.path.join(self.repo.dir, "crates", "perch-account-factory", "wasm", "registry.path"))
+        self.repo.commit("feat: the factory derives only perch/verifiers")
+        self.assertIn("compiles in crates/perch-account-factory/wasm/registry.path, which main's build does not",
+                      self.plan("--stack", "perch-account-v0.2.0", check=False))
 
 
 MAINNET_SETTINGS = os.path.join(REPO, "scripts", "mainnet-settings.sh")

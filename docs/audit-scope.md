@@ -74,7 +74,9 @@ deployment. It is `release.yml`'s attested release build of tag
 stellar-cli 30.0.1 rather than the manifest's `toolchain`, published into
 `perch/constructorless` by the release and into `perch/verifiers` by its
 manager ([`deploy/README.md`](deploy/README.md)). The manifest's `source` and
-`toolchain` do not describe it. Mainnet's manifest does not record it.
+`toolchain` do not describe it. Mainnet's manifest records the same bytes:
+the mainnet stack deployment records its `perch/constructorless` copy, and
+its `perch/verifiers` entry was added after it.
 
 **Reproduction record.** No reproduction of these manifests' hashes is
 recorded. Rebuilding `c135aca` with `build-stack.sh` and the recorded

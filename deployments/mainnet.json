@@ -43,6 +43,13 @@
         "bytes": 11825,
         "name": "perch-webauthn-verifier@0.1.3",
         "address": "CAJYT3CE5LZ65BXR4E5EHVLXX3BAYKS6XJL5AQU25FOBRDXXBLS6TTP7"
+      },
+      "perch-mldsa-verifier": {
+        "version": "0.2.0",
+        "sha256": "a5f7b4e82219d386bdf33611b43706295ea243a6b8e35d27b3a793966f9c3a7c",
+        "bytes": 2759,
+        "name": "perch-mldsa-verifier@0.2.0",
+        "address": "CC6SP5ILCHK27IBDSNRL5Q5GYYHJU3UYWHBFQX4YOGCE6QWPDAG3BYCG"
       }
     }
   },

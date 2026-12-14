@@ -7,8 +7,8 @@ scope and version bump (scripts/npm-release.sh, used by release-pr and by
 deploy-stack's perch-artifacts bump), the Nido dispatch plan
 (scripts/nido-dispatch-plan.sh), that no release job holding a signing
 credential builds or puts it in argv, that release-mainnet.yml runs only by
-dispatch, compiles nothing, and reads only the mainnet environment's
-settings, which released commits a mainnet dispatch may publish
+dispatch, compiles nothing, reads only the mainnet environment's settings,
+and checks each stack wasm against the build that attested it, which released commits a mainnet dispatch may publish
 (scripts/mainnet-plan.sh), what a mainnet publish sends and that its plan
 sends nothing (scripts/publish-wasm.sh), what a stack deploy sends and
 records (scripts/deploy-stack.sh), that a registry bootstrap fails on a
@@ -1690,6 +1690,205 @@ class MainnetPlan(unittest.TestCase):
         self.repo.commit("feat: the factory derives only perch/verifiers")
         self.assertIn("compiles in crates/perch-account-factory/wasm/registry.path, which main's build does not",
                       self.plan("--stack", "perch-account-v0.2.0", check=False))
+
+
+
+@unittest.skipUnless(shutil.which("jq"), "jq not on PATH")
+class MainnetStackAttestations(unittest.TestCase):
+    """release-mainnet.yml's mainnet-deploy-stack: every wasm it deploys but
+    the reused tier-0 must carry the attestation of the build that made it.
+    The stack the testnet deployment built carries release.yml's, for the
+    stack commit; the wasm that deployment records from their own release
+    (RELEASED) carry contract-release.yml's, for their tag's source on main."""
+
+    CONTRACT_RELEASE = "stellar-registry/actions/.github/workflows/contract-release.yml"
+    RELEASE_YML = "stellar-registry/perch/.github/workflows/release.yml"
+    # `gh attestation verify`, from the attestations the test records: each
+    # {sha256, signer, digest, repo, ref}. It verifies a wasm when one matches
+    # the signer workflow, the source ref, and the source digest if given.
+    FAKE_GH = r"""#!/usr/bin/env python3
+import hashlib, json, os, sys
+args = sys.argv[1:]
+with open(os.environ["GH_CALLS"], "a") as f:
+    f.write(json.dumps(args) + "\n")
+if args[:2] != ["attestation", "verify"]:
+    sys.exit("unexpected gh " + " ".join(args))
+wasm = args[2]
+opt = {args[i]: args[i + 1] for i in range(3, len(args) - 1) if args[i].startswith("--")}
+with open(wasm, "rb") as f:
+    digest = hashlib.sha256(f.read()).hexdigest()
+with open(os.environ["GH_ATTESTATIONS"]) as f:
+    found = [a for a in json.load(f)
+             if a["sha256"] == digest and a["signer"] == opt["--signer-workflow"]
+             and "https://github.com/" + opt["--repo"] == a["repo"] and a["ref"] == opt["--source-ref"]
+             and opt.get("--source-digest", a["digest"]) == a["digest"]]
+if not found:
+    sys.exit('Error: verifying with issuer "sigstore.dev"')
+if opt.get("--format") == "json":
+    print(json.dumps([{"verificationResult": {"signature": {"certificate": {
+        "sourceRepositoryURI": a["repo"], "sourceRepositoryRef": a["ref"],
+        "sourceRepositoryDigest": a["digest"]}}}} for a in found]))
+"""
+    FAKE_STELLAR = r"""#!/usr/bin/env python3
+import json, os, sys
+args = sys.argv[1:]
+if args[:3] != ["contract", "info", "meta"] or args[3] != "--wasm":
+    sys.exit("unexpected stellar " + " ".join(args))
+with open(os.environ["STELLAR_BINVER"]) as f:
+    binver = json.load(f).get(os.path.basename(args[4]))
+print("Contract meta:")
+if binver:
+    print(" • binver: " + binver)
+"""
+
+    def setUp(self):
+        self.repo = Repo()
+        self.addCleanup(self.repo.cleanup)
+        d = self.repo.dir
+        with open(os.path.join(d, ".git", "info", "exclude"), "w") as f:
+            f.write("/target/\n/.bin/\n/.GH_*\n/.STELLAR_*\n/.gh-calls\n")
+        # The release scripts the step runs, and a workspace whose `contract`
+        # stands for a RELEASED package (scripts/release-deps.py inputs).
+        os.makedirs(os.path.join(d, "scripts"))
+        shutil.copy(RELEASE_DEPS, os.path.join(d, "scripts", "release-deps.py"))
+        workspace(self.repo)
+        self.repo.write("crates/contract/src/lib.rs", "pub fn f() {}\n")
+        self.repo.write("crates/stack/Cargo.toml", '[package]\nname = "stack"\nversion = "0.1.0"\n')
+        self.repo.commit("feat(contract): first release")
+        self.released = self.head()
+        run(["git", "tag", "contract-v0.1.0"], d)
+        self.repo.write("docs/a.md", "a\n")
+        self.repo.commit("docs: later, building nothing new")
+        self.same_inputs = self.head()
+        self.repo.write("crates/contract/src/lib.rs", "pub fn g() {}\n")
+        self.repo.commit("feat(contract): unreleased")
+        self.changed_inputs = self.head()
+        self.stack_commit = self.head()
+        self.bin = os.path.join(d, ".bin")
+        os.makedirs(self.bin)
+        for name, text in (("gh", self.FAKE_GH), ("stellar", self.FAKE_STELLAR)):
+            with open(os.path.join(self.bin, name), "w") as f:
+                f.write(text)
+            os.chmod(os.path.join(self.bin, name), 0o755)
+        self.attestations, self.binver, self.artifacts = [], {}, []
+        self.artifact("stack", "0.1.0", 1)
+        self.attest("stack", self.RELEASE_YML, self.stack_commit)
+        self.artifact("reused", "0.3.0", 0)
+        self.artifact("contract", "0.1.0", 0, binver="0.1.0")
+
+    def head(self):
+        return run(["git", "rev-parse", "HEAD"], self.repo.dir).stdout.strip()
+
+    def artifact(self, pkg, version, tier, binver=None):
+        os.makedirs(os.path.join(self.repo.dir, "target", "stack"), exist_ok=True)
+        with open(os.path.join(self.repo.dir, "target", "stack", f"{pkg}.wasm"), "w") as f:
+            f.write(f"wasm of {pkg}\n")
+        self.artifacts.append({"package": pkg, "version": version, "tier": tier})
+        if binver:
+            self.binver[f"{pkg}.wasm"] = binver
+
+    def attest(self, pkg, signer, digest, repo="https://github.com/stellar-registry/perch"):
+        with open(os.path.join(self.repo.dir, "target", "stack", f"{pkg}.wasm"), "rb") as f:
+            sha = hashlib.sha256(f.read()).hexdigest()
+        self.attestations.append({"sha256": sha, "signer": signer, "digest": digest,
+                                  "repo": repo, "ref": "refs/heads/main"})
+
+    def check(self, ok=True, released="contract"):
+        d = self.repo.dir
+        with open(os.path.join(d, "target", "stack", "build.json"), "w") as f:
+            json.dump({"artifacts": self.artifacts}, f)
+        state = {}
+        for name, value in (("GH_ATTESTATIONS", self.attestations), ("STELLAR_BINVER", self.binver)):
+            state[name] = os.path.join(d, f".{name}")
+            with open(state[name], "w") as f:
+                json.dump(value, f)
+        calls = os.path.join(d, ".gh-calls")
+        open(calls, "w").close()
+        env = {**os.environ, **state, "GH_CALLS": calls,
+               "PATH": self.bin + os.pathsep + os.environ["PATH"],
+               "GITHUB_REPOSITORY": "stellar-registry/perch", "GITHUB_SHA": self.head(),
+               "STACK_COMMIT": self.stack_commit, "REUSE": "reused", "RELEASED": released}
+        script = step_script(mainnet_jobs()["mainnet-deploy-stack"], "Check each wasm carries the testnet release's attestation")
+        r = subprocess.run(["bash", "-c", script], cwd=d, env=env, capture_output=True, text=True)
+        (self.assertEqual if ok else self.assertNotEqual)(r.returncode, 0, r.stdout + r.stderr)
+        with open(calls) as f:
+            self.gh_calls = [json.loads(l) for l in f]
+        return r.stdout + r.stderr
+
+    def test_released_are_the_wasm_the_stack_did_not_build(self):
+        self.assertEqual(env_words(mainnet_jobs()["mainnet-deploy-stack"], "RELEASED"),
+                         ["perch-mldsa-verifier perch-constructorless-registry"])
+
+    def test_each_wasm_is_checked_against_the_build_that_made_it(self):
+        self.attest("contract", self.CONTRACT_RELEASE, self.released)
+        # Checked as the stack's own build, as before RELEASED, it is refused.
+        self.check(ok=False, released="")
+        out = self.check()
+        self.assertIn(f"contract 0.1.0: contract-v0.1.0, built at {self.released}", out)
+        signers = {c[2]: c[c.index("--signer-workflow") + 1] for c in self.gh_calls}
+        self.assertEqual(signers, {"target/stack/stack.wasm": self.RELEASE_YML,
+                                   "target/stack/contract.wasm": self.CONTRACT_RELEASE})
+        stack = next(c for c in self.gh_calls if c[2] == "target/stack/stack.wasm")
+        self.assertEqual(stack[stack.index("--source-digest") + 1], self.stack_commit)
+
+    def test_a_stack_wasm_attested_only_by_contract_release_is_refused(self):
+        self.attestations = []
+        self.attest("stack", self.CONTRACT_RELEASE, self.stack_commit)
+        self.attest("contract", self.CONTRACT_RELEASE, self.released)
+        self.check(ok=False)
+
+    def test_a_stack_wasm_attested_for_another_commit_is_refused(self):
+        self.attestations = []
+        self.attest("stack", self.RELEASE_YML, self.released)
+        self.attest("contract", self.CONTRACT_RELEASE, self.released)
+        self.check(ok=False)
+
+    def test_a_released_wasm_attested_only_by_release_yml_is_refused(self):
+        self.attest("contract", self.RELEASE_YML, self.stack_commit)
+        self.assertIn("contract: no contract-release attestation of a build of main", self.check(ok=False))
+
+    def test_a_released_wasm_built_later_from_the_same_inputs_passes(self):
+        # perch-constructorless-registry v0.1.0's only attestation is of a
+        # build from a later main commit that changed none of its inputs.
+        self.attest("contract", self.CONTRACT_RELEASE, self.same_inputs)
+        self.assertIn(f"built at {self.same_inputs}", self.check())
+
+    def test_a_released_wasm_built_from_other_inputs_is_refused(self):
+        self.attest("contract", self.CONTRACT_RELEASE, self.changed_inputs)
+        self.assertIn("no contract-release attestation", self.check(ok=False))
+
+    def test_a_released_wasm_built_off_main_is_refused(self):
+        run(["git", "checkout", "-q", "-b", "side", self.released], self.repo.dir)
+        self.repo.commit("chore: off main")
+        side = self.head()
+        run(["git", "checkout", "-q", "-"], self.repo.dir)
+        self.attest("contract", self.CONTRACT_RELEASE, side)
+        self.check(ok=False)
+
+    def test_a_released_wasm_from_another_repository_is_refused(self):
+        self.attest("contract", self.CONTRACT_RELEASE, self.released, repo="https://github.com/other/perch")
+        self.check(ok=False)
+
+    def test_the_registry_code_is_released_at_its_binver(self):
+        self.artifacts[-1]["version"] = None
+        self.attest("contract", self.CONTRACT_RELEASE, self.released)
+        self.assertIn("contract 0.1.0: contract-v0.1.0", self.check())
+
+    def test_a_binver_that_is_not_the_recorded_version_is_refused(self):
+        self.binver["contract.wasm"] = "0.2.0"
+        self.attest("contract", self.CONTRACT_RELEASE, self.released)
+        self.assertIn("carries binver '0.2.0', build.json records 0.1.0", self.check(ok=False))
+
+    def test_a_released_version_with_no_tag_is_refused(self):
+        self.artifacts[-1]["version"] = None
+        self.binver["contract.wasm"] = "0.2.0"
+        self.attest("contract", self.CONTRACT_RELEASE, self.released)
+        self.assertIn("has no release tag contract-v0.2.0", self.check(ok=False))
+
+    def test_a_reused_tier0_is_not_checked_here(self):
+        self.attest("contract", self.CONTRACT_RELEASE, self.released)
+        self.check()
+        self.assertNotIn("target/stack/reused.wasm", [c[2] for c in self.gh_calls])
 
 
 MAINNET_SETTINGS = os.path.join(REPO, "scripts", "mainnet-settings.sh")

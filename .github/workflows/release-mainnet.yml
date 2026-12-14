@@ -323,22 +323,64 @@ jobs:
             exit 1
           }
           scripts/fetch-infra-wasm.sh --manifest "$manifest" --stack target/stack
-      # Every wasm this run deploys, not just the tier-0: each must be the
-      # bytes that testnet deployment's attest job attested for the stack
-      # commit on main. The reused tier-0 were checked against their own
-      # release attestation when mainnet-publish published them, and
-      # deploy-stack.sh requires the registry to serve exactly these hashes.
+      # Every wasm this run deploys, not just the tier-0, each against the
+      # build that attested it. The stack the testnet deployment built: that
+      # deployment's attest job (release.yml), for the stack commit on main.
+      # RELEASED, which that deployment records but did not build: their own
+      # release's contract-release attestation (as mainnet-publish checks a
+      # tag), for main at the commit of the <package>-v<binver> tag, or at a
+      # later main commit where nothing the package builds from differs
+      # (scripts/release-deps.py inputs), which is where release.yml's
+      # attested_build dispatch built a tag from. The reused tier-0 were
+      # checked against their own release attestation when mainnet-publish
+      # published them, and deploy-stack.sh requires the registry to serve
+      # exactly these hashes.
       - name: Check each wasm carries the testnet release's attestation
         env:
           GH_TOKEN: ${{ github.token }}
+          # perch-mldsa-verifier, a tier-0 the testnet manifest records from
+          # its own release, and the registry code (tier -1).
+          RELEASED: "perch-mldsa-verifier perch-constructorless-registry"
         run: |
           set -euo pipefail
           for pkg in $(jq -r '.artifacts[].package' target/stack/build.json); do
             case " $REUSE " in *" $pkg "*) continue ;; esac
             wasm="target/stack/${pkg//-/_}.wasm"
-            gh attestation verify "$wasm" --repo "$GITHUB_REPOSITORY" \
-              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
-              --source-ref refs/heads/main --source-digest "$STACK_COMMIT"
+            case " $RELEASED " in
+              *" $pkg "*)
+                # The registry code records no version in build.json.
+                ver=$(jq -r --arg p "$pkg" '.artifacts[] | select(.package == $p) | .version // empty' target/stack/build.json)
+                binver=$(stellar contract info meta --wasm "$wasm" | sed -n 's/^ • binver: \(.*\)$/\1/p')
+                ver=${ver:-$binver}
+                [ "$binver" = "$ver" ] || { echo "::error::$pkg carries binver '$binver', build.json records $ver"; exit 1; }
+                tag="$pkg-v$ver"
+                at=$(git rev-parse -q --verify "refs/tags/$tag^{commit}") || { echo "::error::$pkg $ver has no release tag $tag"; exit 1; }
+                git merge-base --is-ancestor "$at" "$GITHUB_SHA" || { echo "::error::$tag ($at) is not on main"; exit 1; }
+                out=$(gh attestation verify "$wasm" --repo "$GITHUB_REPOSITORY" \
+                  --signer-workflow stellar-registry/actions/.github/workflows/contract-release.yml \
+                  --source-ref refs/heads/main --format json) \
+                  || { echo "::error::$pkg: no contract-release attestation of a build of main"; exit 1; }
+                attested=$(jq -r --arg s "https://github.com/$GITHUB_REPOSITORY" '.[].verificationResult.signature.certificate
+                  | select(.sourceRepositoryURI == $s and .sourceRepositoryRef == "refs/heads/main")
+                  | .sourceRepositoryDigest' <<<"$out" | sort -u)
+                built=""
+                for commit in $attested; do
+                  [[ $commit =~ ^[0-9a-f]{40}$ ]] || continue
+                  if [ "$commit" = "$at" ]; then built=$commit; break; fi
+                  git merge-base --is-ancestor "$commit" "$GITHUB_SHA" 2>/dev/null || continue
+                  changed=$(python3 scripts/release-deps.py inputs "$pkg" "$at" "$commit") \
+                    || { echo "::error::could not compare $pkg's build inputs on $at and $commit"; exit 1; }
+                  if [ -z "$changed" ]; then built=$commit; break; fi
+                done
+                [ -n "$built" ] || { echo "::error::$pkg: no contract-release attestation of a build of $tag's source on main (attested: ${attested:-none})"; exit 1; }
+                echo "$pkg $ver: $tag, built at $built"
+                ;;
+              *)
+                gh attestation verify "$wasm" --repo "$GITHUB_REPOSITORY" \
+                  --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
+                  --source-ref refs/heads/main --source-digest "$STACK_COMMIT"
+                ;;
+            esac
             echo "$pkg: $(sha256sum "$wasm" | cut -d' ' -f1)"
           done
       # In deploy-stack.sh's order: each stack verifier perch/verifiers does

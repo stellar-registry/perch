@@ -13,8 +13,9 @@
 # The stack tag picks the commit whose stack mainnet deploys. Every stack
 # contract and every reused tier-0 must be at a released version there (its
 # `<contract>-v<version>` tag exists on main). Its account and factory must
-# derive their registry from the same crates/*/wasm/registry.path main
-# commits, so their bytes are the same on every network. And main's history
+# compile in the same crates/*/wasm/*.path files main commits (the registry
+# and perch/verifiers derivations), so their bytes are the same on every
+# network. And main's history
 # must record a testnet deployment built from that commit
 # (deployments/testnet.json with `source.commit` equal to it): mainnet runs
 # exactly that deployment's bytes, checked against its attestations, so a
@@ -86,14 +87,27 @@ out_stack=null
 if [ -n "$stack" ]; then
     line="$(resolve "$stack" "$stack_set")"
     read -r _ _ commit <<<"$line"
-    # One account and factory build for every network: both crates commit
-    # main's registry.path at that commit.
-    want="$(git show "$main:crates/perch-smart-account/wasm/registry.path" 2>/dev/null)" \
+    # One account and factory build for every network: each crate compiles
+    # in, at that commit, exactly the wasm/*.path files main's does (the
+    # account its registry.path and verifiers.path, the factory its
+    # verifiers.path), so the scripts on main derive the registries its bytes
+    # resolve in.
+    git cat-file -e "$main:crates/perch-smart-account/wasm/registry.path" 2>/dev/null \
         || die "main has no crates/perch-smart-account/wasm/registry.path"
+    path_files() { # commit crate
+        git ls-tree --name-only "$1" "crates/$2/wasm/" | grep '\.path$' | tr '\n' ' ' || true
+    }
     for crate in perch-smart-account perch-account-factory; do
-        got="$(git show "$commit:crates/$crate/wasm/registry.path" 2>/dev/null)" \
-            || die "$stack: crates/$crate at $commit has no wasm/registry.path, so its account and factory pin one network's registry; release the stack again from a later commit"
-        [ "$got" = "$want" ] || die "$stack: crates/$crate/wasm/registry.path at $commit differs from main's"
+        want="$(path_files "$main" "$crate")"
+        [ -n "$want" ] || die "main has no crates/$crate/wasm/*.path"
+        for f in $want; do
+            got="$(git show "$commit:$f" 2>/dev/null)" \
+                || die "$stack: $commit has no $f, so it is not main's one build for every network; release the stack again from a later commit"
+            [ "$got" = "$(git show "$main:$f")" ] || die "$stack: $f at $commit differs from main's"
+        done
+        for f in $(path_files "$commit" "$crate"); do
+            in_set "$f" "$want" || die "$stack: $commit compiles in $f, which main's build does not"
+        done
     done
     for c in $stack_set $reuse; do
         ver="$(crate_version "$commit" "$c")"

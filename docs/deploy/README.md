@@ -64,6 +64,7 @@ every consumer reads.
 | --- | --- |
 | `registry` | the content-addressing registry: id, its own wasm hash, admin/manager, root |
 | `contracts.<name>` | `version`, `sha256`, `address` (absent for the account), `tier`, `bytes`, and `pins`: the sha256 of every contract it was built against |
+| `verifiers` | `perch/verifiers`, where a document's `verifier-name` resolves: id, its own wasm hash, admin/manager, root, and under `contracts.<name>` every verifier the stack deploys (each `perch-<scheme>-verifier` in `contracts`): `version`, `sha256`, `bytes`, `name` (the `verifier-name`, `<name>@<version>`), and `address`, its content address in `perch/verifiers`. `contracts.<name>.address` is the stack registry's copy, which no account admits as an admin verifier |
 | `zk` | the circuit id (the adapter's VK hash) and tree depth |
 | `source`, `toolchain` | the commit the stack was built from, whether the tree was clean, and rustc / stellar-cli / scaffold versions |
 | `deployed_ledger` | where an indexer starts scanning the pool's events |
@@ -72,14 +73,14 @@ every consumer reads.
 
 | Command | Does |
 | --- | --- |
-| `scripts/build-stack.sh` | Records the registry `crates/*/wasm/registry.path` derives on the build's network (`--network-passphrase`, default `$STELLAR_NETWORK_PASSPHRASE` or testnet's), and refuses a `--registry` naming another. Builds tier 0, stages its wasm as the account's pins, builds the account, stages it and the WebAuthn verifier as the factory's pins, builds the factory. `target/stack/build.json` records every hash and the pins each consumer was built against. Deployments build with `stellar scaffold build`; `--builder contract` uses core `stellar contract build`, the same code without scaffold's metadata. `--reuse "<names>"` fetches those tier-0 from that registry by the hash it serves for each crate's version (no key) and pins them instead of rebuilding — the canonical path (see [The canonical registry](#the-canonical-registry-and-publishing-the-stack-to-it)). It overwrites the account's and factory's committed pins: run `fetch-infra-wasm.sh` (or `git checkout crates/*/wasm`) afterwards to pin the deployment again, unless this build is the new deployment. |
-| `scripts/deploy-stack.sh --author <address>` | Publishes a built stack (`--stack`, default `target/stack`) into the registry `registry.path` derives on the network, and nowhere else. Builds nothing and runs no compiled code: computes the registry and every content address (`derive-id.py`), checks each wasm against `build.json`, then publishes tier 0 and the factory with `publish-wasm.sh` (upload with hash check, `publish_hash`, `deploy_stateless`, code-hash check) and checks each address, installs the account, and writes the manifest. `--author <C…>` binds every name to a smart account whose authorization the delegate (`STELLAR_ACCOUNT`, or `STELLAR_SIGN_WITH_KEY`) signs through the `theahaco/stellar-cli` fork. `--reuse "<names>"` publishes nothing for those tier-0: the registry must already serve the stack's bytes for them. `--plan` simulates every transaction and prints its fee, submitting nothing. Idempotent. Run `verify-deployment.sh` on the manifest afterwards. |
+| `scripts/build-stack.sh` | Records the registry `crates/*/wasm/registry.path` derives on the build's network (`--network-passphrase`, default `$STELLAR_NETWORK_PASSPHRASE` or testnet's), and refuses a `--registry` naming another. Builds tier 0, stages its wasm as the account's pins, builds the account, stages it and the WebAuthn verifier as the factory's pins, builds the factory. `target/stack/build.json` records every hash and the pins each consumer was built against. Deployments build with `stellar scaffold build`; `--builder contract` uses core `stellar contract build`, the same code without scaffold's metadata. `--reuse "<names>"` fetches those tier-0 from that registry by the hash it serves for each crate's version (no key) and pins them instead of rebuilding — the canonical path (see [The canonical registry](#the-canonical-registry-and-publishing-the-stack-to-it)). `--released "<names>"` fetches those the same way and adds them at tier 0, never building them: crates only their own release builds, with another toolchain (`perch-mldsa-verifier`, on soroban-sdk 30), which nothing pins, carried so the deploy publishes and records them in `perch/verifiers`. It overwrites the account's and factory's committed pins: run `fetch-infra-wasm.sh` (or `git checkout crates/*/wasm`) afterwards to pin the deployment again, unless this build is the new deployment. |
+| `scripts/deploy-stack.sh --author <address>` | Publishes a built stack (`--stack`, default `target/stack`) into the registry `registry.path` derives on the network, and nowhere else. Builds nothing and runs no compiled code: computes the registry and every content address (`derive-id.py`), checks each wasm against `build.json`, publishes every stack verifier `perch/verifiers` does not serve yet there (authored by `--author`, through its `ci-publish-verifiers` rule) and refuses the deploy, before sending anything, if one still is not served there, then publishes tier 0 and the factory with `publish-wasm.sh` (upload with hash check, `publish_hash`, `deploy_stateless`, code-hash check) and checks each address, installs the account, and writes the manifest. `--author <C…>` binds every name to a smart account whose authorization the delegate (`STELLAR_ACCOUNT`, or `STELLAR_SIGN_WITH_KEY`) signs through the `theahaco/stellar-cli` fork. `--reuse "<names>"` publishes nothing for those tier-0: the registry must already serve the stack's bytes for them. `--plan` simulates every transaction and prints its fee, submitting nothing. Idempotent. Run `verify-deployment.sh` on the manifest afterwards. |
 | `scripts/publish-wasm.sh` | Publishes one wasm under its name and version and deploys its content-addressed instance, or (`--plan`) simulates each transaction for its fee. The stack deploy and the mainnet publishes both run it. |
 | `scripts/derive-id.py` | The contract-id derivation every release script uses, in the Python standard library: `content`, `name`, the `registry` and `root` a `registry.path` derives on a network, and its whole `chain`; `key` prints the ed25519 key inside a `G…` address. CI checks it against the account's own (`perch-derive-id`) on every network and every recorded address. |
 | `scripts/bootstrap-registry.sh --network <n> --source <id> <step>` | Creates a network's registry chain, the four tier-0 an author needs, and the perch and nido authors, then binds every name; a dry run unless `--send`. See [Bootstrapping a network's registry chain](#bootstrapping-a-networks-registry-chain). |
 | `scripts/rehearse-bootstrap.sh` | Runs that bootstrap with `--send` on a soroban-sim fork of testnet and mainnet, with throwaway keys, and checks every derived address and the fork's report. Sends nothing to a network. |
 | `scripts/registry-target.sh <network> <passphrase>` | The registry a network's publishes go to: the derived one, or the recorded one while `deployments/pending-registry.json` declares a migration that has not switched; and whether the stack deploys (only into the derived one). See [Registry migration](#registry-migration). |
-| `scripts/verify-deployment.sh` | Read-only, by hash and address only: the registry's code; each contract at its content address, running its recorded wasm, served by the registry for its name and version; the account installed; the manifest's recorded pins equal to the deployed hashes; and what consumers resolve on-chain, from the factory's `account_wasm_hash`/`webauthn_verifier`, the adapter's `circuit_id`/`tree_depth` against the pool's `depth`, to the code hash and `infra()` of every account the exercise report lists. A report from another stack commit is skipped with a notice. |
+| `scripts/verify-deployment.sh` | Read-only, by hash and address only: the registry's code; each contract at its content address, running its recorded wasm, served by the registry for its name and version; the account installed; `perch/verifiers`' code, a `verifiers` record for every verifier the stack deploys, and each one at its content address there, running the stack's bytes, served for its name and version; the manifest's recorded pins equal to the deployed hashes; and what consumers resolve on-chain, from the factory's `account_wasm_hash`/`webauthn_verifier`, the adapter's `circuit_id`/`tree_depth` against the pool's `depth`, to the code hash and `infra()` of every account the exercise report lists. A report from another stack commit is skipped with a notice. |
 | `scripts/fetch-infra-wasm.sh` | Fetches the account's and factory's pinned wasm from the manifest and rewrites their committed hash pins (`<name>.sha256`), refusing a manifest whose registry is not the one `registry.path` derives on its network, unless `deployments/pending-registry.json` declares that migration. Each wasm is fetched by its recorded address (the account by its hash) and refused unless its sha256 and content address match. `--stack <dir>` fetches every deployed artifact with a `build.json`. |
 | `scripts/check-pins.sh` | The committed `registry.path` derives the manifest's registry id on its network (or a declared pending migration, reported as a warning), and the committed hashes equal the manifest's. A new deployment commits its pins with its manifest. |
 | `scripts/check-git-dep.sh --compare` | Builds the account, the factory, and `perch-smart-account` as cargo git dependencies from cargo's clean checkout, offline and without fetching, and requires the same wasm as this checkout. |
@@ -204,9 +205,9 @@ while a testnet [registry migration](#registry-migration) is pending.
 | Job | Runs | Holds |
 | --- | --- | --- |
 | `deploy-plan` | which recovery-stack contracts the run released, and whether the stack may deploy (`registry-target.sh`) | nothing |
-| `deploy-stack-build` | `build-stack.sh --reuse`: fetches the reused tier-0, compiles the stack; hands on only its wasm and `build.json` | no secret, no environment |
+| `deploy-stack-build` | `build-stack.sh --reuse --released`: fetches the reused tier-0 and the released ones (`perch-mldsa-verifier`), compiles the rest of the stack; hands on only its wasm and `build.json` | no secret, no environment |
 | `deploy-stack` | `deploy-stack.sh`: computes the registry and every content address, uploads, publishes, deploys, writes the manifest; compiles nothing and runs no compiled code | the delegate seed (`testnet` environment), in the environment only, never argv |
-| `deploy-stack-attest` | attests each freshly built wasm (not the reused tier-0); checks out nothing and runs no repository code | the attestation token (`id-token`, `attestations: write`), no secret |
+| `deploy-stack-attest` | attests each freshly built wasm (not the reused or released tier-0, which carry their own release's attestation); checks out nothing and runs no repository code | the attestation token (`id-token`, `attestations: write`), no secret |
 | `deploy-stack-record` | settles a completed registry migration (`manifest-registry.sh --settle`), `verify-deployment.sh`, `bindings-contracts.sh` (which also rewrites the hash pins from the manifest), the perch-artifacts bump, and the PR; compiles nothing | no secret |
 
 The split is by job, not by step, because a build script runs as the runner
@@ -299,13 +300,28 @@ tag stays, and a `publish_tag` dispatch publishes it once the name is bound.
 Testnet's `perch/constructorless` already binds it to the perch author (its
 0.1.1 release published there), so this is for a registry that does not.
 
-The release publishes the ML-DSA verifier only into `perch/constructorless`.
-A document's `verifier-name` resolves in `perch/verifiers`
-(`crates/*/wasm/verifiers.path`), and no release job publishes the ML-DSA
-verifier there. So that registry's manager publishes each version there
-by hand, the way `seed-verifiers` publishes the stack's verifiers: the
-attested release asset's hash, authored by the perch author, then a
-permissionless `deploy_stateless` at its content address. Testnet first.
+The release publishes the ML-DSA verifier into `perch/constructorless`. A
+document's `verifier-name` resolves in `perch/verifiers`
+(`crates/*/wasm/verifiers.path`), and the stack deploy takes it there: on
+testnet `deploy-stack-build` fetches its released bytes into the stack
+(`build-stack.sh --released`), and mainnet's stack is the testnet
+deployment's, fetched by hash. `deploy-stack.sh` then treats it as it does
+the stack's other verifiers: when `perch/verifiers` does not serve that
+version yet, it publishes it there, authored by the perch author through its
+`ci-publish-verifiers` rule (`publish_hash` only), and deploys it at its
+content address; it records it under `verifiers.contracts`; and
+`verify-deployment.sh`, which `deploy-stack-record` runs before opening the
+`deploy(<network>)` PR, refuses a record without it. A release that bumps
+only the ML-DSA verifier reaches `perch/verifiers` and the manifest with the
+next stack deploy: `deploy-plan` runs the stack only when a recovery-stack
+contract is released.
+
+That rule publishes a later version of a name `perch/verifiers` already
+binds to the perch author. The name's first publish there is the manager's,
+once per network (`#12 ManagerRequired` otherwise), the way `seed-verifiers`
+publishes the stack's verifiers: the attested release asset's hash, authored
+by the perch author, then a permissionless `deploy_stateless` at its content
+address. Testnet's and mainnet's `perch/verifiers` already bind it (0.2.0).
 
 ```sh
 V=$(scripts/derive-id.py registry "<network passphrase>" crates/perch-smart-account/wasm/verifiers.path)
@@ -326,12 +342,8 @@ stellar contract invoke --id "$V" --network <network> --source-account <manager>
 scripts/derive-id.py content "$V" "$H" "<network passphrase>"
 ```
 
-Then record it in `deployments/<network>.json`: a `contracts` entry (the
-`perch/constructorless` copy, at its content address under `registry.id`) and
-a `verifiers.contracts` entry (`name` `perch-mldsa-verifier@<version>`, at its
-content address under `$V`). Regenerate `packages/perch-contracts/src/deployments.ts`
-from the manifest, as `scripts/bindings-contracts.sh` writes it, and run
-`scripts/verify-deployment.sh`.
+The next stack deploy records it in `deployments/<network>.json`, in
+`contracts` (the `perch/constructorless` copy) and `verifiers.contracts`.
 
 ### Registry migration
 

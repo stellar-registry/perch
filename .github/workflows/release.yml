@@ -1019,9 +1019,15 @@ jobs:
       STELLAR_RPC_URL: https://soroban-testnet.stellar.org
       STELLAR_NETWORK_PASSPHRASE: "Test SDF Network ; September 2015"
       # The ALLOW-listed tier-0 to reuse (published by the constructorless jobs,
-      # not rebuilt here): publish-plan's ALLOW list but perch-mldsa-verifier,
-      # which no stack contract pins and the stack does not deploy.
+      # not rebuilt here): publish-plan's ALLOW list but perch-mldsa-verifier.
       REUSE: "perch-doc-compiler perch-interpreter perch-spending-limit perch-ed25519-verifier"
+      # The ALLOW-listed tier-0 the stack carries only as their release's
+      # bytes, fetched from the registry like the reused ones: their own
+      # release builds them with another toolchain (perch-mldsa-verifier is
+      # on soroban-sdk 30), and nothing pins them. In the stack, deploy-stack.sh
+      # publishes the verifier into perch/verifiers and records it there, as
+      # release-mainnet.yml's stack (testnet's, fetched by hash) does too.
+      RELEASED: "perch-mldsa-verifier"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1037,7 +1043,7 @@ jobs:
         with:
           scaffold: "true"
       - name: Build the stack in pin order, reusing the published tier-0 (no key)
-        run: scripts/build-stack.sh --reuse "$REUSE"
+        run: scripts/build-stack.sh --reuse "$REUSE" --released "$RELEASED"
       # The stack's wasm and build.json, nothing else: the publish computes
       # every address itself, and the record pins from the manifest.
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -1119,11 +1125,11 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # Attest the deployed wasm this run built (not the reused tier-0, which
-  # carry their own contract-release attestations). Mainnet requires these
-  # attestations of every stack wasm it publishes, so the job that can mint
-  # them reads only the build's artifact: it checks out nothing, compiles
-  # nothing, and runs no repository code.
+  # Attest the deployed wasm this run built (not the reused or released
+  # tier-0 it fetched, which carry their own contract-release attestations).
+  # Mainnet requires these attestations of every stack wasm it publishes, so
+  # the job that can mint them reads only the build's artifact: it checks out
+  # nothing, compiles nothing, and runs no repository code.
   deploy-stack-attest:
     needs: [ci-green, deploy-stack]
     if: >-
@@ -1135,12 +1141,13 @@ jobs:
       attestations: write
     env:
       REUSE: "perch-doc-compiler perch-interpreter perch-spending-limit perch-ed25519-verifier"
+      RELEASED: "perch-mldsa-verifier"
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: deploy-stack-build
           path: ${{ runner.temp }}/stack-build
-      - name: Collect the freshly built wasm (not the reused tier-0) to attest
+      - name: Collect the freshly built wasm (not the reused or released tier-0) to attest
         id: built
         run: |
           set -euo pipefail
@@ -1148,7 +1155,7 @@ jobs:
           paths=""
           for pkg in $(jq -r '.artifacts[].package' "$stack/build.json"); do
             [[ $pkg =~ ^[a-z0-9-]+$ ]] || { echo "::error::unexpected package name in build.json: $pkg"; exit 1; }
-            case " $REUSE " in *" $pkg "*) continue ;; esac
+            case " $REUSE $RELEASED " in *" $pkg "*) continue ;; esac
             wasm="$stack/${pkg//-/_}.wasm"
             [ -f "$wasm" ] && [ ! -L "$wasm" ] || { echo "::error::the build artifact has no regular file for $pkg"; exit 1; }
             paths="${paths}${wasm}"$'\n'

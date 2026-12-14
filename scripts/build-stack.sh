@@ -4,7 +4,8 @@
 #
 #   tier 0  perch-doc-compiler perch-interpreter perch-spending-limit
 #           perch-ed25519-verifier perch-webauthn-verifier perch-zk-pool
-#           perch-zk-adapter perch-recovery      (pin nothing)
+#           perch-zk-adapter perch-recovery      (pin nothing), and each
+#           --released name (fetched, never built)
 #   tier 1  perch-account                        (pins compiler, interpreter,
 #                                                 spending limit)
 #   tier 2  perch-account-factory                (pins the account wasm and the
@@ -54,6 +55,13 @@
 #               into a registry that already holds those names (the infra the
 #               release pipeline published there) pins those bytes. Reads the
 #               chain at $STELLAR_RPC_URL with a throwaway identity, no key.
+#   --released  space-separated names the stack carries only as their own
+#               release's bytes, at tier 0: another toolchain builds them,
+#               so they are never built here (perch-mldsa-verifier is on
+#               soroban-sdk 30). Each is fetched like a --reuse name. Nothing
+#               pins them; they are in the stack so that deploy-stack.sh
+#               publishes each verifier among them into perch/verifiers and
+#               records it.
 #
 # build.json records each artifact's package, version, sha256, size, tier, and
 # the pins it was built against, plus the commit, builder, and toolchain.
@@ -65,6 +73,7 @@ registry=""
 passphrase="${STELLAR_NETWORK_PASSPHRASE:-Test SDF Network ; September 2015}"
 builder=scaffold
 reuse=""
+released=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --registry) registry="$2"; shift 2 ;;
@@ -72,6 +81,7 @@ while [ $# -gt 0 ]; do
         --out) out="$2"; shift 2 ;;
         --builder) builder="$2"; shift 2 ;;
         --reuse) reuse="$2"; shift 2 ;;
+        --released) released="$2"; shift 2 ;;
         # Print the leading comment block (minus the shebang) as help.
         -h|--help) awk 'NR>1 && /^#/{sub(/^# ?/,""); print; next} NR>1{exit}' "$0"; exit 0 ;;
         *) echo "unknown option: $1" >&2; exit 1 ;;
@@ -116,19 +126,29 @@ version_of() { grep -m1 '^version = "' "$repo_root/crates/$1/Cargo.toml" | sed '
 mkdir -p "$out"
 artifacts='[]'
 
-# Fetch each reused tier-0 from the registry, by the hash it serves for the
-# crate's current version. Fails if the name is not published there yet (its
-# allow-list publish must land first).
+for pkg in $reuse; do
+    case " ${TIER0[*]} " in *" $pkg "*) ;; *) echo "error: --reuse $pkg is not a tier-0 contract" >&2; exit 1 ;; esac
+done
+for pkg in $released; do
+    [[ "$pkg" =~ ^[a-z0-9-]+$ ]] && [ -f "$repo_root/crates/$pkg/Cargo.toml" ] \
+        || { echo "error: --released $pkg is not a crate under crates/" >&2; exit 1; }
+    case " ${TIER0[*]} perch-constructorless-registry perch-account perch-account-factory " in
+        *" $pkg "*) echo "error: --released $pkg is built here (--reuse a tier-0 instead)" >&2; exit 1 ;;
+    esac
+done
+
+# Fetch each reused tier-0, and each released name, from the registry, by the
+# hash it serves for the crate's current version. Fails if the name is not
+# published there yet (its allow-list publish must land first).
 provided=""
-if [ -n "$reuse" ]; then
-    [ -n "${STELLAR_RPC_URL:-}" ] || { echo "error: --reuse reads the registry: set STELLAR_RPC_URL" >&2; exit 1; }
+if [ -n "$reuse$released" ]; then
+    [ -n "${STELLAR_RPC_URL:-}" ] || { echo "error: --reuse and --released read the registry: set STELLAR_RPC_URL" >&2; exit 1; }
     net=(--rpc-url "$STELLAR_RPC_URL" --network-passphrase "$passphrase")
     reader="${PERCH_READER:-perch-fetch-reader}"
     stellar keys address "$reader" >/dev/null 2>&1 || stellar keys generate "$reader" >/dev/null 2>&1
     provided="$(mktemp -d)"
     trap 'rm -rf "$provided"' EXIT
-    for pkg in $reuse; do
-        case " ${TIER0[*]} " in *" $pkg "*) ;; *) echo "error: --reuse $pkg is not a tier-0 contract" >&2; exit 1 ;; esac
+    for pkg in $reuse $released; do
         version="$(version_of "$pkg")"
         hash="$(stellar contract invoke "${net[@]}" --source-account "$reader" --send=no --id "$registry" -- \
             fetch_hash --wasm_name "$pkg" --version "\"$version\"" 2>/dev/null | tr -d '"')" \
@@ -179,7 +199,7 @@ stage() { # crate-dir packages...
     done
 }
 
-for pkg in "${TIER0[@]}"; do build "$pkg" 0 '{}'; done
+for pkg in "${TIER0[@]}" $released; do build "$pkg" 0 '{}'; done
 build perch-constructorless-registry -1 '{}'
 stage perch-smart-account "${ACCOUNT_PINS[@]}"
 build perch-account 1 "$staged"

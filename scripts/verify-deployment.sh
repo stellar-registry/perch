@@ -8,8 +8,9 @@
 #     registry serves for its name and version;
 #   - the account wasm is installed under its hash;
 #   - perch/verifiers (the manifest's `verifiers`) runs its recorded wasm,
-#     and serves each verifier it records, at its content address
-#     deployer(perch/verifiers, wasm_hash), as the stack's bytes;
+#     records every verifier the stack deploys (each perch-<scheme>-verifier
+#     in `contracts`), and serves each verifier it records, at its content
+#     address deployer(perch/verifiers, wasm_hash), as the stack's bytes;
 #   - the manifest is consistent: every consumer was built against the
 #     hashes deployed beside it (on-chain, the factory's views and each
 #     exercised account's `infra()` below check what was compiled in);
@@ -35,7 +36,7 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --manifest) manifest="$2"; shift 2 ;;
         --exercise) exercise="$2"; shift 2 ;;
-        -h|--help) sed -n '2,28p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help) sed -n '2,29p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "unknown option: $1" >&2; exit 1 ;;
     esac
 done
@@ -110,6 +111,13 @@ verifiers="$(m '.verifiers.id // empty')"
 if [ -n "$verifiers" ]; then
     echo "== perch/verifiers $verifiers"
     check "perch/verifiers wasm" "$(m .verifiers.wasm_hash)" "$(code_hash "$verifiers")"
+    # A document names a verifier only in perch/verifiers, so the record of
+    # every one the stack deploys is what consumers read its address from.
+    for name in $(jq -r '.contracts | keys[] | select(test("^perch-[a-z0-9]+-verifier$"))' "$manifest"); do
+        check "manifest: perch/verifiers records the stack's $name" \
+            "$name@$(jq -r --arg n "$name" '.contracts[$n].version' "$manifest")" \
+            "$(jq -r --arg n "$name" '.verifiers.contracts[$n].name // "no entry"' "$manifest")"
+    done
     for name in $(jq -r '.verifiers.contracts | keys[]' "$manifest"); do
         v() { jq -r --arg n "$name" ".verifiers.contracts[\$n]$1" "$manifest"; }
         hash="$(v .sha256)"

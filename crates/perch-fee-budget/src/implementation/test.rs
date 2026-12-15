@@ -383,3 +383,108 @@ fn a_negative_fee_balance_is_refused() {
     );
     assert_eq!(c.status(&cfg.treasury, &0).spent, 0);
 }
+
+/// Stroops per XLM.
+const XLM: i128 = 10_000_000;
+/// 0.5 XLM, so a classic account with no subentries must keep 1 XLM.
+const BASE_RESERVE: u32 = 5_000_000;
+const RESERVE: i128 = 2 * BASE_RESERVE as i128;
+
+/// A classic account holding `balance` stroops of XLM and no subentries.
+fn classic_account(e: &Env, seed: u8, balance: i128) -> Address {
+    extern crate std;
+    use soroban_sdk::xdr::{
+        AccountEntry, AccountEntryExt, AccountId, LedgerEntry, LedgerEntryData, LedgerEntryExt,
+        LedgerKey, LedgerKeyAccount, PublicKey, ScAddress, ScVal, SequenceNumber, Thresholds,
+        Uint256, VecM,
+    };
+    use soroban_sdk::TryFromVal;
+    use std::rc::Rc;
+    let id = AccountId(PublicKey::PublicKeyTypeEd25519(Uint256([seed; 32])));
+    e.host()
+        .add_ledger_entry(
+            &Rc::new(LedgerKey::Account(LedgerKeyAccount {
+                account_id: id.clone(),
+            })),
+            &Rc::new(LedgerEntry {
+                last_modified_ledger_seq: 0,
+                data: LedgerEntryData::Account(AccountEntry {
+                    account_id: id.clone(),
+                    balance: balance.try_into().unwrap(),
+                    seq_num: SequenceNumber(0),
+                    num_sub_entries: 0,
+                    inflation_dest: None,
+                    flags: 0,
+                    home_domain: Default::default(),
+                    thresholds: Thresholds([1, 0, 0, 0]),
+                    signers: VecM::default(),
+                    ext: AccountEntryExt::V0,
+                }),
+                ext: LedgerEntryExt::V0,
+            }),
+            None,
+        )
+        .unwrap();
+    Address::try_from_val(e, &ScVal::Address(ScAddress::Account(id))).unwrap()
+}
+
+/// The README's guidance for native XLM, against the native asset's
+/// contract: `balance` counts the fee account's minimum reserve, so a `low`
+/// at the reserve never refills an account that can no longer pay a fee,
+/// and a `low` with room above the reserve does.
+#[test]
+fn native_xlm_low_must_leave_room_above_the_reserve() {
+    use soroban_sdk::xdr::{Asset, Limits, WriteXdr};
+    let e = Env::default();
+    e.mock_all_auths();
+    e.ledger().with_mut(|l| {
+        l.sequence_number = 10;
+        l.base_reserve = BASE_RESERVE;
+    });
+    let native = Asset::Native.to_xdr(Limits::none()).unwrap();
+    let xlm = e
+        .deployer()
+        .with_stellar_asset(soroban_sdk::Bytes::from_slice(&e, &native))
+        .deploy();
+    let token = TokenClient::new(&e, &xlm);
+    let id = e.register(PerchFeeBudget, ());
+    let budgets = FeeBudgetClient::new(&e, &id);
+    let treasury = classic_account(&e, 1, 1_000 * XLM);
+    let executor = Address::generate(&e);
+    let entry = |fee: &Address, low: i128| Config {
+        treasury: treasury.clone(),
+        token: xlm.clone(),
+        fee: fee.clone(),
+        executor: executor.clone(),
+        cap: 10 * XLM,
+        low,
+        target: RESERVE + 2 * XLM,
+        expires: 100,
+    };
+
+    // Both fee accounts hold only their reserve: neither can pay a fee.
+    let at_reserve = classic_account(&e, 2, RESERVE);
+    let with_room = classic_account(&e, 3, RESERVE);
+    let sink = classic_account(&e, 4, RESERVE);
+    assert_eq!(budgets.open(&entry(&at_reserve, RESERVE)), 0);
+    assert_eq!(budgets.open(&entry(&with_room, RESERVE + XLM / 2)), 1);
+    token.approve(&treasury, &id, &(20 * XLM), &100);
+
+    // The token reports the whole balance, reserve included, though none of
+    // it can move.
+    assert_eq!(token.balance(&at_reserve), RESERVE);
+    assert!(token.try_transfer(&at_reserve, &sink, &1).is_err());
+
+    // `low` at the reserve: the balance is never below it, so the account
+    // stays stuck.
+    assert_eq!(budgets.try_refill(&treasury, &0), Err(Ok(Error::NoRefill)));
+    assert_eq!(token.balance(&at_reserve), RESERVE);
+
+    // `low` above the reserve: the refill brings the account to `target`,
+    // and everything above the reserve is spendable again.
+    assert_eq!(budgets.refill(&treasury, &1), 2 * XLM);
+    assert_eq!(token.balance(&with_room), RESERVE + 2 * XLM);
+    assert_eq!(token.balance(&treasury), 998 * XLM);
+    token.transfer(&with_room, &sink, &(2 * XLM));
+    assert!(token.try_transfer(&with_room, &sink, &1).is_err());
+}

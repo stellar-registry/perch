@@ -63,7 +63,10 @@ treasury, with their own fee account, and draw on its allowance.
 native XLM that is the account's whole balance, its minimum reserve included.
 When the fee account submits the refill itself, as source and executor, the
 transaction's fee is charged before `refill` runs, so `low` has to leave room
-above the reserve for that fee.
+above the reserve for that fee. A `low` at the reserve never refills: a fee
+account down to its reserve can pay no fee, yet its balance is not below
+`low`. `native_xlm_low_must_leave_room_above_the_reserve` shows both cases
+against the native asset's contract.
 
 ## Allowances
 
@@ -96,8 +99,9 @@ cargo test -p perch-integration-tests --test fee_budget
 bash crates/perch-fee-budget-core/proof/run.sh
 ```
 
-The unit tests run against a real Stellar asset contract. The integration test
-uses a Perch account as treasury under enforced authorization: it opens and
-approves through `execute` with a WebAuthn passkey assertion, a classic fee
-account that is also the executor refills as the transaction source, and nobody
-else can open an entry for the account.
+The unit tests run against a real Stellar asset contract for an issued asset,
+and against the native XLM asset contract for the reserve guidance. The
+integration test uses a Perch account as treasury under enforced
+authorization: it opens and approves through `execute` with a WebAuthn passkey
+assertion, a classic fee account that is also the executor refills as the
+transaction source, and nobody else can open an entry for the account.

@@ -43,7 +43,8 @@
 #                 (stellar scaffold build) and published, SA-authored, into
 #                 the registry scripts/registry-target.sh names
 #                 (constructorless-publish). The stack is built reusing them
-#                 (build-stack.sh --reuse) and published (deploy-stack.sh
+#                 (build-stack.sh --reuse, and --released for the ones only
+#                 their own release builds) and published (deploy-stack.sh
 #                 --plan, then deploy-stack.sh), and its manifest is checked
 #                 (manifest-registry.sh, verify-deployment.sh).
 #        mainnet  release-mainnet.yml, on testnet's bytes: mainnet-settings.sh;
@@ -212,6 +213,7 @@ yml_list() { # file sed-expression
 ALLOW="$(yml_list "$RELEASE_YML" "s/^ *ALLOW='\(.*\)'\$/\1/p" | jq -r 'join(" ")')"
 DEPLOY_SET="$(yml_list "$RELEASE_YML" 's/^ *DEPLOY_SET="\(.*\)"$/\1/p')"
 REUSE="$(yml_list "$RELEASE_YML" 's/^ *REUSE: "\(.*\)"$/\1/p')"
+RELEASED="$(yml_list "$RELEASE_YML" 's/^ *RELEASED: "\(.*\)"$/\1/p')"
 MAINNET_ALLOW="$(yml_list "$MAINNET_YML" 's/^ *MAINNET_ALLOW: "\(.*\)"$/\1/p')"
 in_list() { case " $2 " in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
 
@@ -738,8 +740,8 @@ release_testnet() {
     [ "$(sed -n 's/^stack=//p' <<<"$target")" = true ] \
         || die "testnet: deployments/pending-registry.json declares a pending migration: deploy-plan would skip the stack"
 
-    log "testnet: deploy-stack-build (build-stack.sh --reuse)"
-    (cd "$src" && as_ci scripts/build-stack.sh --reuse "$REUSE" --out "$rel/stack") >>"$out/release.log" 2>&1 \
+    log "testnet: deploy-stack-build (build-stack.sh --reuse --released)"
+    (cd "$src" && as_ci scripts/build-stack.sh --reuse "$REUSE" --released "$RELEASED" --out "$rel/stack") >>"$out/release.log" 2>&1 \
         || { tail -n 30 "$out/release.log" >&2; die "testnet: build-stack.sh failed"; }
     deploy_stack "$author" "$rel/stack"
 }

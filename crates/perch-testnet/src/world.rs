@@ -1,4 +1,4 @@
-//! The deployed stack as the exercise sees it: manifest addresses, fresh
+//! The deployed stack as the exercise sees it: manifest contracts, fresh
 //! keys, passkey accounts from the factory, documents, and the account,
 //! controller, and proof operations every scenario composes.
 
@@ -14,7 +14,10 @@ use perch_zk_pool::{LeafPosition, TreeInfo};
 use perch_zk_prover::{Inputs, Toolchain, Tree};
 use sha2::{Digest, Sha256};
 use soroban_sdk::{vec, Address, Bytes, BytesN, IntoVal, Symbol, Val, Vec};
-use stellar_xdr::ScVal;
+use stellar_xdr::{
+    ContractId, ContractIdPreimage, ContractIdPreimageFromAddress, Hash, HashIdPreimage,
+    HashIdPreimageContractId, Limits, ScAddress, ScVal, Uint256, WriteXdr,
+};
 
 use crate::chain::{Auth, Chain, Entries};
 
@@ -45,35 +48,64 @@ pub struct Stack {
     pub xlm: String,
 }
 
+/// `deployer(parent, salt = wasm_hash)` on `passphrase`'s network: where a
+/// registry's `deploy_stateless` puts that wasm, as scripts/derive-id.py
+/// derives it.
+fn content_address(parent: &str, wasm_hash: [u8; 32], passphrase: &str) -> Result<String> {
+    let parent = stellar_strkey::Contract::from_string(parent)
+        .with_context(|| format!("{parent} is not a contract strkey"))?;
+    let preimage = HashIdPreimage::ContractId(HashIdPreimageContractId {
+        network_id: Hash(Sha256::digest(passphrase.as_bytes()).into()),
+        contract_id_preimage: ContractIdPreimage::Address(ContractIdPreimageFromAddress {
+            address: ScAddress::Contract(ContractId(Hash(parent.0))),
+            salt: Uint256(wasm_hash),
+        }),
+    });
+    let id: [u8; 32] = Sha256::digest(preimage.to_xdr(Limits::none())?).into();
+    Ok(stellar_strkey::Contract(id).to_string().as_str().into())
+}
+
 impl Stack {
+    /// Every address derived from the manifest's hashes, as
+    /// scripts/manifest-view.py derives them, so a schema-1 manifest and a
+    /// schema-2 one (no stored addresses) read alike: a contract sits at its
+    /// content address in the manifest's registry, and a verifier
+    /// `perch/verifiers` serves (any tier-0 one, when the manifest records
+    /// `verifiers`) at its content address there.
     pub fn from_manifest(m: &serde_json::Value, xlm: String) -> Result<Self> {
-        let addr = |n: &str| -> Result<String> {
-            m["contracts"][n]["address"]
-                .as_str()
-                .map(String::from)
-                .with_context(|| format!("{n} address"))
-        };
+        let passphrase = m["network_passphrase"]
+            .as_str()
+            .context("network_passphrase")?;
+        let registry = m["registry"]["id"].as_str().context("registry id")?;
         let h32 = |s: &str| -> Result<[u8; 32]> {
             hex::decode(s)?
                 .try_into()
                 .map_err(|_| anyhow::anyhow!("not 32 bytes"))
         };
-        let (webauthn, webauthn_name) =
-            match m["verifiers"]["contracts"].get("perch-webauthn-verifier") {
-                Some(v) => (
-                    v["address"]
-                        .as_str()
-                        .context("perch/verifiers perch-webauthn-verifier address")?
-                        .to_string(),
-                    Some(
-                        v["name"]
-                            .as_str()
-                            .context("perch/verifiers perch-webauthn-verifier name")?
-                            .to_string(),
-                    ),
-                ),
-                None => (addr("perch-webauthn-verifier")?, None),
-            };
+        let contract = |n: &str| -> Result<&serde_json::Value> {
+            m["contracts"]
+                .get(n)
+                .with_context(|| format!("the manifest records no {n}"))
+        };
+        let hash = |n: &str| -> Result<[u8; 32]> {
+            h32(contract(n)?["sha256"]
+                .as_str()
+                .with_context(|| format!("{n} sha256"))?)
+        };
+        let addr = |n: &str| content_address(registry, hash(n)?, passphrase);
+        let webauthn_tier0 = contract("perch-webauthn-verifier")?["tier"].as_u64() == Some(0);
+        let (webauthn, webauthn_name) = match m["verifiers"]["id"].as_str() {
+            Some(verifiers) if webauthn_tier0 => {
+                let version = contract("perch-webauthn-verifier")?["version"]
+                    .as_str()
+                    .context("perch-webauthn-verifier version")?;
+                (
+                    content_address(verifiers, hash("perch-webauthn-verifier")?, passphrase)?,
+                    Some(format!("perch-webauthn-verifier@{version}")),
+                )
+            }
+            _ => (addr("perch-webauthn-verifier")?, None),
+        };
         Ok(Self {
             factory: addr("perch-account-factory")?,
             webauthn,
@@ -84,9 +116,7 @@ impl Stack {
             pool: addr("perch-zk-pool")?,
             circuit_id: h32(m["zk"]["circuit_id"].as_str().context("circuit id")?)?,
             tree_depth: m["zk"]["tree_depth"].as_u64().context("depth")? as u32,
-            account_wasm: h32(m["contracts"]["perch-account"]["sha256"]
-                .as_str()
-                .context("account hash")?)?,
+            account_wasm: hash("perch-account")?,
             xlm,
         })
     }
@@ -881,36 +911,67 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    const VERIFIERS_WEBAUTHN: &str = "CA4Q6TWJLLMLHRDQ4ADAVNWKDDDZZXACZPXD4OHPT7VPPTU7HBTZVJQ3";
-    const STACK_WEBAUTHN: &str = "CC4VOQWXWKHJK2K6KN6YZQ4TAXTINSI3WOPWHMFVAJSQXCLMKOH7PUIN";
+    const MANIFEST: &str = include_str!("../../../deployments/testnet.json");
 
-    /// A manifest as `scripts/deploy-stack.sh` writes it, with
-    /// `perch/verifiers` or, `verifiers: false`, from before it.
+    /// The committed testnet manifest or, `verifiers: false`, the same
+    /// record from before `perch/verifiers`.
     fn manifest(verifiers: bool) -> serde_json::Value {
-        let at = |a: &str| json!({ "address": a });
-        let mut m = json!({
-            "zk": { "circuit_id": "11".repeat(32), "tree_depth": 20 },
-            "contracts": {
-                "perch-account-factory": at("CCWMWUGLT374GMPX5VTPSSOKCKW3OAAIYSEXDZ34WM6AFQMSGJUH324O"),
-                "perch-webauthn-verifier": at(STACK_WEBAUTHN),
-                "perch-doc-compiler": at("CBGZOAOLGLIHH7IXWKCWU2E2B2L2UNHJE32NQTJMNOZ5AEKYXSN5JKFM"),
-                "perch-recovery": at("CCBNXQZYY5ZU7L4KSLZ2Q5BLIBVIPAYCG5MZXLHWZBNYKQGEZIHZKI5V"),
-                "perch-zk-adapter": at("CAED4MOC2XCO2NGVOBXJ3T3TIYDZQ776VQDXVP4V6SUY27UTFKN4FAX3"),
-                "perch-zk-pool": at("CCI6XU4PHSWBWO6J6KRVQKEEWUDJWK3QQCBKGA6FXYHVUJ6JLOX3RAWP"),
-                "perch-account": { "sha256": "22".repeat(32) },
-            },
-        });
-        if verifiers {
-            m["verifiers"] = json!({
-                "id": "CDQG7KTWPERJ37HRQQCTMPTTQ3EO7OUUCRZBD5W7TMWS6ETPE7GZK4WO",
-                "contracts": { "perch-webauthn-verifier": {
-                    "version": "0.1.2",
-                    "name": "perch-webauthn-verifier@0.1.2",
-                    "address": VERIFIERS_WEBAUTHN,
-                } },
-            });
+        let mut m: serde_json::Value = serde_json::from_str(MANIFEST).unwrap();
+        if !verifiers {
+            m.as_object_mut().unwrap().remove("verifiers");
         }
         m
+    }
+
+    fn stored(m: &serde_json::Value, pointer: &str) -> String {
+        m.pointer(pointer)
+            .and_then(|v| v.as_str())
+            .unwrap()
+            .to_string()
+    }
+
+    #[test]
+    fn every_address_derives_to_the_one_the_manifest_records() {
+        let m = manifest(true);
+        let s = Stack::from_manifest(&m, String::new()).unwrap();
+        for (got, name) in [
+            (&s.factory, "perch-account-factory"),
+            (&s.compiler, "perch-doc-compiler"),
+            (&s.controller, "perch-recovery"),
+            (&s.adapter, "perch-zk-adapter"),
+            (&s.pool, "perch-zk-pool"),
+        ] {
+            assert_eq!(
+                *got,
+                stored(&m, &format!("/contracts/{name}/address")),
+                "{name}"
+            );
+        }
+        let webauthn = "/verifiers/contracts/perch-webauthn-verifier";
+        assert_eq!(s.webauthn, stored(&m, &format!("{webauthn}/address")));
+        assert_eq!(
+            s.webauthn_name.as_deref(),
+            Some(stored(&m, &format!("{webauthn}/name")).as_str())
+        );
+    }
+
+    #[test]
+    fn a_manifest_without_stored_addresses_reads_the_same() {
+        // A schema-2 manifest: hashes only.
+        let mut m = manifest(true);
+        m["schema"] = json!(2);
+        for (_, c) in m["contracts"].as_object_mut().unwrap() {
+            c.as_object_mut().unwrap().remove("address");
+        }
+        m["verifiers"].as_object_mut().unwrap().remove("contracts");
+        let (a, b) = (
+            Stack::from_manifest(&m, String::new()).unwrap(),
+            Stack::from_manifest(&manifest(true), String::new()).unwrap(),
+        );
+        assert_eq!(
+            (a.factory, a.webauthn, a.webauthn_name, a.pool),
+            (b.factory, b.webauthn, b.webauthn_name, b.pool)
+        );
     }
 
     /// The owner's account document as `World::doc` writes it.
@@ -927,8 +988,11 @@ mod tests {
 
     #[test]
     fn passkey_signers_name_the_verifier_the_factory_pins_in_perch_verifiers() {
-        let s = Stack::from_manifest(&manifest(true), String::new()).unwrap();
-        assert_eq!(s.webauthn, VERIFIERS_WEBAUTHN);
+        let m = manifest(true);
+        let s = Stack::from_manifest(&m, String::new()).unwrap();
+        let in_verifiers = stored(&m, "/verifiers/contracts/perch-webauthn-verifier/address");
+        let name = stored(&m, "/verifiers/contracts/perch-webauthn-verifier/name");
+        assert_eq!(s.webauthn, in_verifiers);
         let doc = admin_doc(&s);
         assert!(perch_ir::is_account_document(&doc));
         // Named, so the compiler resolves it instead of refusing an
@@ -940,11 +1004,8 @@ mod tests {
                 verifier_name,
                 ..
             } => {
-                assert_eq!(verifier, VERIFIERS_WEBAUTHN);
-                assert_eq!(
-                    verifier_name.as_deref(),
-                    Some("perch-webauthn-verifier@0.1.2")
-                );
+                assert_eq!(*verifier, in_verifiers);
+                assert_eq!(verifier_name.as_deref(), Some(name.as_str()));
             }
             other => panic!("not an external signer: {other:?}"),
         }
@@ -952,24 +1013,26 @@ mod tests {
 
     #[test]
     fn a_manifest_from_before_perch_verifiers_keeps_the_stack_registry_verifier() {
-        let s = Stack::from_manifest(&manifest(false), String::new()).unwrap();
+        let m = manifest(false);
+        let stack_copy = stored(&m, "/contracts/perch-webauthn-verifier/address");
+        let s = Stack::from_manifest(&m, String::new()).unwrap();
         assert_eq!(
             (s.webauthn.as_str(), s.webauthn_name.as_deref()),
-            (STACK_WEBAUTHN, None)
+            (stack_copy.as_str(), None)
         );
         assert_eq!(
             perch_ir::unverified_verifiers(&admin_doc(&s)),
-            std::vec![STACK_WEBAUTHN]
+            std::vec![stack_copy.as_str()]
         );
     }
 
     #[test]
-    fn a_verifiers_entry_without_its_name_is_refused() {
+    fn a_manifest_missing_a_stack_contract_is_refused() {
         let mut m = manifest(true);
-        m["verifiers"]["contracts"]["perch-webauthn-verifier"]
+        m["contracts"]
             .as_object_mut()
             .unwrap()
-            .remove("name");
+            .remove("perch-recovery");
         assert!(Stack::from_manifest(&m, String::new()).is_err());
     }
 }

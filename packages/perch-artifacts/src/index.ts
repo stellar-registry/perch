@@ -8,7 +8,10 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { deploymentView } from './view.js';
+
 export { contentAddress, decodeContract, deployedAddress } from './derive.js';
+export { deploymentView } from './view.js';
 
 /** The installed package's directory. */
 export const root = fileURLToPath(new URL('..', import.meta.url));
@@ -69,7 +72,8 @@ export interface DeployedVerifier {
   address: string;
 }
 
-/** A deployment manifest (`deployments/<network>.json`, written by scripts/deploy-stack.sh). */
+/** A deployment manifest (`deployments/<network>.json`, written by
+ * scripts/deploy-stack.sh), or the view {@link deploymentView} derives. */
 export interface Deployment {
   schema: number;
   network: string;
@@ -98,8 +102,9 @@ export interface Deployment {
   contracts: Record<string, DeployedContract>;
 }
 
-/** The parsed manifest for `network`. */
-export const deployment = (network = 'testnet'): Deployment => json(`deployments/${network}.json`);
+/** The manifest for `network`, as its view: every address derived from its
+ * hashes ({@link deploymentView}). */
+export const deployment = (network = 'testnet'): Deployment => deploymentView(json(`deployments/${network}.json`));
 
 /** `circuits/manifest.json`. Its paths are repository-relative: the
  * `circuits/` ones resolve against {@link root}; the `vk` files are not

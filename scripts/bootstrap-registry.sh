@@ -227,9 +227,11 @@ for n in perch-ed25519-verifier perch-webauthn-verifier; do
     VERIFIERS_SEEDED+=("$n $v $h")
 done
 COMPILER_HASH="$(hash_of_seeded perch-doc-compiler)"
-# Every other name the stack publishes (the account is install-only).
+# Every other name the stack publishes (the account is install-only): those
+# the manifest's view (scripts/manifest-view.py) gives an address.
+MANIFEST_VIEW="$("$REPO/scripts/manifest-view.py" "$MANIFEST")" || die "$MANIFEST is not a consistent manifest (above)"
 read -r -a PERCH_SYNTH_NAMES <<<"$(jq -r --arg s " ${SEEDED[*]} " \
-    '[.contracts | to_entries[] | select(.value.address) | .key | select(($s | index(" \(.) ")) | not)] | join(" ")' "$MANIFEST")"
+    '[.contracts | to_entries[] | select(.value.address) | .key | select(($s | index(" \(.) ")) | not)] | join(" ")' <<<"$MANIFEST_VIEW")"
 
 # --- reads -------------------------------------------------------------------
 

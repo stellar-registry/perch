@@ -11,9 +11,13 @@
 //! - the factory's pinned account wasm hash is the manifest's, and its
 //!   WebAuthn verifier the manifest's hash at its content address in
 //!   `perch/verifiers`, the registry `crates/*/wasm/verifiers.path` derives,
-//!   which a manifest records under `verifiers` (with that address) once a
-//!   deployment has created it;
-//! - every manifest address is the content address of its recorded hash.
+//!   which a manifest records under `verifiers` once a deployment has
+//!   created it.
+//!
+//! Every address here is derived from a recorded hash, never read from the
+//! manifest: `scripts/manifest-view.py` refuses a manifest whose stored
+//! addresses are not those derivations, and `scripts/test-release-scripts.py`
+//! (ManifestView) checks every committed one.
 //!
 //! **Pending migration.** When the source derives another registry than the
 //! manifest records, `deployments/pending-registry.json` must declare exactly
@@ -55,24 +59,11 @@ fn consumers_pin_the_deployment_manifest() {
     env.ledger().with_mut(|l| l.network_id = net);
 
     let recorded = Address::from_str(&env, m["registry"]["id"].as_str().unwrap());
-    let address =
-        |name: &str| Address::from_str(&env, m["contracts"][name]["address"].as_str().expect(name));
     let content = |registry: &Address, name: &str| {
         env.deployer()
             .with_address(registry.clone(), BytesN::from_array(&env, &hash(&m, name)))
             .deployed_address()
     };
-    for (name, c) in m["contracts"].as_object().unwrap() {
-        if c.get("address").is_none() {
-            continue;
-        }
-        assert_eq!(
-            content(&recorded, name),
-            address(name),
-            "{name} is not at its content address"
-        );
-    }
-
     let derived = constructorless_registry(&env);
 
     let network = m["network"].as_str().unwrap();
@@ -126,14 +117,7 @@ fn consumers_pin_the_deployment_manifest() {
         content(&verifiers, "perch-webauthn-verifier")
     );
     match m["verifiers"]["id"].as_str() {
-        Some(id) => {
-            assert_eq!(Address::from_str(&env, id), verifiers);
-            let webauthn = &m["verifiers"]["contracts"]["perch-webauthn-verifier"];
-            assert_eq!(
-                Address::from_str(&env, webauthn["address"].as_str().expect("address")),
-                pins::perch_webauthn_verifier::address(&env)
-            );
-        }
+        Some(id) => assert_eq!(Address::from_str(&env, id), verifiers),
         None => println!(
             "{network}.json records no perch/verifiers yet; this source derives {}",
             perch_testkit::delta::strkey(&verifiers)

@@ -10,7 +10,9 @@ credential builds or puts it in argv, that release-mainnet.yml runs only by
 dispatch, compiles nothing, reads only the mainnet environment's settings,
 and checks each stack wasm against the build that attested it, which released commits a mainnet dispatch may publish
 (scripts/mainnet-plan.sh), what a mainnet publish sends and that its plan
-sends nothing (scripts/publish-wasm.sh), what a stack deploy sends and
+sends nothing (scripts/publish-wasm.sh), that a new name's first publish
+takes only an attested release, as the registry's manager, into the registry
+publish-plan computes (scripts/publish-first-release.sh), what a stack deploy sends and
 records (scripts/deploy-stack.sh), that a registry bootstrap fails on a
 refused submission and uses only attested wasm, by default the testnet
 deployment's (scripts/bootstrap-registry.sh), that npm-publish passes its
@@ -1261,6 +1263,7 @@ class CheckPins(unittest.TestCase):
 
 MAINNET_PLAN = os.path.join(REPO, "scripts", "mainnet-plan.sh")
 PUBLISH_WASM = os.path.join(REPO, "scripts", "publish-wasm.sh")
+PUBLISH_FIRST_RELEASE = os.path.join(REPO, "scripts", "publish-first-release.sh")
 
 
 def mainnet_jobs():
@@ -2003,6 +2006,8 @@ with open(state_file) as f:
     state = json.load(f)
 with open(log_file, "a") as f:
     f.write(json.dumps(args) + "\n")
+if "FAKE_NO_SIGN_KEY" in os.environ and "STELLAR_SIGN_WITH_KEY" in os.environ:
+    sys.exit("a delegate key reached the stellar CLI")
 def opt(name):
     return args[args.index(name) + 1]
 def save():
@@ -2018,6 +2023,12 @@ def address(wasm_hash):
     return derive_id.deployed(opt("--id"), bytes.fromhex(wasm_hash), os.environ["STELLAR_NETWORK_PASSPHRASE"])
 if args == ["--version"]:
     print("stellar 28.0.0-aha.0")
+elif args[:2] == ["keys", "address"]:
+    if args[2] not in state.get("keys", {}):
+        sys.exit("no identity " + args[2])
+    print(state["keys"][args[2]])
+elif args[:3] == ["contract", "info", "meta"]:
+    print(" • binver: " + state["binver"])
 elif args[:2] == ["tx", "simulate"]:
     sys.stdin.read(); print("SIMULATED")
 elif args[:2] == ["tx", "decode"]:
@@ -2056,6 +2067,12 @@ elif args[:2] == ["contract", "invoke"]:
         if int(a["--context_rule_id"]) >= len(rules):
             sys.exit("HostError: Error(Contract, #3000)")
         print(json.dumps(rules[int(a["--context_rule_id"])]))
+    elif fn == "current_version":
+        published = state.get("registries", {}).get(opt("--id"), state["published"])
+        versions = [k.split("@")[1] for k in published if k.split("@")[0] == a["--wasm_name"]]
+        if not versions:
+            sys.exit("HostError: Error(Contract, #1)")
+        print('"' + max(versions, key=lambda v: tuple(map(int, v.split(".")))) + '"')
     elif fn == "fetch_hash":
         published = state.get("registries", {}).get(opt("--id"), state["published"])
         if key not in published:
@@ -2224,6 +2241,259 @@ class PublishWasm(unittest.TestCase):
         table = run([PUBLISH_WASM, "--summary", receipts], self.dir).stdout
         self.assertIn("| perch-x | 1.0.0 |", table)
         self.assertIn("Total simulated fee: 0.0002468 XLM", table)
+
+
+# A `gh` for scripts/publish-first-release.sh: the tags, release assets,
+# attestations, repository variable, and release.yml pins FAKE_GH_STATE
+# holds. An attestation verifies only a hash it lists, and only for its own
+# signer digest, source commit, ref and workflow.
+FAKE_GH = r"""#!/usr/bin/env python3
+import hashlib, json, os, shutil, sys
+args = sys.argv[1:]
+with open(os.environ["FAKE_GH_STATE"]) as f:
+    state = json.load(f)
+with open(os.environ["FAKE_GH_LOG"], "a") as f:
+    f.write(json.dumps(args) + "\n")
+def opt(name):
+    return args[args.index(name) + 1]
+if args[:3] == ["variable", "get", "PERCH_AUTHOR_ADDRESS"]:
+    if "author" not in state:
+        sys.exit("HTTP 403")
+    print(state["author"])
+elif args[0] == "api" and "/contents/.github/workflows/release.yml?ref=" in args[-1]:
+    ref = args[-1].split("?ref=")[1]
+    print("uses: stellar-registry/actions/.github/workflows/contract-release.yml@" + state["pins"][ref] + " # v2")
+elif args[0] == "api" and "/commits/" in args[1]:
+    tag = args[1].split("/commits/")[1]
+    if tag not in state["tags"]:
+        sys.exit("HTTP 422: No commit found for SHA: " + tag)
+    print(state["tags"][tag])
+elif args[:2] == ["release", "download"]:
+    src = os.path.join(state["assets"], args[2], opt("-p"))
+    if not os.path.isfile(src):
+        sys.exit("release not found")
+    shutil.copy(src, opt("-D"))
+elif args[:2] == ["attestation", "verify"]:
+    h = hashlib.sha256(open(args[2], "rb").read()).hexdigest()
+    want = state["attested"].get(h)
+    if want is None or any(opt(k) != v for k, v in want.items()):
+        sys.exit("verification failed")
+else:
+    sys.exit("unexpected gh " + " ".join(args))
+"""
+
+
+@unittest.skipUnless(shutil.which("jq"), "jq not on PATH")
+class PublishFirstRelease(unittest.TestCase):
+    """scripts/publish-first-release.sh, in a copy of the release scripts,
+    against a fake `stellar` and a fake `gh`: the manager's first publish of
+    an attested release, into the registry publish-plan computes, and that a
+    dry run sends nothing."""
+
+    NAME = "perch-x"
+    TAG = "perch-x-v1.2.0"
+    ASSET = "perch-x_v1.2.0.wasm"
+    COMMIT = "c" * 40
+    PIN = "d" * 40
+    MANAGER = "G" + "M" * 55
+    OTHER = "G" + "O" * 55
+    AUTHOR = "C" + "U" * 55
+
+    def setUp(self):
+        self.repo = Repo()
+        os.makedirs(os.path.join(self.repo.dir, "scripts"))
+        for script in (PUBLISH_FIRST_RELEASE, PUBLISH_WASM, REGISTRY_TARGET, DERIVE_ID):
+            shutil.copy(script, os.path.join(self.repo.dir, "scripts"))
+        self.repo.write("crates/perch-smart-account/wasm/registry.path", REGISTRY_PATH_TEXT)
+        self.repo.write(f"crates/{self.NAME}/Cargo.toml", f'[package]\nname = "{self.NAME}"\nversion = "1.2.0"\n')
+        self.repo.write("deployments/testnet.json", json.dumps({"rpc_url": "http://rpc.invalid"}))
+        self.repo.write(".github/workflows/release.yml", f"""\
+            ALLOW='["{self.NAME}"]'
+            uses: stellar-registry/actions/.github/workflows/contract-release.yml@{"e" * 40}
+            """)
+        self.registry = run(["python3", DERIVE_ID, "registry", PASSPHRASES["testnet"]], REPO).stdout.strip()
+        # A pending migration's recorded registry: any other contract id.
+        self.old = run(["python3", DERIVE_ID, "content", self.registry, "00" * 32, PASSPHRASES["testnet"]],
+                       REPO).stdout.strip()
+        self.dir = tempfile.mkdtemp()
+        bin_dir = os.path.join(self.dir, "bin")
+        os.makedirs(bin_dir)
+        for name, text in (("stellar", FAKE_STELLAR), ("gh", FAKE_GH)):
+            path = os.path.join(bin_dir, name)
+            with open(path, "w") as f:
+                f.write(text)
+            os.chmod(path, 0o755)
+        assets = os.path.join(self.dir, "assets", self.TAG)
+        os.makedirs(assets)
+        with open(os.path.join(assets, self.ASSET), "wb") as f:
+            f.write(b"\0asm\1\0\0\0perch-x 1.2.0")
+        with open(os.path.join(assets, self.ASSET), "rb") as f:
+            self.hash = hashlib.sha256(f.read()).hexdigest()
+        self.address = run(["python3", DERIVE_ID, "content", self.registry, self.hash, PASSPHRASES["testnet"]],
+                           REPO).stdout.strip()
+        self.state_file = os.path.join(self.dir, "state.json")
+        self.log_file = os.path.join(self.dir, "log")
+        self.gh_state_file = os.path.join(self.dir, "gh.json")
+        self.gh_log = os.path.join(self.dir, "gh.log")
+        self.set_state()
+        self.set_gh(attested={self.hash: self.attestation()})
+        self.env = {**os.environ, "PATH": bin_dir + os.pathsep + os.environ["PATH"],
+                    "FAKE_STATE": self.state_file, "FAKE_LOG": self.log_file, "FAKE_DERIVE": DERIVE_ID,
+                    "FAKE_GH_STATE": self.gh_state_file, "FAKE_GH_LOG": self.gh_log,
+                    "FAKE_NO_SIGN_KEY": "1", "STELLAR_SIGN_WITH_KEY": "S-delegate"}
+
+    def tearDown(self):
+        self.repo.cleanup()
+        shutil.rmtree(self.dir)
+
+    def attestation(self, **over):
+        return {"--signer-workflow": "stellar-registry/actions/.github/workflows/contract-release.yml",
+                "--signer-digest": self.PIN, "--source-ref": "refs/heads/main",
+                "--source-digest": self.COMMIT, "-R": "stellar-registry/perch", **over}
+
+    def set_state(self, published=None, installed=(), deployed=None, binver="1.2.0", registries=None):
+        state = {"published": published or {}, "installed": list(installed), "deployed": deployed or {},
+                 "manager": self.MANAGER, "binver": binver,
+                 "keys": {"manager": self.MANAGER, "someone": self.OTHER}}
+        if registries is not None:
+            state["registries"] = registries
+        with open(self.state_file, "w") as f:
+            json.dump(state, f)
+
+    def set_gh(self, attested, author=AUTHOR, tags=None):
+        state = {"assets": os.path.join(self.dir, "assets"), "attested": attested,
+                 "tags": {self.TAG: self.COMMIT} if tags is None else tags, "pins": {self.COMMIT: self.PIN}}
+        if author:
+            state["author"] = author
+        with open(self.gh_state_file, "w") as f:
+            json.dump(state, f)
+
+    def state(self):
+        with open(self.state_file) as f:
+            return json.load(f)
+
+    def calls(self, log=None):
+        log = log or self.log_file
+        if not os.path.exists(log):
+            return []
+        with open(log) as f:
+            return [json.loads(l) for l in f]
+
+    def sent(self):
+        """What reached the chain: uploads and invoked functions, not
+        simulations or built envelopes."""
+        out = []
+        for c in self.calls():
+            if "--build-only" in c or "--send=no" in c:
+                continue
+            if c[:2] == ["contract", "upload"]:
+                out.append("upload")
+            elif c[:2] == ["contract", "invoke"]:
+                out.append(c[c.index("--") + 1])
+        return out
+
+    def publish(self, *extra, source="manager", check=True):
+        out = subprocess.run([os.path.join(self.repo.dir, "scripts", "publish-first-release.sh"), self.NAME,
+                              "--source-account", source, *extra],
+                             capture_output=True, text=True, env=self.env)
+        if check:
+            self.assertEqual(out.returncode, 0, out.stderr)
+            return json.loads(out.stdout), out.stderr
+        self.assertNotEqual(out.returncode, 0, out.stdout)
+        return out.stderr
+
+    def test_a_dry_run_verifies_the_release_and_sends_nothing(self):
+        before = self.state()
+        receipt, err = self.publish()
+        self.assertEqual(self.sent(), [])
+        self.assertEqual(self.state(), before)
+        self.assertEqual((receipt["status"], receipt["registry"], receipt["author"], receipt["sha256"]),
+                         ("would publish", self.registry, self.AUTHOR, self.hash))
+        self.assertEqual([t["op"] for t in receipt["txs"]],
+                         ["upload perch-x", "publish_hash perch-x 1.2.0", "deploy_stateless perch-x 1.2.0"])
+        self.assertIn(f"registry {self.registry}: derived from crates/*/wasm/registry.path", err)
+        self.assertIn("PERMANENT", err)
+        self.assertIn(self.address, err)
+        self.assertIn("Total simulated fee", err)
+        self.assertIn("--send", err)
+        verify = next(c for c in self.calls(self.gh_log) if c[:2] == ["attestation", "verify"])
+        for flag, value in self.attestation().items():
+            self.assertEqual(verify[verify.index(flag) + 1], value, flag)
+
+    def test_send_as_the_manager_publishes_at_the_content_address(self):
+        receipt, err = self.publish("--send")
+        self.assertEqual(self.sent(), ["upload", "publish_hash", "deploy_stateless"])
+        self.assertEqual(self.state()["published"], {"perch-x@1.2.0": self.hash})
+        self.assertEqual(self.state()["deployed"], {self.address: self.hash})
+        self.assertEqual((receipt["status"], receipt["address"]), ("published", self.address))
+        publish = next(c for c in self.calls() if "publish_hash" in c and "--build-only" not in c)
+        self.assertEqual(publish[publish.index("--author") + 1], self.AUTHOR)
+        self.assertEqual(publish[publish.index("--id") + 1], self.registry)
+        self.assertIn(f"publish_tag={self.TAG}", err)
+
+    def test_only_the_identity_address_is_read(self):
+        self.publish("--send")
+        keys = [c for c in self.calls() if c[0] == "keys"]
+        self.assertEqual(keys, [["keys", "address", "manager"]])
+
+    def test_an_unattested_release_is_refused_before_the_chain_is_read(self):
+        for attested in ({}, {self.hash: self.attestation(**{"--signer-digest": "f" * 40})},
+                         {self.hash: self.attestation(**{"--source-digest": "f" * 40})}):
+            with self.subTest(attested=attested):
+                self.set_gh(attested=attested)
+                self.assertIn("refusing to publish it", self.publish("--send", check=False))
+                self.assertEqual(self.calls(), [])
+
+    def test_a_missing_tag_or_asset_is_refused(self):
+        self.set_gh(attested={self.hash: self.attestation()}, tags={})
+        self.assertIn(f"no tag {self.TAG}", self.publish(check=False))
+        self.set_gh(attested={self.hash: self.attestation()}, tags={"perch-x-v1.3.0": self.COMMIT})
+        self.assertIn("has no perch-x_v1.3.0.wasm", self.publish("--tag", "perch-x-v1.3.0", check=False))
+
+    def test_a_tag_of_another_name_is_refused(self):
+        self.assertIn("is not perch-x-v<x.y.z>", self.publish("--tag", "perch-y-v1.2.0", check=False))
+
+    def test_the_wasm_must_carry_the_tag_version(self):
+        self.set_state(binver="1.1.0")
+        self.assertIn("carries binver '1.1.0'", self.publish(check=False))
+
+    def test_a_name_the_registry_publishes_is_refused(self):
+        self.set_state(published={"perch-x@0.9.0": "ab" * 32})
+        self.assertIn("already published", self.publish("--send", check=False))
+        self.assertEqual(self.sent(), [])
+
+    def test_a_rerun_finishes_a_publish_that_landed(self):
+        self.set_state(published={"perch-x@1.2.0": self.hash}, installed=[self.hash])
+        receipt, _ = self.publish("--send")
+        self.assertEqual(self.sent(), ["deploy_stateless"])
+        self.assertEqual((receipt["status"], receipt["address"]), ("already published", self.address))
+
+    def test_only_the_manager_may_send(self):
+        self.assertIn("only the manager signs", self.publish("--send", source="someone", check=False))
+        self.assertEqual(self.sent(), [])
+        _, err = self.publish(source="someone")
+        self.assertIn("--send would be refused", err)
+
+    def test_the_author_is_the_repository_variable(self):
+        self.set_gh(attested={self.hash: self.attestation()}, author=None)
+        self.assertIn("PERCH_AUTHOR_ADDRESS", self.publish(check=False))
+
+    def test_a_pending_migration_publishes_to_the_recorded_registry(self):
+        self.repo.write("deployments/pending-registry.json",
+                        json.dumps({"testnet": {"recorded": self.old, "derived": self.registry}}))
+        self.set_state(registries={self.old: {}, self.registry: {}})
+        receipt, err = self.publish("--send")
+        self.assertEqual(receipt["registry"], self.old)
+        self.assertIn("pending-registry.json declares a testnet migration", err)
+        self.assertEqual(self.state()["registries"], {self.old: {"perch-x@1.2.0": self.hash}, self.registry: {}})
+        self.assertEqual(receipt["address"],
+                         run(["python3", DERIVE_ID, "content", self.old, self.hash, PASSPHRASES["testnet"]],
+                             REPO).stdout.strip())
+
+    def test_release_yml_pins_the_signer_once(self):
+        # The pin at a tag's commit is the attestation's signer digest.
+        self.assertEqual(len(set(re.findall(r"actions/\.github/workflows/contract-release\.yml@([0-9a-f]{40})",
+                                            release_yml()))), 1)
 
 
 RUST_DERIVE_ID = os.environ.get("PERCH_RUST_DERIVE_ID")

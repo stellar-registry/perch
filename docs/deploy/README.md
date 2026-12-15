@@ -88,6 +88,7 @@ through schema 2.
 | `scripts/build-stack.sh` | Records the registry `crates/*/wasm/registry.path` derives on the build's network (`--network-passphrase`, default `$STELLAR_NETWORK_PASSPHRASE` or testnet's), and refuses a `--registry` naming another. Builds tier 0, stages its wasm as the account's pins, builds the account, stages it and the WebAuthn verifier as the factory's pins, builds the factory. `target/stack/build.json` records every hash and the pins each consumer was built against. Deployments build with `stellar scaffold build`; `--builder contract` uses core `stellar contract build`, the same code without scaffold's metadata. `--reuse "<names>"` fetches those tier-0 from that registry by the hash it serves for each crate's version (no key) and pins them instead of rebuilding — the canonical path (see [The canonical registry](#the-canonical-registry-and-publishing-the-stack-to-it)). `--released "<names>"` fetches those the same way and adds them at tier 0, never building them: crates only their own release builds, with another toolchain (`perch-mldsa-verifier`, on soroban-sdk 30), which nothing pins, carried so the deploy publishes and records them in `perch/verifiers`. It overwrites the account's and factory's committed pins: run `fetch-infra-wasm.sh` (or `git checkout crates/*/wasm`) afterwards to pin the deployment again, unless this build is the new deployment. |
 | `scripts/deploy-stack.sh --author <address>` | Publishes a built stack (`--stack`, default `target/stack`) into the registry `registry.path` derives on the network, and nowhere else. Builds nothing and runs no compiled code: computes the registry and every content address (`derive-id.py`), checks each wasm against `build.json`, publishes every stack verifier `perch/verifiers` does not serve yet there (authored by `--author`, through its `ci-publish-verifiers` rule) and refuses the deploy, before sending anything, if one still is not served there, then publishes tier 0 and the factory with `publish-wasm.sh` (upload with hash check, `publish_hash`, `deploy_stateless`, code-hash check) and checks each address, installs the account, and writes the manifest. `--author <C…>` binds every name to a smart account whose authorization the delegate (`STELLAR_ACCOUNT`, or `STELLAR_SIGN_WITH_KEY`) signs through the `theahaco/stellar-cli` fork. `--reuse "<names>"` publishes nothing for those tier-0: the registry must already serve the stack's bytes for them. `--plan` simulates every transaction and prints its fee, submitting nothing. Idempotent. Before sending anything it refuses a stack whose record would drop a contract (or its `perch/verifiers` entry) the existing manifest has, unless `--drop "<names>"` names each one; a plan only warns. Run `verify-deployment.sh` on the manifest afterwards. |
 | `scripts/publish-wasm.sh` | Publishes one wasm under its name and version and deploys its content-addressed instance, or (`--plan`) simulates each transaction for its fee. The stack deploy and the mainnet publishes both run it. |
+| `scripts/publish-first-release.sh <name> --source-account <manager>` | The manager-signed first publish of a new name's real release into the registry `release.yml` publishes to (`registry-target.sh`), authored by `vars.PERCH_AUTHOR_ADDRESS`: downloads the tag's release asset (`--tag`, default the crate's manifest version), refuses it unless `gh attestation verify` binds it to `contract-release.yml` at the commit `release.yml` pinned, `main`, and the tag's commit, then runs `publish-wasm.sh` (upload, `publish_hash`, `deploy_stateless`) and checks the address is `deployer(registry, sha256)`. Refuses a name the registry already publishes. A dry run unless `--send`. See [One-time manager bootstrap](#one-time-manager-bootstrap). |
 | `scripts/derive-id.py` | The contract-id derivation every release script uses, in the Python standard library: `content`, `name`, the `registry` and `root` a `registry.path` derives on a network, and its whole `chain`; `key` prints the ed25519 key inside a `G…` address. CI checks it against the account's own (`perch-derive-id`) on every network and every recorded address. |
 | `scripts/bootstrap-registry.sh --network <n> --source <id> <step>` | Creates a network's registry chain, the four tier-0 an author needs, and the perch and nido authors, then binds every name; a dry run unless `--send`. See [Bootstrapping a network's registry chain](#bootstrapping-a-networks-registry-chain). |
 | `scripts/rehearse-bootstrap.sh` | Runs that bootstrap with `--send` on a soroban-sim fork of testnet and mainnet, with throwaway keys, and checks every derived address and the fork's report. Sends nothing to a network. |
@@ -291,6 +292,27 @@ It publishes two kinds:
 Each name is then bound to the perch-author account, and every later version
 publishes with the delegate alone. Finally set `vars.PERCH_DEPLOY_STACK=true`
 so the `deploy-stack` jobs run on the next release.
+
+A name newly added to publish-plan's `ALLOW` takes its first publish from
+[`scripts/publish-first-release.sh`](../../scripts/publish-first-release.sh)
+instead: the manager publishes the release itself, at its own version, once
+its release run has built and attested it. No synthetic hash is needed,
+because CI's publish of the same tag then finds that version published with
+that hash. `registry-publish.yml`'s preflight skips the publish (attaching no
+publish receipt), and its `deploy_stateless` returns the same address, so
+the leg passes.
+
+```sh
+# Dry run: simulates every transaction and prints the commands and fees.
+scripts/publish-first-release.sh perch-fee-budget --source-account <manager>
+# Then the same, signed by the manager:
+scripts/publish-first-release.sh perch-fee-budget --source-account <manager> --send
+```
+
+If the release run's publish leg is still waiting on the `testnet`
+environment, approve it. If the leg already failed with `#12 ManagerRequired`,
+nothing is missing on-chain; a `publish_tag` dispatch of the tag gives a green
+run.
 
 `perch-mldsa-verifier` is allow-listed too, but the script does not bind it:
 it takes its names from the tier-0 an author's `apply_doc` needs and from the

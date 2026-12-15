@@ -8,13 +8,21 @@ One deployed contract holds every budget. A budget is a persistent entry keyed
 by `(treasury, index)`, so a wallet lists an account's budgets from its address
 alone: `count(treasury)`, then `status(treasury, i)` for `i` in `0..count`.
 
-| Entry point | Requires | Does |
-| --- | --- | --- |
-| `open(config) -> u32` | `config.treasury` | Stores a new entry at the treasury's next index and returns it. Rejects a negative or zero `cap`, `low` or `target`, `low > target`, `expires` not after the current ledger or past what an allowance can live to, and `fee == treasury`. |
-| `refill(treasury, index) -> i128` | the entry's `executor` | If the fee account's token balance is below `low`, the entry is neither expired nor paused, and the remaining cap covers `target - balance`, moves exactly that from the treasury to the fee account with `transfer_from` and adds it to `spent`. Otherwise fails. |
-| `pause(treasury, index)` | the treasury | Stops the entry. Irreversible. |
-| `status(treasury, index) -> Status` | | The entry: its `Config`, `spent`, `paused`. Fails if there is none. |
-| `count(treasury) -> u32` | | How many entries the treasury has opened. |
+| Entry point | Requires | Does | Fails with |
+| --- | --- | --- | --- |
+| `open(config) -> Result<u32, Error>` | `config.treasury` | Stores a new entry at the treasury's next index and returns it. | `InvalidConfig` for a negative or zero `cap`, `low` or `target`, `low > target`, `expires` not after the current ledger or past what an allowance can live to, or `fee == treasury` |
+| `refill(treasury, index) -> Result<i128, Error>` | the entry's `executor` | If the fee account's token balance is below `low`, the entry is neither expired nor paused, and the remaining cap covers `target - balance`, moves exactly that from the treasury to the fee account with `transfer_from` and adds it to `spent`. | `NotFound`, `Paused`, `NoRefill` (balance not below `low`, expired, or cap short), `InvalidBalance`; a failed `transfer_from` fails the call with the token's error |
+| `pause(treasury, index) -> Result<(), Error>` | the treasury | Stops the entry. Irreversible. | `NotFound` |
+| `status(treasury, index) -> Result<Status, Error>` | | The entry: its `Config`, `spent`, `paused`. | `NotFound` |
+| `count(treasury) -> u32` | | How many entries the treasury has opened. | |
+
+The fallible entry points return `Result<_, Error>`, so a refusal reaches the
+caller as a typed contract error with a fixed code (`InvalidConfig` = 1,
+`Paused` = 2, `NoRefill` = 3, `InvalidBalance` = 4, `NotFound` = 5,
+`InvalidAmount` = 6) and rolls back the call. The generated client's
+`try_open`, `try_refill`, `try_pause` and `try_status` return it as
+`Err(Ok(Error))`. `Error` is defined outside the `contract` feature, so a
+consumer built with `default-features = false` matches on it too.
 
 Amounts (`cap`, `low`, `target`, `spent`, and what `refill` returns and
 reports in its `Refilled` event) are `i128` in the token's smallest units, as

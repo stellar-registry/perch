@@ -25,7 +25,7 @@ impl Lab {
     fn try_refill(&self) -> Result<i128, Error> {
         match self.client().try_refill(&self.cfg.treasury, &0) {
             Ok(Ok(v)) => Ok(v),
-            Err(Ok(e)) => Err(Error::try_from(e).expect("a contract error")),
+            Err(Ok(e)) => Err(e),
             other => panic!("unexpected refill outcome {other:?}"),
         }
     }
@@ -258,7 +258,7 @@ fn open_rejects_bad_configs() {
         f(&mut c, max);
         assert_eq!(
             l.client().try_open(&c),
-            Err(Ok(Error::InvalidConfig.into())),
+            Err(Ok(Error::InvalidConfig)),
             "{c:?}"
         );
     }
@@ -298,20 +298,11 @@ fn entries_are_indexed_per_treasury_and_independent() {
 fn a_missing_entry_fails_rather_than_starting_from_zero() {
     let l = lab();
     let c = l.client();
-    assert_eq!(
-        c.try_status(&l.cfg.treasury, &1),
-        Err(Ok(Error::NotFound.into()))
-    );
-    assert_eq!(
-        c.try_refill(&l.cfg.treasury, &1),
-        Err(Ok(Error::NotFound.into()))
-    );
-    assert_eq!(
-        c.try_pause(&l.cfg.treasury, &1),
-        Err(Ok(Error::NotFound.into()))
-    );
+    assert_eq!(c.try_status(&l.cfg.treasury, &1), Err(Ok(Error::NotFound)));
+    assert_eq!(c.try_refill(&l.cfg.treasury, &1), Err(Ok(Error::NotFound)));
+    assert_eq!(c.try_pause(&l.cfg.treasury, &1), Err(Ok(Error::NotFound)));
     let stranger = Address::generate(&l.e);
-    assert_eq!(c.try_status(&stranger, &0), Err(Ok(Error::NotFound.into())));
+    assert_eq!(c.try_status(&stranger, &0), Err(Ok(Error::NotFound)));
 }
 
 #[test]
@@ -360,7 +351,7 @@ fn amounts_above_u64_max_refill_exactly() {
     l.token().approve(&cfg.treasury, &l.id, &(10 * big), &100);
     assert_eq!(
         l.client().try_refill(&cfg.treasury, &1),
-        Err(Ok(Error::NoRefill.into()))
+        Err(Ok(Error::NoRefill))
     );
 }
 
@@ -388,7 +379,7 @@ fn a_negative_fee_balance_is_refused() {
     assert_eq!(c.open(&cfg), 0);
     assert_eq!(
         c.try_refill(&cfg.treasury, &0),
-        Err(Ok(Error::InvalidBalance.into()))
+        Err(Ok(Error::InvalidBalance))
     );
     assert_eq!(c.status(&cfg.treasury, &0).spent, 0);
 }

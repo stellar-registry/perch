@@ -16,7 +16,7 @@
 //! an entry changes after `open` except `spent` and `paused`. There is no
 //! admin and no upgrade entry point: the contract is the spender of every
 //! enrolled allowance, so its code must not change.
-use soroban_sdk::{contractclient, contracttype, Address, Env};
+use soroban_sdk::{contractclient, contracterror, contracttype, Address, Env};
 
 /// What a treasury agrees to at `open`. Amounts are `i128` in the token's
 /// smallest units, as SEP-41 tokens count them; `open` refuses negative ones.
@@ -52,20 +52,43 @@ pub struct Status {
     pub paused: bool,
 }
 
+/// Why an entry point failed. Returned as the call's contract error.
+#[contracterror]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub enum Error {
+    /// `open` refused the configuration.
+    InvalidConfig = 1,
+    /// The entry was paused.
+    Paused = 2,
+    /// The planner declined: balance not below `low`, expired, or the
+    /// remaining cap does not cover the top-up.
+    NoRefill = 3,
+    /// The token reported a negative balance for the fee account.
+    InvalidBalance = 4,
+    /// No entry at `(treasury, index)`.
+    NotFound = 5,
+    /// An amount did not convert between the token's `i128` and the
+    /// planner's `u128`. A validated entry never reaches this.
+    InvalidAmount = 6,
+}
+
 /// The entry points other contracts and tools call, without linking the
 /// contract itself (build with `default-features = false`).
 #[contractclient(name = "FeeBudgetClient")]
 pub trait FeeBudgetInterface {
     /// Store a new entry at the treasury's next index and return the index.
-    /// Requires `config.treasury`.
-    fn open(e: Env, config: Config) -> u32;
+    /// Requires `config.treasury`. Fails with `InvalidConfig`.
+    fn open(e: Env, config: Config) -> Result<u32, Error>;
     /// Top up the entry's fee account to `target`; returns the amount paid.
-    /// Requires the entry's executor.
-    fn refill(e: Env, treasury: Address, index: u32) -> i128;
-    /// Stop the entry for good. Requires the treasury.
-    fn pause(e: Env, treasury: Address, index: u32);
-    /// The entry at `(treasury, index)`; fails if there is none.
-    fn status(e: Env, treasury: Address, index: u32) -> Status;
+    /// Requires the entry's executor. Fails with `NotFound`, `Paused`,
+    /// `NoRefill` or `InvalidBalance`, or with the token's error if
+    /// `transfer_from` fails.
+    fn refill(e: Env, treasury: Address, index: u32) -> Result<i128, Error>;
+    /// Stop the entry for good. Requires the treasury. Fails with `NotFound`.
+    fn pause(e: Env, treasury: Address, index: u32) -> Result<(), Error>;
+    /// The entry at `(treasury, index)`. Fails with `NotFound`.
+    fn status(e: Env, treasury: Address, index: u32) -> Result<Status, Error>;
     /// How many entries `treasury` has opened: indexes `0..count`.
     fn count(e: Env, treasury: Address) -> u32;
 }
@@ -74,9 +97,7 @@ pub trait FeeBudgetInterface {
 mod implementation {
     use super::*;
     use perch_fee_budget_core::{plan, Budget};
-    use soroban_sdk::{
-        contract, contracterror, contractevent, contractimpl, panic_with_error, token,
-    };
+    use soroban_sdk::{contract, contractevent, contractimpl, token};
 
     #[contracttype]
     #[derive(Clone)]
@@ -85,26 +106,6 @@ mod implementation {
         Budget(Address, u32),
         /// The treasury's next index.
         Count(Address),
-    }
-
-    #[contracterror]
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    #[repr(u32)]
-    pub enum Error {
-        /// `open` refused the configuration.
-        InvalidConfig = 1,
-        /// The entry was paused.
-        Paused = 2,
-        /// The planner declined: balance not below `low`, expired, or the
-        /// remaining cap does not cover the top-up.
-        NoRefill = 3,
-        /// The token reported a negative balance for the fee account.
-        InvalidBalance = 4,
-        /// No entry at `(treasury, index)`.
-        NotFound = 5,
-        /// An amount did not convert between the token's `i128` and the
-        /// planner's `u128`. A validated entry never reaches this.
-        InvalidAmount = 6,
     }
 
     #[contractevent]
@@ -150,28 +151,25 @@ mod implementation {
 
     /// The stored entry. A missing entry fails: it is never treated as a
     /// fresh one with nothing spent.
-    fn load(e: &Env, key: &Key) -> Status {
-        e.storage()
-            .persistent()
-            .get(key)
-            .unwrap_or_else(|| panic_with_error!(e, Error::NotFound))
+    fn load(e: &Env, key: &Key) -> Result<Status, Error> {
+        e.storage().persistent().get(key).ok_or(Error::NotFound)
     }
 
     /// A stored amount for the planner. `open` refused negative ones, so
     /// the conversion is lossless.
-    fn unsigned(e: &Env, v: i128) -> u128 {
-        u128::try_from(v).unwrap_or_else(|_| panic_with_error!(e, Error::InvalidAmount))
+    fn unsigned(v: i128) -> Result<u128, Error> {
+        u128::try_from(v).map_err(|_| Error::InvalidAmount)
     }
 
     /// A planned amount back in the token's terms. It is at most `cap`, an
     /// `i128`, so it always fits.
-    fn signed(e: &Env, v: u128) -> i128 {
-        i128::try_from(v).unwrap_or_else(|_| panic_with_error!(e, Error::InvalidAmount))
+    fn signed(v: u128) -> Result<i128, Error> {
+        i128::try_from(v).map_err(|_| Error::InvalidAmount)
     }
 
     #[contractimpl]
     impl FeeBudgetInterface for PerchFeeBudget {
-        fn open(e: Env, config: Config) -> u32 {
+        fn open(e: Env, config: Config) -> Result<u32, Error> {
             config.treasury.require_auth();
             // `expires` is bounded by what the treasury's allowance can
             // promise: an allowance cannot live past the network's maximum
@@ -184,7 +182,7 @@ mod implementation {
                 || config.expires > e.ledger().max_live_until_ledger()
                 || config.fee == config.treasury
             {
-                panic_with_error!(&e, Error::InvalidConfig);
+                return Err(Error::InvalidConfig);
             }
             let count = Key::Count(config.treasury.clone());
             let index: u32 = e.storage().persistent().get(&count).unwrap_or(0);
@@ -192,11 +190,9 @@ mod implementation {
             // Indexes are never reused, so an entry's history is never
             // overwritten, whatever happened to the count.
             if e.storage().persistent().has(&key) {
-                panic_with_error!(&e, Error::InvalidConfig);
+                return Err(Error::InvalidConfig);
             }
-            let next = index
-                .checked_add(1)
-                .unwrap_or_else(|| panic_with_error!(&e, Error::InvalidConfig));
+            let next = index.checked_add(1).ok_or(Error::InvalidConfig)?;
             e.storage().persistent().set(&count, &next);
             keep(&e, &count);
             Opened {
@@ -215,34 +211,34 @@ mod implementation {
                 },
             );
             keep(&e, &key);
-            index
+            Ok(index)
         }
 
-        fn refill(e: Env, treasury: Address, index: u32) -> i128 {
+        fn refill(e: Env, treasury: Address, index: u32) -> Result<i128, Error> {
             let key = Key::Budget(treasury.clone(), index);
-            let mut s = load(&e, &key);
+            let mut s = load(&e, &key)?;
             s.config.executor.require_auth();
             if s.paused {
-                panic_with_error!(&e, Error::Paused);
+                return Err(Error::Paused);
             }
             let token = token::Client::new(&e, &s.config.token);
-            let balance = u128::try_from(token.balance(&s.config.fee))
-                .unwrap_or_else(|_| panic_with_error!(&e, Error::InvalidBalance));
+            let balance =
+                u128::try_from(token.balance(&s.config.fee)).map_err(|_| Error::InvalidBalance)?;
             let p = plan(
                 s.config.fee.clone(),
                 Budget {
-                    cap: unsigned(&e, s.config.cap),
-                    spent: unsigned(&e, s.spent),
-                    low: unsigned(&e, s.config.low),
-                    target: unsigned(&e, s.config.target),
+                    cap: unsigned(s.config.cap)?,
+                    spent: unsigned(s.spent)?,
+                    low: unsigned(s.config.low)?,
+                    target: unsigned(s.config.target)?,
                     expires: s.config.expires,
                 },
                 balance,
                 e.ledger().sequence(),
             )
-            .unwrap_or_else(|| panic_with_error!(&e, Error::NoRefill));
-            let amount = signed(&e, p.amount);
-            s.spent = signed(&e, p.total);
+            .ok_or(Error::NoRefill)?;
+            let amount = signed(p.amount)?;
+            s.spent = signed(p.total)?;
             e.storage().persistent().set(&key, &s);
             keep(&e, &key);
             // A failed transfer (allowance short or expired, treasury short)
@@ -261,20 +257,21 @@ mod implementation {
                 spent: s.spent,
             }
             .publish(&e);
-            amount
+            Ok(amount)
         }
 
-        fn pause(e: Env, treasury: Address, index: u32) {
+        fn pause(e: Env, treasury: Address, index: u32) -> Result<(), Error> {
             treasury.require_auth();
             let key = Key::Budget(treasury.clone(), index);
-            let mut s = load(&e, &key);
+            let mut s = load(&e, &key)?;
             s.paused = true;
             e.storage().persistent().set(&key, &s);
             keep(&e, &key);
             Paused { treasury, index }.publish(&e);
+            Ok(())
         }
 
-        fn status(e: Env, treasury: Address, index: u32) -> Status {
+        fn status(e: Env, treasury: Address, index: u32) -> Result<Status, Error> {
             load(&e, &Key::Budget(treasury, index))
         }
 
@@ -291,4 +288,4 @@ mod implementation {
 }
 
 #[cfg(feature = "contract")]
-pub use implementation::{Error, PerchFeeBudget};
+pub use implementation::PerchFeeBudget;

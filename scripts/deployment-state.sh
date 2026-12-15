@@ -60,6 +60,7 @@ paths=(
     crates/perch-zk-pool crates/perch-zk-primitives
     crates/perch-zk-adapter
     crates/perch-account-factory
+    crates/perch-fee-budget crates/perch-fee-budget-core
     vendor/ultrahonk-soroban-verifier
     circuits
     Cargo.toml Cargo.lock rust-toolchain.toml .cargo

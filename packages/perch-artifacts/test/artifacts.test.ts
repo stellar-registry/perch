@@ -100,6 +100,22 @@ describe('the view (scripts/manifest-view.py)', () => {
     }
   });
 
+  it('refuses a schema-2 contract that stores a field the view derives', () => {
+    const lock = deploymentLock(raw('testnet'));
+    for (const [name, stored] of [
+      ['perch-account', { address: lock.registry.id }],
+      ['perch-doc-compiler', { address: raw('testnet').contracts['perch-doc-compiler']!.address }],
+      ['perch-doc-compiler', { wasm: 'evil.wasm' }],
+    ] as const) {
+      const doc = structuredClone(lock) as unknown as { contracts: Record<string, object> };
+      Object.assign(doc.contracts[name]!, stored);
+      const [key] = Object.keys(stored);
+      expect(() => deploymentView(doc as unknown as Deployment), `${name}.${key}`).toThrow(
+        `contracts.${name}.${key}: a schema-2 manifest derives it`,
+      );
+    }
+  });
+
   it('comes out of the bin the packaged fetch-infra-wasm.sh calls', () => {
     const run = node('dist/cli/manifest-view.js', deploymentPath('testnet'));
     expect(run.status, run.stderr).toBe(0);

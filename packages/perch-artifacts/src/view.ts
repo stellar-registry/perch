@@ -59,6 +59,9 @@ export function deploymentView(doc: Deployment | DeploymentLock): Deployment {
       const { deploy, version, ...rest } = c as LockedContract;
       const installed = 'deploy' in c;
       if (installed && deploy !== 'install') throw new Error(`${where}.deploy is ${String(deploy)}, not install`);
+      for (const k of ['wasm', 'address']) {
+        if (k in c) problems.push(`${where}.${k}: a schema-2 manifest derives it, and must not record it`);
+      }
       contracts[name] = {
         version,
         wasm: `${name.replaceAll('-', '_')}.wasm`,

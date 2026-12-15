@@ -2350,6 +2350,12 @@ class ManifestView(unittest.TestCase):
                 lambda d: d["contracts"]["perch-account-factory"].update(deploy="stateless")),
             "contracts.perch-account-factory.deploy is None": lock_with(
                 lambda d: d["contracts"]["perch-account-factory"].update(deploy=None)),
+            "contracts.perch-account.address: a schema-2 manifest derives it": lock_with(
+                lambda d: d["contracts"]["perch-account"].update(address=other)),
+            "contracts.perch-doc-compiler.address: a schema-2 manifest derives it": lock_with(
+                lambda d: d["contracts"]["perch-doc-compiler"].update(address=m["contracts"]["perch-doc-compiler"]["address"])),
+            "contracts.perch-doc-compiler.wasm: a schema-2 manifest derives it": lock_with(
+                lambda d: d["contracts"]["perch-doc-compiler"].update(wasm="evil.wasm")),
         }.items():
             with self.subTest(why=why):
                 self.assertIn(why, self.cli(self.written(doc), check=False))

@@ -18,7 +18,7 @@ derivation is refused; one that leaves out a verifier its contracts carry
 gets it in the view, so scripts/verify-deployment.sh checks it on chain.
 Schema 2 (a lockfile no deploy writes yet) stores only the hashes, marks an
 installed-only contract `"deploy": "install"`, and records perch/verifiers
-without its `contracts`.
+without its `contracts`; one that records a derived field anyway is refused.
 
   manifest-view.py <manifest>                     the view, as JSON
   manifest-view.py --dropped <previous> <next>    each entry the previous
@@ -94,6 +94,9 @@ def view(doc):
             installed = "deploy" in c
             if installed and c["deploy"] != "install":
                 raise ManifestError(f"{where}.deploy is {c['deploy']!r}, not 'install'")
+            for k in ("wasm", "address"):
+                if k in c:
+                    problems.append(f"{where}.{k}: a schema-2 manifest derives it, and must not record it")
             out = {"version": field(c, "version", where), "wasm": name.replace("-", "_") + ".wasm"}
             out.update((k, copy.deepcopy(v)) for k, v in c.items() if k not in ("version", "deploy"))
             if not installed:

@@ -110,9 +110,11 @@ for net in $networks; do
   git cat-file -e "$sha:$path" 2>/dev/null || die "$path does not exist at $tag"
   manifest=$(git show "$sha:$path")
   # Refuse to announce a file that is not a manifest for this network: the
-  # receiver repins to whatever this names.
-  jq -e --arg net "$net" '.schema == 1 and .network == $net and (.source.commit | test("^[0-9a-f]{40}$"))' \
-    <<<"$manifest" >/dev/null || die "$path at $tag is not a schema-1 $net manifest with a source commit"
+  # receiver repins to whatever this names. Schema 2 (a lockfile,
+  # scripts/manifest-view.py) keeps `network` and `source.commit` where
+  # schema 1 has them.
+  jq -e --arg net "$net" '(.schema == 1 or .schema == 2) and .network == $net and (.source.commit | test("^[0-9a-f]{40}$"))' \
+    <<<"$manifest" >/dev/null || die "$path at $tag is not a schema-1 or schema-2 $net manifest with a source commit"
   sha256=$(git show "$sha:$path" | sha256sum | cut -d' ' -f1)
   shipped=$({ tar -xzOf "$tarball" "package/$path" 2>/dev/null || true; } | sha256sum | cut -d' ' -f1)
   [ "$shipped" = "$sha256" ] || die "$package@$version does not ship $path as committed at $tag"

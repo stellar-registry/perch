@@ -117,6 +117,8 @@ RELEASES_REPO=https://github.com/stellar-registry/perch
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DERIVE="$REPO/scripts/derive-id.py"
+# A manifest's view: every address derived from its hashes.
+VIEW="$REPO/scripts/manifest-view.py"
 BOOTSTRAP="$REPO/scripts/bootstrap-registry.sh"
 MANIFEST="$REPO/deployments/testnet.json"
 RELEASE_YML="$REPO/.github/workflows/release.yml"
@@ -517,7 +519,8 @@ rehearse() {
             [ "$project" != perch ] || [ ! -f "$REPO/testdata/deploy/perch-author-$network.json" ] ||
                 check "perch author ci-publish-verifiers scoped to $verifiers" "$(holds_rule "$author" "$verifiers" ci-publish-verifiers)" yes
         done
-        for n in $(jq -r '.contracts | to_entries[] | select(.value.address) | .key' "$MANIFEST"); do
+        manifest_view="$("$VIEW" "$MANIFEST")" || die "$MANIFEST is not a consistent manifest (above)"
+        for n in $(jq -r '.contracts | to_entries[] | select(.value.address) | .key' <<<"$manifest_view"); do
             case "$n" in perch-doc-compiler|perch-interpreter|perch-spending-limit|perch-ed25519-verifier) continue ;; esac
             check "constructorless binds $n" "$(read_call "$constructorless" fetch_hash --wasm_name "$n" --version '"0.0.0"')" "$(sha256_text "perch-bootstrap:$n")"
         done
@@ -841,12 +844,12 @@ deploy_stack() { # author stack
     log "$network: verify-deployment.sh on the new manifest"
     (cd "$src" && scripts/verify-deployment.sh --manifest "$deployment") >"$out/verify.log" 2>&1 \
         || { cat "$out/verify.log" >&2; die "$network: verify-deployment.sh failed on the new deployment"; }
-    note "Stack deployed (deploy-stack.sh, after its plan): factory $(jq -r '.contracts["perch-account-factory"].address' "$deployment"), account $(jq -r '.contracts["perch-account"].sha256' "$deployment"); manifest-registry.sh and verify-deployment.sh pass"
+    note "Stack deployed (deploy-stack.sh, after its plan): factory $("$VIEW" "$deployment" | jq -r '.contracts["perch-account-factory"].address'), account $(jq -r '.contracts["perch-account"].sha256' "$deployment"); manifest-registry.sh and verify-deployment.sh pass"
 }
 
 # What consumers read, read-only: Nido and the deployments already there.
 consumers() {
-    local factory account webauthn created predicted current
+    local view factory account webauthn created predicted current
     {
         echo "$network: what consumers read"
         # Nido's receiver resolves every contract by name and hash
@@ -856,9 +859,10 @@ consumers() {
         else
             echo "  FAIL  Nido's receiver fetches every contract by hash      ($out/nido-fetch.log)"
         fi
-        factory="$(jq -r '.contracts["perch-account-factory"].address' "$deployment")"
-        account="$(jq -r '.contracts["perch-account"].sha256' "$deployment")"
-        webauthn="$(jq -r '.verifiers.contracts["perch-webauthn-verifier"].address' "$deployment")"
+        view="$("$VIEW" "$deployment")"
+        factory="$(jq -r '.contracts["perch-account-factory"].address' <<<"$view")"
+        account="$(jq -r '.contracts["perch-account"].sha256' <<<"$view")"
+        webauthn="$(jq -r '.verifiers.contracts["perch-webauthn-verifier"].address' <<<"$view")"
         check "factory.account_wasm_hash() (Nido's account pin)" "$(read_call "$factory" account_wasm_hash)" "$account"
         check "factory.webauthn_verifier() in perch/verifiers" "$(read_call "$factory" webauthn_verifier)" "$webauthn"
         # An onboarding: a passkey account through the new factory, simulated.

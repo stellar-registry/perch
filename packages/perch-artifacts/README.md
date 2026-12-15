@@ -56,9 +56,17 @@ file is stale:
 import { paths, deployment, deploymentPath, vectorPath, circuitManifest, constants } from '@stellar-registry/perch-artifacts';
 
 deployment('testnet').contracts['perch-account'].sha256;
+deployment('testnet').verifiers?.contracts['perch-webauthn-verifier'].address;
 paths.circuits;                    // the Noir workspace directory
 vectorPath('auth-vectors.json');   // an absolute path
 ```
+
+`deployment()` returns the manifest's view (`deploymentView`): every address
+derived offline from its hash, and every tier-0 `perch-<scheme>-verifier` the
+stack carries listed under `verifiers.contracts`. It throws on a manifest
+whose stored addresses are not those derivations, and reads a schema-2
+manifest (hashes only, the account marked `"deploy": "install"`) the same way.
+The raw JSON import above is the file as recorded.
 
 `circuitManifest`'s paths are repository-relative. The `circuits/` ones
 resolve against the package root (`root`). The `vk` files are not shipped,
@@ -68,9 +76,10 @@ because the ZK adapter compiles them in.
 
 - `perch-fetch-infra-wasm --stack <dir>`: fetches every contract in
   `deployments/${STELLAR_NETWORK:-testnet}.json` (or `--manifest <path>`)
-  into `<dir>` and writes `<dir>/build.json`. Each wasm is refused unless its
-  sha256 matches the manifest and its address is the content address under
-  the manifest's registry. Needs the Stellar CLI and jq. A perch checkout's
+  into `<dir>` and writes `<dir>/build.json`. It reads the manifest's view
+  (`perch-manifest-view`), so each address is the content address under the
+  manifest's registry, and refuses each wasm whose sha256 does not match the
+  manifest. Needs the Stellar CLI and jq. A perch checkout's
   build-time pin caches (`crates/*/wasm/`) are not filled from here, so
   `--stack` is required.
 - `perch-zk-toolchain`: installs nargo and bb at the versions the circuits
@@ -82,9 +91,10 @@ because the ZK adapter compiles them in.
   (cd node_modules/@stellar-registry/perch-artifacts/circuits && "$NARGO" compile --workspace)
   ```
 
+- `perch-manifest-view <manifest>`: the manifest's view as JSON, as
+  `deployment()` returns it.
 - `perch-derive-id content <registry> <wasm-hash> <passphrase>`: the content
-  address `deployer(registry, salt = wasm hash)`, as `perch-fetch-infra-wasm`
-  checks it.
+  address `deployer(registry, salt = wasm hash)`.
 
 ## Not included
 

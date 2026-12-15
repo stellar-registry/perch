@@ -68,6 +68,17 @@ every consumer reads.
 | `source`, `toolchain` | the commit the stack was built from, whether the tree was clean, and rustc / stellar-cli / scaffold versions |
 | `deployed_ledger` | where an indexer starts scanning the pool's events |
 
+Every address in it derives from a hash: `contracts.<name>.address` is
+`deployer(registry.id, sha256)`, and `verifiers.contracts` lists every tier-0
+`perch-<scheme>-verifier` in `contracts` at `deployer(verifiers.id, sha256)`.
+Readers take the manifest through `scripts/manifest-view.py` (in
+`perch-artifacts`, `deploymentView`), which derives them and refuses a
+manifest that stores another, so a verifier the record leaves out is still
+checked. It also reads schema 2, the same record without the derived fields
+and with the account marked `"deploy": "install"`; no deploy writes schema 2
+yet. CI checks that each committed manifest is its own view and round-trips
+through schema 2.
+
 ## Commands
 
 | Command | Does |

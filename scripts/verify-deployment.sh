@@ -1,15 +1,19 @@
 #!/usr/bin/env bash
-# Check a deployment manifest against the chain, read-only. Every check is on
-# the exact hash or address, never a registry name lookup alone:
+# Check a deployment manifest against the chain, read-only. It reads the
+# manifest's view (scripts/manifest-view.py), so every address is derived
+# offline from its hash, and a manifest that stores another is refused. Every
+# check is on the exact hash or address, never a registry name lookup alone:
 #
 #   - the registry runs the recorded wasm;
-#   - every published contract sits at its offline content address
-#     deployer(registry, wasm_hash), runs exactly that wasm, and is what the
-#     registry serves for its name and version;
+#   - every published contract runs exactly its wasm at its content address
+#     deployer(registry, wasm_hash), and is what the registry serves for its
+#     name and version;
 #   - the account wasm is installed under its hash;
 #   - perch/verifiers (the manifest's `verifiers`) runs its recorded wasm,
-#     and serves each verifier it records, at its content address
-#     deployer(perch/verifiers, wasm_hash), as the stack's bytes;
+#     and serves every tier-0 perch-<scheme>-verifier the stack carries, at
+#     its content address deployer(perch/verifiers, wasm_hash), as the
+#     stack's bytes: the set derived from `contracts`, not the stored list,
+#     so a verifier the record leaves out is still checked;
 #   - the manifest is consistent: every consumer was built against the
 #     hashes deployed beside it (on-chain, the factory's views and each
 #     exercised account's `infra()` below check what was compiled in);
@@ -41,12 +45,16 @@ while [ $# -gt 0 ]; do
 done
 [ -f "$manifest" ] || { echo "error: no manifest at $manifest" >&2; exit 1; }
 [ -n "$exercise" ] || exercise="${manifest%.json}-exercise.json"
+record="$manifest"
+manifest="$(mktemp)"
+trap 'rm -f "$manifest"' EXIT
+"$repo_root/scripts/manifest-view.py" "$record" >"$manifest" \
+    || { echo "error: ${record#"$repo_root"/} is not a consistent manifest (above)" >&2; exit 1; }
 
 m() { jq -r "$1" "$manifest"; }
 net=(--rpc-url "$(m .rpc_url)" --network-passphrase "$(m .network_passphrase)")
 reader="${PERCH_READER:-perch-fetch-reader}"
 stellar keys address "$reader" >/dev/null 2>&1 || stellar keys generate "$reader" >/dev/null 2>&1
-derive() { "$repo_root/scripts/derive-id.py" "$@" "$(m .network_passphrase)"; }
 # A chain read that fails prints `unavailable: <its error>`, which `check`
 # reports apart from a mismatch: an RPC outage is not a wrong deployment.
 read_chain() { # command...
@@ -86,7 +94,6 @@ for name in $(jq -r '.contracts | keys[]' "$manifest"); do
     hash="$(c .sha256)"
     addr="$(c '.address // empty')"
     if [ -n "$addr" ]; then
-        check "$name content address" "$(derive content "$registry" "$hash")" "$addr"
         check "$name code" "$hash" "$(code_hash "$addr")"
         check "$name registry $(c .version)" "$hash" \
             "$(view "$registry" fetch_hash --wasm_name "$name" --version "\"$(c .version)\"")"
@@ -114,9 +121,6 @@ if [ -n "$verifiers" ]; then
         v() { jq -r --arg n "$name" ".verifiers.contracts[\$n]$1" "$manifest"; }
         hash="$(v .sha256)"
         addr="$(v .address)"
-        check "manifest: perch/verifiers serves the stack's $name" "$(jq -r --arg n "$name" '.contracts[$n].sha256' "$manifest")" "$hash"
-        check "manifest: $name verifier-name" "$name@$(v .version)" "$(v .name)"
-        check "$name content address in perch/verifiers" "$(derive content "$verifiers" "$hash")" "$addr"
         check "$name code in perch/verifiers" "$hash" "$(code_hash "$addr")"
         check "$name perch/verifiers $(v .version)" "$hash" \
             "$(view "$verifiers" fetch_hash --wasm_name "$name" --version "\"$(v .version)\"")"
@@ -128,7 +132,7 @@ echo "== what consumers resolve"
 factory="$(addr_of perch-account-factory)"
 check "factory account wasm" "$(m '.contracts["perch-account"].sha256')" "$(view "$factory" account_wasm_hash)"
 if [ -n "$verifiers" ]; then
-    webauthn="$(derive content "$verifiers" "$(m '.contracts["perch-webauthn-verifier"].sha256')")"
+    webauthn="$(m '.verifiers.contracts["perch-webauthn-verifier"].address')"
 else
     webauthn="$(addr_of perch-webauthn-verifier)"
 fi

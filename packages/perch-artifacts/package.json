@@ -9,6 +9,7 @@
   "bin": {
     "perch-derive-id": "./dist/cli/derive-id.js",
     "perch-fetch-infra-wasm": "./dist/cli/fetch-infra-wasm.js",
+    "perch-manifest-view": "./dist/cli/manifest-view.js",
     "perch-zk-toolchain": "./dist/cli/zk-toolchain.js"
   },
   "exports": {

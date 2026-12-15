@@ -19,14 +19,15 @@
 # verifier's hash, which it resolves in perch/verifiers (wasm/verifiers.path).
 # This script never rewrites a path.
 #
-# Each wasm is fetched from the chain by the exact address (or, for the
-# account, the exact wasm hash) the manifest records, and refused unless
-#   - its sha256 is the manifest's hash, and
-#   - the address is the offline content-address derivation
-#     deployer(registry, sha256(wasm)) under the manifest's registry,
-# so a consumer built from this cache pins exactly the deployed contracts.
-# Nothing is resolved by name: the earlier name-salted lookup served a stale
-# pre-cap compiler for months (#95).
+# The manifest is read as its view (scripts/manifest-view.py; the npm
+# package's perch-manifest-view), so each address is the offline
+# content-address derivation deployer(registry, sha256(wasm)) under the
+# manifest's registry, and a manifest that stores another is refused. Each
+# wasm is fetched from the chain at that address (or, for the installed-only
+# account, by its wasm hash), and refused unless its sha256 is the manifest's
+# hash, so a consumer built from this cache pins exactly the deployed
+# contracts. Nothing is resolved by name: the earlier name-salted lookup
+# served a stale pre-cap compiler for months (#95).
 #
 # Usage: scripts/fetch-infra-wasm.sh [--manifest <path>] [--stack <dir>]
 #   --manifest  default deployments/${STELLAR_NETWORK:-testnet}.json
@@ -41,9 +42,9 @@
 #
 # The npm package @stellar-registry/perch-artifacts ships this script as
 # `perch-fetch-infra-wasm`, beside a copy of deployments/. There is no crate
-# tree to pin there, so it needs --stack, fills only that, and checks content
-# addresses with the package's own perch-derive-id (a perch checkout uses
-# scripts/derive-id.py).
+# tree to pin there, so it needs --stack, fills only that, and derives the
+# view with the package's own perch-manifest-view (a perch checkout uses
+# scripts/manifest-view.py).
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -65,17 +66,22 @@ $checkout || [ -n "$stack" ] || { echo "error: outside a perch checkout there ar
 command -v stellar >/dev/null || { echo "error: 'stellar' CLI not found." >&2; exit 1; }
 command -v jq >/dev/null || { echo "error: jq not found" >&2; exit 1; }
 
+if $checkout; then
+    view_of() { "$repo_root/scripts/manifest-view.py" "$1"; }
+else
+    view_of() { node "$repo_root/dist/cli/manifest-view.js" "$1"; }
+fi
+record="$manifest"
+manifest="$(mktemp)"
+trap 'rm -f "$manifest"' EXIT
+view_of "$record" >"$manifest" || { echo "error: $record is not a consistent manifest (above)" >&2; exit 1; }
+
 m() { jq -r "$1" "$manifest"; }
 net=(--rpc-url "$(m .rpc_url)" --network-passphrase "$(m .network_passphrase)")
 registry="$(m .registry.id)"
 [[ "$registry" =~ ^C[A-Z2-7]{55}$ ]] || { echo "error: bad registry id '$registry'" >&2; exit 1; }
 
 sha256() { if command -v sha256sum >/dev/null; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }
-if $checkout; then
-    derive() { "$repo_root/scripts/derive-id.py" content "$registry" "$1" "$(m .network_passphrase)"; }
-else
-    derive() { node "$repo_root/dist/cli/derive-id.js" content "$registry" "$1" "$(m .network_passphrase)"; }
-fi
 
 # The RPC answers a fetch with an occasional 502, so a failed fetch is retried
 # with backoff (2/4/8/16s, STELLAR_FETCH_ATTEMPTS tries in all). Only the
@@ -104,10 +110,6 @@ fetch() { # contract-name out-file
     [ -n "$hash" ] || { echo "error: $name is not in the manifest" >&2; exit 1; }
     addr="$(jq -r --arg n "$name" '.contracts[$n].address // empty' "$manifest")"
     if [ -n "$addr" ]; then
-        [ "$(derive "$hash")" = "$addr" ] || {
-            echo "error: $name: $addr is not the content address of $hash under $registry" >&2
-            exit 1
-        }
         fetch_retry "$name" "$out" --id "$addr"
     else
         fetch_retry "$name" "$out" --wasm-hash "$hash"
@@ -130,11 +132,11 @@ pin() { # crate names...
 }
 
 if $checkout; then
-    state="$("$repo_root/scripts/manifest-registry.sh" --manifest "$manifest")"
+    state="$("$repo_root/scripts/manifest-registry.sh" --manifest "$record")"
     case "$state" in
         pending\ *) echo "warning: pending registry migration (deployments/pending-registry.json): $state" >&2 ;;
     esac
-    echo "fetching pins from $(basename "$manifest") (registry $registry) ..." >&2
+    echo "fetching pins from $(basename "$record") (registry $registry) ..." >&2
     pin perch-smart-account perch-doc-compiler perch-interpreter perch-spending-limit
     pin perch-account-factory perch-account perch-webauthn-verifier
 fi

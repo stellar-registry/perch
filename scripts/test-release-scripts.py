@@ -15,8 +15,9 @@ records (scripts/deploy-stack.sh), that a registry bootstrap fails on a
 refused submission and uses only attested wasm, by default the testnet
 deployment's (scripts/bootstrap-registry.sh), that npm-publish passes its
 tarball to npm as a file and the npm_publish_tag dispatch, the contract-id derivation the release
-scripts share (scripts/derive-id.py) and the registry each network publishes
-into (scripts/registry-target.sh), the deploy-record perch-artifacts bump
+scripts share (scripts/derive-id.py), the manifest view every address reader
+reads and its round trip through schema 2 (scripts/manifest-view.py), and the
+registry each network publishes into (scripts/registry-target.sh), the deploy-record perch-artifacts bump
 (scripts/deploy-record-bump.sh), what a stack build records as dirty
 (scripts/source-dirty.sh, used by scripts/build-stack.sh), and the committed
 build-time pins' drift check (scripts/check-pins.sh, with
@@ -36,6 +37,7 @@ PERCH_RUST_DERIVE_ID names a build of crates/perch-derive-id:
 import base64
 import hashlib
 import http.server
+import importlib.util
 import io
 import json
 import os
@@ -62,6 +64,10 @@ DERIVE_ID = os.path.join(REPO, "scripts", "derive-id.py")
 REGISTRY_TARGET = os.path.join(REPO, "scripts", "registry-target.sh")
 DEPLOY_STACK = os.path.join(REPO, "scripts", "deploy-stack.sh")
 VERIFY_DEPLOYMENT = os.path.join(REPO, "scripts", "verify-deployment.sh")
+MANIFEST_VIEW = os.path.join(REPO, "scripts", "manifest-view.py")
+_spec = importlib.util.spec_from_file_location("manifest_view", MANIFEST_VIEW)
+manifest_view = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(manifest_view)
 VERIFIERS_PATH = os.path.join(REPO, "crates", "perch-smart-account", "wasm", "verifiers.path")
 PASSPHRASES = {
     "testnet": "Test SDF Network ; September 2015",
@@ -903,8 +909,8 @@ class Registry:
         self.server.server_close()
 
 
-def manifest(network, n):
-    return (json.dumps({"schema": 1, "network": network, "n": n, "source": {"commit": "cd" * 20}}, indent=2) + "\n").encode()
+def manifest(network, n, schema=1):
+    return (json.dumps({"schema": schema, "network": network, "n": n, "source": {"commit": "cd" * 20}}, indent=2) + "\n").encode()
 
 
 class NidoDispatchPlan(unittest.TestCase):
@@ -1027,7 +1033,22 @@ class NidoDispatchPlan(unittest.TestCase):
         self.repo.commit("deploy(testnet): wrong network")
         self.tag("0.1.1")
         self.publish("0.1.1")
-        self.assertIn("is not a schema-1 testnet manifest", self.plan("release", "perch-artifacts-v0.1.1", check=False))
+        self.assertIn("is not a schema-1 or schema-2 testnet manifest", self.plan("release", "perch-artifacts-v0.1.1", check=False))
+
+    def test_a_schema_2_manifest_is_announced_and_an_unknown_schema_refused(self):
+        # A lockfile keeps `network` and `source.commit` where schema 1 has
+        # them; the payload's own schema is a separate version.
+        self.repo.write("deployments/testnet.json", manifest("testnet", 2, schema=2).decode())
+        self.repo.commit("deploy(testnet): a lockfile")
+        self.tag("0.1.1")
+        self.publish("0.1.1")
+        [target] = self.plan("release", "perch-artifacts-v0.1.1")
+        self.assertEqual((target["payload"]["schema"], target["payload"]["source_commit"]), (1, "cd" * 20))
+        self.repo.write("deployments/testnet.json", manifest("testnet", 3, schema=3).decode())
+        self.repo.commit("deploy(testnet): a schema nothing reads")
+        self.tag("0.1.2")
+        self.publish("0.1.2")
+        self.assertIn("is not a schema-1 or schema-2 testnet manifest", self.plan("release", "perch-artifacts-v0.1.2", check=False))
 
     def test_a_network_with_a_pending_registry_migration_is_not_announced(self):
         # Its manifest records a registry the tagged source no longer
@@ -2191,15 +2212,161 @@ class PublishWasm(unittest.TestCase):
 RUST_DERIVE_ID = os.environ.get("PERCH_RUST_DERIVE_ID")
 
 
-def manifests():
-    """Every deployment manifest under deployments/, as {network: manifest}."""
+def committed_manifests():
+    """Every deployment manifest under deployments/, as {file name: manifest}."""
     out = {}
     for name in sorted(os.listdir(os.path.join(REPO, "deployments"))):
         with open(os.path.join(REPO, "deployments", name)) as f:
             doc = json.load(f)
-        if doc.get("schema") == 1 and "contracts" in doc:
-            out[doc["network"]] = doc
+        if "contracts" in doc:
+            out[name] = doc
     return out
+
+
+def manifests():
+    """Every deployment manifest under deployments/, as {network: manifest}: a
+    schema-1 one as recorded, a schema-2 one as its view, so a schema bump
+    cannot quietly empty the checks that iterate them. Any other schema fails."""
+    out = {}
+    for name, doc in committed_manifests().items():
+        if doc.get("schema") not in (1, 2):
+            raise AssertionError(f"deployments/{name}: schema {doc.get('schema')!r}, which nothing reads")
+        out[doc["network"]] = doc if doc["schema"] == 1 else manifest_view.view(doc)
+    return out
+
+
+def rederive(m):
+    """m with every derived field recomputed from its hashes, as a deploy
+    would record it: its schema-2 form, read back as a view."""
+    lock = dict(m, schema=2, contracts={
+        n: {**{k: v for k, v in c.items() if k not in ("address", "wasm")},
+            **({} if "address" in c else {"deploy": "install"})}
+        for n, c in m["contracts"].items()})
+    if "verifiers" in m:
+        lock["verifiers"] = {k: v for k, v in m["verifiers"].items() if k != "contracts"}
+    return manifest_view.view(lock)
+
+
+class ManifestView(unittest.TestCase):
+    """scripts/manifest-view.py: the view every address reader reads (every
+    address derived from its hash, perch/verifiers' entries from contracts),
+    the schema-2 form it round-trips through, and the record comparison
+    deploy-stack.sh refuses a silent drop with."""
+
+    def cli(self, *args, check=True):
+        out = run(["python3", MANIFEST_VIEW, *args], REPO, check=False)
+        if check:
+            self.assertEqual(out.returncode, 0, out.stderr)
+            return out.stdout
+        self.assertNotEqual(out.returncode, 0, out.stdout)
+        return out.stderr
+
+    def written(self, doc):
+        fd, path = tempfile.mkstemp(suffix=".json")
+        self.addCleanup(os.remove, path)
+        with os.fdopen(fd, "w") as f:
+            json.dump(doc, f)
+        return path
+
+    def testnet(self):
+        return committed_manifests()["testnet.json"]
+
+    def test_each_committed_manifest_is_its_view_and_round_trips_through_schema_2(self):
+        committed = committed_manifests()
+        self.assertGreaterEqual(len(committed), 2)
+        for name, m in committed.items():
+            with self.subTest(manifest=name):
+                # A record that leaves out, or misstates, an entry its
+                # derivation gives is not its own view.
+                self.assertEqual(manifest_view.view(m), m)
+                lock = manifest_view.lock(m)
+                self.assertEqual(lock["schema"], 2)
+                self.assertNotIn('"address"', json.dumps(lock))
+                self.assertNotIn("contracts", lock.get("verifiers", {}))
+                self.assertEqual(manifest_view.view(lock), m)
+
+    def test_the_cli_prints_the_view_and_the_schema_2_form(self):
+        path = os.path.join(REPO, "deployments", "testnet.json")
+        self.assertEqual(json.loads(self.cli(path)), self.testnet())
+        lock = json.loads(self.cli("--lock", path))
+        self.assertEqual(lock, manifest_view.lock(self.testnet()))
+        self.assertEqual(json.loads(self.cli(self.written(lock))), self.testnet())
+        self.assertIn("usage", self.cli(check=False))
+
+    def test_an_installed_only_contract_has_no_address(self):
+        lock = manifest_view.lock(self.testnet())
+        self.assertEqual(lock["contracts"]["perch-account"]["deploy"], "install")
+        self.assertNotIn("deploy", lock["contracts"]["perch-account-factory"])
+        view = manifest_view.view(lock)
+        self.assertNotIn("address", view["contracts"]["perch-account"])
+        self.assertIn("address", view["contracts"]["perch-account-factory"])
+
+    def test_perch_verifiers_serves_every_tier_0_verifier_the_record_carries(self):
+        # A record that leaves one out (the mainnet record before its hand
+        # fix) gets it in the view, so verify-deployment.sh checks it.
+        m = self.testnet()
+        gap = copy_doc(m)
+        del gap["verifiers"]["contracts"]["perch-mldsa-verifier"]
+        self.assertEqual(manifest_view.view(gap), m)
+        # A verifier that is not tier 0, or a contract that is not a
+        # perch-<scheme>-verifier, is not one perch/verifiers serves.
+        lock = manifest_view.lock(m)
+        lock["contracts"]["perch-mldsa-verifier"]["tier"] = 1
+        self.assertNotIn("perch-mldsa-verifier", manifest_view.view(lock)["verifiers"]["contracts"])
+        self.assertEqual(set(manifest_view.view(lock)["verifiers"]["contracts"]),
+                         {"perch-ed25519-verifier", "perch-webauthn-verifier"})
+        # A record from before perch/verifiers has none.
+        lock.pop("verifiers")
+        self.assertNotIn("verifiers", manifest_view.view(lock))
+
+    def test_a_record_its_derivation_does_not_give_is_refused(self):
+        m = self.testnet()
+        other = m["registry"]["id"]
+
+        def changed(change):
+            doc = copy_doc(m)
+            change(doc)
+            return doc
+
+        def lock_with(change):
+            doc = manifest_view.lock(m)
+            change(doc)
+            return doc
+
+        webauthn = lambda d: d["verifiers"]["contracts"]["perch-webauthn-verifier"]
+        for why, doc in {
+            "contracts.perch-doc-compiler.address is": changed(lambda d: d["contracts"]["perch-doc-compiler"].update(address=other)),
+            "perch-webauthn-verifier.address is": changed(lambda d: webauthn(d).update(address=other)),
+            "perch-webauthn-verifier.name is": changed(lambda d: webauthn(d).update(name="perch-webauthn-verifier@9.9.9")),
+            "perch-webauthn-verifier.sha256 is": changed(lambda d: webauthn(d).update(sha256="ab" * 32)),
+            "carries no tier-0 perch-other-verifier": changed(
+                lambda d: d["verifiers"]["contracts"].update({"perch-other-verifier": webauthn(d)})),
+            "only schema 1 and 2": changed(lambda d: d.update(schema=3)),
+            "not a 32-byte lowercase hex hash": changed(lambda d: d["contracts"]["perch-doc-compiler"].update(sha256="AB" * 32)),
+            "must not record it": lock_with(lambda d: d["verifiers"].update(contracts={})),
+            "contracts.perch-account.deploy is 'deployed'": lock_with(
+                lambda d: d["contracts"]["perch-account"].update(deploy="deployed")),
+        }.items():
+            with self.subTest(why=why):
+                self.assertIn(why, self.cli(self.written(doc), check=False))
+                self.assertRaises(manifest_view.ManifestError, manifest_view.view, doc)
+
+    def test_dropped_names_each_entry_the_next_record_lacks(self):
+        m = self.testnet()
+        without = copy_doc(m)
+        del without["contracts"]["perch-mldsa-verifier"]
+        del without["verifiers"]["contracts"]["perch-mldsa-verifier"]
+        both = ["contracts.perch-mldsa-verifier", "verifiers.contracts.perch-mldsa-verifier"]
+        self.assertEqual(manifest_view.dropped(m, without), both)
+        self.assertEqual(self.cli("--dropped", self.written(m), self.written(without)).split(), both)
+        self.assertEqual(manifest_view.dropped(without, m), [])
+        # Across schemas: the next record compared by its view.
+        self.assertEqual(manifest_view.dropped(m, manifest_view.lock(m)), [])
+        self.assertEqual(manifest_view.dropped(m, manifest_view.lock(without)), both)
+
+
+def copy_doc(doc):
+    return json.loads(json.dumps(doc))
 
 
 class DeriveId(unittest.TestCase):
@@ -2772,7 +2939,7 @@ class DeployStack(unittest.TestCase):
         # a ledger already serving the stack.
         checkout = os.path.join(self.dir, "checkout")
         for f in ("scripts/fetch-infra-wasm.sh", "scripts/deploy-stack.sh", "scripts/publish-wasm.sh",
-                  "scripts/derive-id.py", "scripts/manifest-registry.sh",
+                  "scripts/derive-id.py", "scripts/manifest-view.py", "scripts/manifest-registry.sh",
                   "crates/perch-smart-account/wasm/registry.path", "crates/perch-smart-account/wasm/verifiers.path",
                   "crates/perch-account-factory/wasm/verifiers.path"):
             os.makedirs(os.path.dirname(os.path.join(checkout, f)), exist_ok=True)
@@ -2870,9 +3037,11 @@ else:
 @unittest.skipUnless(shutil.which("jq"), "jq not on PATH")
 class VerifyDeployment(unittest.TestCase):
     """scripts/verify-deployment.sh against a fake chain. A manifest that
-    records perch/verifiers is checked against it, and the factory's WebAuthn
-    verifier is the stack's hash at its content address there; a manifest
-    from before perch/verifiers checks the stack registry's copy."""
+    records perch/verifiers is checked against it, every tier-0 verifier its
+    contracts carry included, and the factory's WebAuthn verifier is the
+    stack's hash at its content address there; a manifest from before
+    perch/verifiers checks the stack registry's copy. A manifest whose stored
+    addresses are not their derivation is refused before any chain read."""
 
     T = PASSPHRASES["testnet"]
     VERSION = '"0.1.0"'
@@ -2894,7 +3063,8 @@ class VerifyDeployment(unittest.TestCase):
         hashes = {p: hashlib.sha256(p.encode()).hexdigest() for p in (
             "perch-webauthn-verifier", "perch-account-factory", "perch-zk-adapter", "perch-zk-pool")}
         hashes["perch-account"] = hashlib.sha256(account).hexdigest()
-        contracts = {p: {"version": "0.1.0", "sha256": h,
+        tiers = {"perch-account": 1, "perch-account-factory": 2}
+        contracts = {p: {"version": "0.1.0", "sha256": h, "bytes": 1, "tier": tiers.get(p, 0),
                          **({} if p == "perch-account" else {"address": self.derive("content", self.registry, h, self.T)})}
                      for p, h in hashes.items()}
         webauthn = hashes["perch-webauthn-verifier"]
@@ -2903,7 +3073,7 @@ class VerifyDeployment(unittest.TestCase):
         self.factory = contracts["perch-account-factory"]["address"]
         adapter, pool = contracts["perch-zk-adapter"]["address"], contracts["perch-zk-pool"]["address"]
         self.manifest = {
-            "network_passphrase": self.T, "rpc_url": "http://127.0.0.1:9", "source": {"commit": "ab" * 20},
+            "schema": 1, "network_passphrase": self.T, "rpc_url": "http://127.0.0.1:9", "source": {"commit": "ab" * 20},
             "registry": {"id": self.registry, "wasm_hash": "e" * 64},
             "verifiers": {"id": self.verifiers, "wasm_hash": "e" * 64, "contracts": {"perch-webauthn-verifier": {
                 "version": "0.1.0", "sha256": webauthn, "bytes": 1, "name": "perch-webauthn-verifier@0.1.0",
@@ -2949,7 +3119,7 @@ class VerifyDeployment(unittest.TestCase):
     def test_a_deployment_with_perch_verifiers_passes(self):
         out = self.verify()
         self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
-        for label in ("perch/verifiers wasm", "perch-webauthn-verifier content address in perch/verifiers",
+        for label in ("perch/verifiers wasm", "perch-webauthn-verifier code in perch/verifiers",
                       "perch-webauthn-verifier perch/verifiers 0.1.0", "factory webauthn verifier"):
             self.assertIn("ok    " + label, out.stdout)
 
@@ -2973,23 +3143,52 @@ class VerifyDeployment(unittest.TestCase):
     def test_the_verifiers_block_is_checked_against_the_chain(self):
         entry = "perch-webauthn-verifier"
         cases = {
-            "perch/verifiers wasm": (None, lambda c: c["code"].update({self.verifiers: "ab" * 32})),
-            f"{entry} code in perch/verifiers": (None, lambda c: c["code"].update({self.in_verifiers: "ab" * 32})),
-            f"{entry} perch/verifiers 0.1.0": (None, lambda c: c["views"].update(
-                {f"{self.verifiers} fetch_hash --wasm_name {entry} --version {self.VERSION}": "ab" * 32})),
-            f"{entry} content address in perch/verifiers": (
-                lambda m: m["verifiers"]["contracts"][entry].update({"address": self.stack_copy}), None),
-            f"manifest: perch/verifiers serves the stack's {entry}": (
-                lambda m: m["verifiers"]["contracts"][entry].update({"sha256": "ab" * 32}), None),
-            f"manifest: {entry} verifier-name": (
-                lambda m: m["verifiers"]["contracts"][entry].update({"name": entry + "@0.1.1"}), None),
+            "perch/verifiers wasm": lambda c: c["code"].update({self.verifiers: "ab" * 32}),
+            f"{entry} code in perch/verifiers": lambda c: c["code"].update({self.in_verifiers: "ab" * 32}),
+            f"{entry} perch/verifiers 0.1.0": lambda c: c["views"].update(
+                {f"{self.verifiers} fetch_hash --wasm_name {entry} --version {self.VERSION}": "ab" * 32}),
         }
-        for label, (in_manifest, on_chain) in cases.items():
+        for label, on_chain in cases.items():
             with self.subTest(check=label):
-                out = self.verify(self.copy(self.manifest, in_manifest or (lambda _: None)),
-                                  self.copy(self.chain, on_chain or (lambda _: None)))
+                out = self.verify(chain=self.copy(self.chain, on_chain))
                 self.assertNotEqual(out.returncode, 0)
                 self.assertIn(label, self.failed(out))
+
+    def test_a_verifier_the_record_leaves_out_is_still_checked(self):
+        # The stack carries the ML-DSA verifier, deployed in the stack
+        # registry, but the record lists no perch/verifiers entry for it, and
+        # perch/verifiers does not serve it: the derived set still names it.
+        mldsa = hashlib.sha256(b"perch-mldsa-verifier").hexdigest()
+        at = self.derive("content", self.registry, mldsa, self.T)
+        manifest = self.copy(self.manifest, lambda m: m["contracts"].update({"perch-mldsa-verifier": {
+            "version": "0.1.0", "sha256": mldsa, "bytes": 1, "tier": 0, "address": at}}))
+        chain = self.copy(self.chain, lambda c: (c["code"].update({at: mldsa}), c["views"].update(
+            {f"{self.registry} fetch_hash --wasm_name perch-mldsa-verifier --version {self.VERSION}": mldsa})))
+        out = self.verify(manifest, chain)
+        self.assertNotEqual(out.returncode, 0)
+        # Nothing is at its perch/verifiers address, so neither read answers.
+        unanswered = [l.strip()[len("ERROR "):].split(": unavailable")[0]
+                      for l in out.stdout.splitlines() if l.strip().startswith("ERROR")]
+        self.assertEqual((self.failed(out), unanswered), ([], ["perch-mldsa-verifier code in perch/verifiers",
+                                                               "perch-mldsa-verifier perch/verifiers 0.1.0"]))
+        self.assertIn("ok    perch-mldsa-verifier code", out.stdout)
+
+    def test_a_record_whose_addresses_are_not_derived_is_refused(self):
+        entry = "perch-webauthn-verifier"
+        for why, change in {
+            f"verifiers.contracts.{entry}.address": lambda m: m["verifiers"]["contracts"][entry].update(
+                {"address": self.stack_copy}),
+            f"verifiers.contracts.{entry}.sha256": lambda m: m["verifiers"]["contracts"][entry].update({"sha256": "ab" * 32}),
+            f"verifiers.contracts.{entry}.name": lambda m: m["verifiers"]["contracts"][entry].update({"name": entry + "@0.1.1"}),
+            "contracts.perch-zk-pool.address": lambda m: m["contracts"]["perch-zk-pool"].update(
+                {"address": self.factory}),
+        }.items():
+            with self.subTest(field=why):
+                out = self.verify(self.copy(self.manifest, change))
+                self.assertNotEqual(out.returncode, 0)
+                self.assertIn(why, out.stderr)
+                self.assertIn("is not a consistent manifest", out.stderr)
+                self.assertEqual(out.stdout, "")
 
 
 CONTRACT_RELEASE = "stellar-registry/actions/.github/workflows/contract-release.yml"
@@ -3146,7 +3345,7 @@ shutil.copy(src, args[args.index("-o") + 1])
         # The checkout the script runs from: its registry.path, with the
         # manifest and the account's pins naming synthetic wasm.
         self.checkout = os.path.join(self.dir, "checkout")
-        for rel in ("scripts/bootstrap-registry.sh", "scripts/derive-id.py", "deployments/testnet.json",
+        for rel in ("scripts/bootstrap-registry.sh", "scripts/derive-id.py", "scripts/manifest-view.py", "deployments/testnet.json",
                     "deployments/pending-registry.json", "crates/perch-smart-account/wasm/registry.path",
                     "crates/perch-smart-account/wasm/verifiers.path", "crates/perch-constructorless-registry/Cargo.toml"):
             os.makedirs(os.path.dirname(os.path.join(self.checkout, rel)), exist_ok=True)
@@ -3168,6 +3367,7 @@ shutil.copy(src, args[args.index("-o") + 1])
             if os.path.exists(os.path.join(REPO, "crates", "perch-smart-account", "wasm", n + ".sha256")):
                 with open(pin, "w") as f:
                     f.write(self.hash[n] + "\n")
+        manifest = rederive(manifest)
         with open(manifest_file, "w") as f:
             json.dump(manifest, f)
         self.versions = {n: manifest["contracts"][n]["version"] for n in (*self.TIER0, *self.VERIFIERS)}
@@ -3451,7 +3651,7 @@ shutil.copy(src, args[args.index("-o") + 1])
             manifest = json.load(f)
         manifest["registry"]["id"] = self.perch
         with open(manifest_file, "w") as f:
-            json.dump(manifest, f)
+            json.dump(rederive(manifest), f)
         out = self.bootstrap(account=False)
         self.assertNotEqual(out.returncode, 0, out.stderr)
         self.assertIn("but registry.path derives " + self.constructorless + " on testnet", out.stderr)

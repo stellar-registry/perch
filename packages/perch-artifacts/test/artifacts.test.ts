@@ -9,7 +9,10 @@ import {
   contentAddress,
   decodeContract,
   deployment,
+  deploymentLock,
   deploymentPath,
+  deploymentView,
+  type Deployment,
   paths,
   root,
   vectorPath,
@@ -43,6 +46,53 @@ describe('content addresses (perch-derive-id)', () => {
     expect(decodeContract(id)).toHaveLength(32);
     expect(() => decodeContract(id.slice(0, -1) + (id.endsWith('A') ? 'B' : 'A'))).toThrow(/not a contract/);
     expect(() => decodeContract(testnet.registry.admin)).toThrow(/not a contract/);
+  });
+});
+
+describe('the view (scripts/manifest-view.py)', () => {
+  const raw = (network: string): Deployment => JSON.parse(readFileSync(deploymentPath(network), 'utf8')) as Deployment;
+  const networks = ['testnet', 'mainnet'];
+
+  it("of each manifest, and of its schema-2 form, is the manifest", () => {
+    for (const network of networks) {
+      const m = raw(network);
+      expect(deploymentView(m), network).toEqual(m);
+      const lock = deploymentLock(m);
+      expect(lock.schema).toBe(2);
+      expect(JSON.stringify(lock)).not.toMatch(/"address"/);
+      expect(lock.verifiers).not.toHaveProperty('contracts');
+      expect(lock.contracts['perch-account']?.deploy).toBe('install');
+      expect(deploymentView(lock), network).toEqual(m);
+      expect(deployment(network)).toEqual(m);
+    }
+  });
+
+  it('derives every perch/verifiers entry from contracts', () => {
+    const m = raw('testnet');
+    const without = structuredClone(m);
+    delete without.verifiers!.contracts['perch-mldsa-verifier'];
+    expect(deploymentView(without)).toEqual(m);
+  });
+
+  it('refuses a stored address or perch/verifiers entry that is not its derivation', () => {
+    const m = raw('testnet');
+    const [name] = Object.entries(m.contracts).find(([, c]) => c.address)!;
+    const moved = structuredClone(m);
+    moved.contracts[name]!.address = m.registry.id;
+    expect(() => deploymentView(moved)).toThrow(new RegExp(`contracts\\.${name}\\.address is`));
+    const renamed = structuredClone(m);
+    renamed.verifiers!.contracts['perch-webauthn-verifier']!.name = 'perch-webauthn-verifier@9.9.9';
+    expect(() => deploymentView(renamed)).toThrow(/perch-webauthn-verifier\.name/);
+    const extra = structuredClone(m);
+    extra.verifiers!.contracts['perch-other-verifier'] = m.verifiers!.contracts['perch-webauthn-verifier']!;
+    expect(() => deploymentView(extra)).toThrow(/carries no tier-0 perch-other-verifier/);
+    expect(() => deploymentView({ ...m, schema: 3 } as unknown as Deployment)).toThrow(/schema 3/);
+  });
+
+  it('comes out of the bin the packaged fetch-infra-wasm.sh calls', () => {
+    const run = node('dist/cli/manifest-view.js', deploymentPath('testnet'));
+    expect(run.status, run.stderr).toBe(0);
+    expect(JSON.parse(run.stdout)).toEqual(raw('testnet'));
   });
 });
 

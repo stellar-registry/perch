@@ -42,6 +42,13 @@ what ties the two, and it is evidence, not proof.
 
 Every hash claim holds up to a SHA-256 collision.
 
+### Outside `formal/`
+
+The fee-refill planner in `perch-fee-budget-core` has its own Lean proof,
+over a Charon/Aeneas extraction of the Rust function. It is not part of the
+`formal` job. Its statements, scope, and how to run it are in
+[`crates/perch-fee-budget-core/README.md`](../../crates/perch-fee-budget-core/README.md).
+
 ### Differential and empirical (model and shipped code)
 
 | Link | Evidence | Runs |

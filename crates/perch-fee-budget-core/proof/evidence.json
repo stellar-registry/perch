@@ -1,0 +1,25 @@
+{
+  "checkedAt": "2026-12-15T20:14:29.843378+00:00",
+  "image": "sha256:a3653d49a5634c062aba0682219973e304b877fdd68a87157e77702f17d3963a",
+  "imageId": "sha256:a3653d49a5634c062aba0682219973e304b877fdd68a87157e77702f17d3963a",
+  "aeneas": "0d21a9ec7bbbb110110cacc14464a47fd71c8705",
+  "charonRust": "nightly-2026-09-17",
+  "lean": "4.36.0-rc2",
+  "sourceHashes": {
+    "crates/perch-fee-budget-core/src/lib.rs": "c56eb1f0358a96a84c83876807a6a868589031a3438420a8bafa208e2056dd87",
+    "crates/perch-fee-budget-core/proof/RefillProof.lean": "7e3c42ac9b5825a5a32f6eb3c11e8ad16dca076d8002589a5548e8f8ab22d3ac",
+    "crates/perch-fee-budget-core/proof/generated/RefillCore.lean": "9e568c6596bb8d3f7509520b83faf9175115517a083366563180d5cbbaee045e"
+  },
+  "theorems": [
+    "plan_safe",
+    "accepted_refill",
+    "lifetime_budget"
+  ],
+  "standardLeanAxioms": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ],
+  "addedAxioms": [],
+  "scope": "Extracted Rust plan and committed-plan trace. Storage/token/auth integration tested, not formally extracted. Compiler, extraction, Soroban host, SAC and key custody remain trusted."
+}

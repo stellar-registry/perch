@@ -1380,6 +1380,23 @@ class MainnetJobs(unittest.TestCase):
         reuse = {r for job in [*jobs.values(), *mainnet.values()] for r in env_words(job, "REUSE")}
         self.assertEqual(len(reuse), 1, reuse)
 
+    def test_the_testnet_stack_carries_the_released_tier_0_as_their_release_built_them(self):
+        # build-stack.sh --released puts each into the testnet stack, so its
+        # deployment records it, also in perch/verifiers, and mainnet fetches
+        # it from there by hash. release.yml never attests those bytes as its
+        # own build; mainnet checks each against its own release's
+        # attestation.
+        jobs, mainnet = release_jobs(), mainnet_jobs()
+        released = {r for job in jobs.values() for r in env_words(job, "RELEASED")}
+        self.assertEqual(len(released), 1, released)
+        released = set(released.pop().split())
+        allow = json.loads(re.search(r"ALLOW='(\[[^']*\])'", jobs["publish-plan"]).group(1))
+        reuse = set(env_words(jobs["deploy-stack-build"], "REUSE")[0].split())
+        self.assertTrue(released and released <= set(allow) - reuse, released)
+        self.assertTrue(released <= set(env_words(mainnet["mainnet-deploy-stack"], "RELEASED")[0].split()))
+        self.assertIn('scripts/build-stack.sh --reuse "$REUSE" --released "$RELEASED"', jobs["deploy-stack-build"])
+        self.assertIn('case " $REUSE $RELEASED " in *" $pkg "*) continue ;; esac', jobs["deploy-stack-attest"])
+
 
 def step_script(job, name):
     """The `run:` script of a job's step called `name`, dedented."""
@@ -2600,6 +2617,140 @@ class ComputedRegistries(unittest.TestCase):
         self.assertNotIn("rust-toolchain", job)
 
 
+# A `stellar` for scripts/build-stack.sh: `contract build` writes the
+# package's name as its wasm, and the registry FAKE_REGISTRY serves the hashes
+# FAKE_STATE publishes ("published", "<name>@<version>") and the code it holds
+# ("code", hex by hash).
+FAKE_BUILD = r"""#!/usr/bin/env python3
+import json, os, sys
+args = sys.argv[1:]
+with open(os.environ["FAKE_STATE"]) as f:
+    state = json.load(f)
+with open(os.environ["FAKE_LOG"], "a") as f:
+    f.write(json.dumps(args) + "\n")
+def opt(name):
+    return args[args.index(name) + 1]
+if args == ["--version"]:
+    print("stellar 28.0.0-aha.0")
+elif args[:2] == ["keys", "address"]:
+    print("G" + "R" * 55)
+elif args[:2] == ["contract", "build"]:
+    pkg = opt("--package")
+    with open(os.path.join(opt("--out-dir"), pkg.replace("-", "_") + ".wasm"), "wb") as f:
+        f.write(b"\0asm\1\0\0\0built:" + pkg.encode())
+elif args[:2] == ["contract", "invoke"] and "--send=no" in args:
+    call = args[args.index("--") + 1:]
+    a = dict(zip(call[1::2], call[2::2]))
+    key = a.get("--wasm_name", "") + "@" + a.get("--version", "").strip('"')
+    if call[0] != "fetch_hash" or opt("--id") != os.environ["FAKE_REGISTRY"] or key not in state["published"]:
+        sys.exit("HostError: Error(Contract, #2)")
+    print('"' + state["published"][key] + '"')
+elif args[:2] == ["contract", "fetch"]:
+    if opt("--wasm-hash") not in state["code"]:
+        sys.exit("Contract Code not found")
+    with open(opt("--out-file"), "wb") as f:
+        f.write(bytes.fromhex(state["code"][opt("--wasm-hash")]))
+else:
+    sys.exit("unexpected call " + " ".join(args))
+"""
+
+
+@unittest.skipUnless(shutil.which("jq"), "jq not on PATH")
+class BuildStack(unittest.TestCase):
+    """scripts/build-stack.sh in a scratch checkout, against a fake `stellar`
+    that builds each package as its name: a --released name is in the stack
+    at tier 0 as the bytes its registry serves, and is never built."""
+
+    TIER0 = ("perch-doc-compiler", "perch-interpreter", "perch-spending-limit", "perch-ed25519-verifier",
+             "perch-webauthn-verifier", "perch-zk-pool", "perch-zk-adapter", "perch-recovery")
+
+    def setUp(self):
+        self.repo = Repo()
+        self.addCleanup(self.repo.cleanup)
+        for script in ("build-stack.sh", "derive-id.py", "source-dirty.sh"):
+            os.makedirs(os.path.join(self.repo.dir, "scripts"), exist_ok=True)
+            shutil.copy2(os.path.join(REPO, "scripts", script), os.path.join(self.repo.dir, "scripts", script))
+        for crate, path in (("perch-smart-account", "registry.path"), ("perch-smart-account", "verifiers.path"),
+                            ("perch-account-factory", "verifiers.path")):
+            with open(os.path.join(REPO, "crates", crate, "wasm", path)) as f:
+                self.repo.write(f"crates/{crate}/wasm/{path}", f.read())
+        for crate in (*self.TIER0, "perch-constructorless-registry", "perch-account", "perch-account-factory"):
+            self.repo.write(f"crates/{crate}/Cargo.toml", f'[package]\nname = "{crate}"\nversion = "0.1.0"\n')
+        self.repo.write("crates/perch-mldsa-verifier/Cargo.toml",
+                        '[package]\nname = "perch-mldsa-verifier"\nversion = "0.2.0"\n')
+        self.repo.commit("source")
+        self.bin = os.path.join(self.repo.dir, ".bin")
+        os.makedirs(self.bin)
+        for name, text in (("stellar", FAKE_BUILD), ("rustc", "#!/bin/sh\necho 'rustc 1.99.1'\n")):
+            with open(os.path.join(self.bin, name), "w") as f:
+                f.write(text)
+            os.chmod(os.path.join(self.bin, name), 0o755)
+        # The registry serves the released compiler and the released ML-DSA
+        # verifier, each as its own release built it.
+        self.code = {p: b"\0asm\1\0\0\0released:" + p.encode() for p in ("perch-doc-compiler", "perch-mldsa-verifier")}
+        self.hash = {p: hashlib.sha256(c).hexdigest() for p, c in self.code.items()}
+        self.state = {"published": {"perch-doc-compiler@0.1.0": self.hash["perch-doc-compiler"],
+                                    "perch-mldsa-verifier@0.2.0": self.hash["perch-mldsa-verifier"]},
+                      "code": {self.hash[p]: c.hex() for p, c in self.code.items()}}
+        self.out = os.path.join(self.repo.dir, "target", "stack")
+        self.log = os.path.join(self.repo.dir, "log")
+
+    def build(self, *args, check=True):
+        state = os.path.join(self.repo.dir, "state.json")
+        with open(state, "w") as f:
+            json.dump(self.state, f)
+        t = PASSPHRASES["testnet"]
+        env = {**os.environ, "PATH": self.bin + os.pathsep + os.environ["PATH"], "FAKE_STATE": state,
+               "FAKE_LOG": self.log, "FAKE_REGISTRY": run(["python3", DERIVE_ID, "registry", t], REPO).stdout.strip(),
+               "STELLAR_RPC_URL": "http://127.0.0.1:9", "STELLAR_NETWORK_PASSPHRASE": t}
+        out = subprocess.run([os.path.join(self.repo.dir, "scripts", "build-stack.sh"), "--builder", "contract",
+                              "--out", self.out, *args], capture_output=True, text=True, env=env)
+        (self.assertEqual if check else self.assertNotEqual)(out.returncode, 0, out.stderr)
+        return out.stderr
+
+    def artifacts(self):
+        with open(os.path.join(self.out, "build.json")) as f:
+            return {a["package"]: a for a in json.load(f)["artifacts"]}
+
+    def built(self):
+        with open(self.log) as f:
+            return [c[c.index("--package") + 1] for c in map(json.loads, f) if c[:2] == ["contract", "build"]]
+
+    def test_a_released_name_is_the_registrys_bytes_at_tier_0_and_never_built(self):
+        self.build("--reuse", "perch-doc-compiler", "--released", "perch-mldsa-verifier")
+        artifacts = self.artifacts()
+        mldsa = artifacts["perch-mldsa-verifier"]
+        self.assertEqual((mldsa["version"], mldsa["sha256"], mldsa["tier"], mldsa["pins"]),
+                         ("0.2.0", self.hash["perch-mldsa-verifier"], 0, {}))
+        with open(os.path.join(self.out, "perch_mldsa_verifier.wasm"), "rb") as f:
+            self.assertEqual(f.read(), self.code["perch-mldsa-verifier"])
+        self.assertNotIn("perch-mldsa-verifier", self.built())
+        self.assertNotIn("perch-doc-compiler", self.built())
+        # After the stack's own tier-0, and pinned by nothing.
+        self.assertEqual([p for p, a in artifacts.items() if a["tier"] == 0], [*self.TIER0, "perch-mldsa-verifier"])
+        for consumer in ("perch-account", "perch-account-factory"):
+            self.assertNotIn("perch-mldsa-verifier", artifacts[consumer]["pins"])
+
+    def test_without_released_the_stack_leaves_it_out(self):
+        self.build("--reuse", "perch-doc-compiler")
+        self.assertNotIn("perch-mldsa-verifier", self.artifacts())
+        self.assertNotIn("perch-mldsa-verifier", self.built())
+
+    def test_a_released_name_must_be_a_crate_not_built_here_and_published(self):
+        cases = {
+            "perch-account": "--released perch-account is built here",
+            "perch-doc-compiler": "--released perch-doc-compiler is built here",
+            "perch-nothing": "--released perch-nothing is not a crate under crates/",
+        }
+        for name, why in cases.items():
+            with self.subTest(name=name):
+                self.assertIn(why, self.build("--released", name, check=False))
+        del self.state["published"]["perch-mldsa-verifier@0.2.0"]
+        self.assertIn("perch-mldsa-verifier 0.2.0 is not published on",
+                      self.build("--released", "perch-mldsa-verifier", check=False))
+        self.assertFalse(os.path.exists(os.path.join(self.out, "build.json")))
+
+
 @unittest.skipUnless(shutil.which("jq") and shutil.which("curl"), "jq or curl not on PATH")
 class DeployStack(unittest.TestCase):
     """scripts/deploy-stack.sh against a fake `stellar`: what it publishes,
@@ -2760,22 +2911,42 @@ class DeployStack(unittest.TestCase):
         self.assertEqual(webauthn["address"], self.content["perch-webauthn-verifier"])
         self.assertNotEqual(webauthn["address"], self.in_verifiers)
 
-    def add_ed25519(self):
-        """The stack's ed25519 verifier, 10.0.2: its hash, and its content
-        address in perch/verifiers."""
-        data = b"\0asm\1\0\0\0perch-ed25519-verifier"
-        ed25519 = hashlib.sha256(data).hexdigest()
-        with open(os.path.join(self.stack, "perch_ed25519_verifier.wasm"), "wb") as f:
+    def add_verifier(self, pkg, version, at=0):
+        """Another tier-0 verifier in the stack, at position `at` of
+        build.json: its hash, and its content address in perch/verifiers."""
+        data = b"\0asm\1\0\0\0" + pkg.encode()
+        h = hashlib.sha256(data).hexdigest()
+        with open(os.path.join(self.stack, pkg.replace("-", "_") + ".wasm"), "wb") as f:
             f.write(data)
         with open(os.path.join(self.stack, "build.json")) as f:
             build = json.load(f)
-        build["artifacts"].insert(0, {"package": "perch-ed25519-verifier", "version": "10.0.2",
-                                      "sha256": ed25519, "bytes": len(data), "tier": 0, "pins": {}})
+        build["artifacts"].insert(at, {"package": pkg, "version": version,
+                                       "sha256": h, "bytes": len(data), "tier": 0, "pins": {}})
         with open(os.path.join(self.stack, "build.json"), "w") as f:
             json.dump(build, f)
-        self.hash["perch-ed25519-verifier"] = ed25519
-        return ed25519, run(["python3", DERIVE_ID, "content", self.verifiers, ed25519, PASSPHRASES["testnet"]],
-                            REPO).stdout.strip()
+        self.hash[pkg] = h
+        return h, run(["python3", DERIVE_ID, "content", self.verifiers, h, PASSPHRASES["testnet"]],
+                      REPO).stdout.strip()
+
+    def add_ed25519(self):
+        """The stack's ed25519 verifier, 10.0.2, first in build.json."""
+        return self.add_verifier("perch-ed25519-verifier", "10.0.2")
+
+    def add_mldsa(self):
+        """The ML-DSA verifier 0.2.0, after the stack's own tier-0, as
+        build-stack.sh --released (or a deployment fetched by hash) carries
+        it: already published into the stack registry by its own release, and
+        deployed there."""
+        h, at = self.add_verifier("perch-mldsa-verifier", "0.2.0", at=2)
+        in_registry = run(["python3", DERIVE_ID, "content", self.registry, h, PASSPHRASES["testnet"]],
+                          REPO).stdout.strip()
+
+        def released(state):
+            state["published"]["perch-mldsa-verifier@0.2.0"] = h
+            state["installed"].append(h)
+            state["deployed"][in_registry] = h
+        self.edit_state(released)
+        return h, at
 
     def test_an_ed25519_verifier_is_published_into_perch_verifiers_and_recorded(self):
         ed25519, at = self.add_ed25519()
@@ -2826,16 +2997,19 @@ class DeployStack(unittest.TestCase):
         self.assertIn("--drop perch-doc-compiler: ", self.deploy("--drop", "perch-doc-compiler", check=False))
         self.assertEqual(len(self.sent()), sent)
 
-    def test_an_ed25519_verifier_the_author_cannot_publish_there_is_only_warned_about(self):
+    def test_an_ed25519_verifier_the_author_cannot_publish_there_is_refused_before_anything_is_sent(self):
+        # A document names it only in perch/verifiers, so a record without it
+        # there would leave every consumer without its address.
         ed25519, at = self.add_ed25519()
         self.edit_state(lambda s: s["rules"].clear())
-        err = self.deploy()
+        err = self.deploy(check=False)
         self.assertIn("perch/verifiers does not serve perch-ed25519-verifier 10.0.2, and the author " + self.AUTHOR
                       + " holds no unexpired rule on perch/verifiers", err)
-        self.assertIn("no document can name the stack's perch-ed25519-verifier there yet", err)
-        self.assertEqual(self.sent(into=self.verifiers), [])
-        with open(self.manifest) as f:
-            self.assertEqual(list(json.load(f)["verifiers"]["contracts"]), ["perch-webauthn-verifier"])
+        self.assertIn("a document names perch-ed25519-verifier by verifier-name only there", err)
+        self.assertEqual(self.sent(), [])
+        self.assertFalse(os.path.exists(self.manifest))
+        # A plan reports it and goes on.
+        self.assertIn("perch-ed25519-verifier 10.0.2, and the author", self.deploy("--plan"))
 
         def seed(state):
             state["registries"][self.verifiers]["perch-ed25519-verifier@10.0.2"] = ed25519
@@ -2844,6 +3018,50 @@ class DeployStack(unittest.TestCase):
         self.deploy()
         with open(self.manifest) as f:
             self.assertEqual(json.load(f)["verifiers"]["contracts"]["perch-ed25519-verifier"]["address"], at)
+
+    def test_every_verifier_the_stack_carries_is_recorded_in_perch_verifiers(self):
+        # perch/verifiers already serves the released ML-DSA verifier (its
+        # manager published it): the record carries it beside the stack's
+        # own, and nothing is sent for it.
+        mldsa, at = self.add_mldsa()
+
+        def seeded(state):
+            state["registries"][self.verifiers]["perch-mldsa-verifier@0.2.0"] = mldsa
+            state["deployed"][at] = mldsa
+        self.edit_state(seeded)
+        self.deploy()
+        self.assertNotIn("publish_hash perch-mldsa-verifier", self.sent())
+        self.assertNotIn("deploy_stateless perch-mldsa-verifier", self.sent())
+        with open(self.manifest) as f:
+            m = json.load(f)
+        self.assertEqual(list(m["verifiers"]["contracts"]), ["perch-webauthn-verifier", "perch-mldsa-verifier"])
+        self.assertEqual(m["verifiers"]["contracts"]["perch-mldsa-verifier"],
+                         {"version": "0.2.0", "sha256": mldsa, "bytes": len(b"\0asm\1\0\0\0perch-mldsa-verifier"),
+                          "name": "perch-mldsa-verifier@0.2.0", "address": at})
+        # Its stack registry copy, which its own release published.
+        self.assertEqual(m["contracts"]["perch-mldsa-verifier"]["address"],
+                         run(["python3", DERIVE_ID, "content", self.registry, mldsa, PASSPHRASES["testnet"]],
+                             REPO).stdout.strip())
+
+    def test_a_released_verifier_perch_verifiers_does_not_serve_is_published_there_as_the_author(self):
+        # A new ML-DSA version: the release published it into the stack
+        # registry, and the stack deploy publishes it into perch/verifiers
+        # under the author's ci-publish-verifiers, publish_hash only, then
+        # deploys it at its content address there.
+        mldsa, at = self.add_mldsa()
+        self.deploy()
+        self.assertEqual(self.sent(into=self.verifiers),
+                         ["publish_hash perch-mldsa-verifier", "deploy_stateless perch-mldsa-verifier"])
+        with open(self.log_file) as f:
+            publish = next(c for c in map(json.loads, f) if "publish_hash" in c and self.verifiers in c)
+        self.assertEqual(publish[publish.index("--author") + 1], self.AUTHOR)
+        self.assertEqual(self.state()["registries"][self.verifiers]["perch-mldsa-verifier@0.2.0"], mldsa)
+        self.assertEqual(self.state()["deployed"][at], mldsa)
+        with open(self.manifest) as f:
+            self.assertEqual(json.load(f)["verifiers"]["contracts"]["perch-mldsa-verifier"]["address"], at)
+        # Its copy in the stack registry was already there.
+        self.assertEqual([r["status"] for r in self.receipts() if r["name"] == "perch-mldsa-verifier"],
+                         ["published", "already published"])
 
     def test_a_reused_verifier_goes_into_perch_verifiers_only_as_the_registrys_bytes(self):
         ed25519, at = self.add_ed25519()
@@ -3086,11 +3304,13 @@ else:
 @unittest.skipUnless(shutil.which("jq"), "jq not on PATH")
 class VerifyDeployment(unittest.TestCase):
     """scripts/verify-deployment.sh against a fake chain. A manifest that
-    records perch/verifiers is checked against it, every tier-0 verifier its
-    contracts carry included, and the factory's WebAuthn verifier is the
-    stack's hash at its content address there; a manifest from before
-    perch/verifiers checks the stack registry's copy. A manifest whose stored
-    addresses are not their derivation is refused before any chain read."""
+    records perch/verifiers is checked against it: it records there every
+    verifier the stack deploys (WebAuthn and ML-DSA here), every tier-0
+    verifier its contracts carry is checked on chain, and the factory's
+    WebAuthn verifier is the stack's hash at its content address there; a
+    manifest from before perch/verifiers checks the stack registry's copy. A
+    manifest whose stored addresses are not their derivation is refused
+    before any chain read."""
 
     T = PASSPHRASES["testnet"]
     VERSION = '"0.1.0"'
@@ -3110,7 +3330,8 @@ class VerifyDeployment(unittest.TestCase):
         self.verifiers = self.derive("registry", self.T, VERIFIERS_PATH)
         account = b"\0asm\1\0\0\0perch-account"
         hashes = {p: hashlib.sha256(p.encode()).hexdigest() for p in (
-            "perch-webauthn-verifier", "perch-account-factory", "perch-zk-adapter", "perch-zk-pool")}
+            "perch-webauthn-verifier", "perch-mldsa-verifier", "perch-account-factory", "perch-zk-adapter",
+            "perch-zk-pool")}
         hashes["perch-account"] = hashlib.sha256(account).hexdigest()
         tiers = {"perch-account": 1, "perch-account-factory": 2}
         contracts = {p: {"version": "0.1.0", "sha256": h, "bytes": 1, "tier": tiers.get(p, 0),
@@ -3118,25 +3339,28 @@ class VerifyDeployment(unittest.TestCase):
                      for p, h in hashes.items()}
         webauthn = hashes["perch-webauthn-verifier"]
         self.stack_copy = contracts["perch-webauthn-verifier"]["address"]
-        self.in_verifiers = self.derive("content", self.verifiers, webauthn, self.T)
+        verified = {p: {"version": "0.1.0", "sha256": hashes[p], "bytes": 1, "name": p + "@0.1.0",
+                        "address": self.derive("content", self.verifiers, hashes[p], self.T)}
+                    for p in ("perch-webauthn-verifier", "perch-mldsa-verifier")}
+        self.in_verifiers = verified["perch-webauthn-verifier"]["address"]
         self.factory = contracts["perch-account-factory"]["address"]
         adapter, pool = contracts["perch-zk-adapter"]["address"], contracts["perch-zk-pool"]["address"]
         self.manifest = {
             "schema": 1, "network_passphrase": self.T, "rpc_url": "http://127.0.0.1:9", "source": {"commit": "ab" * 20},
             "registry": {"id": self.registry, "wasm_hash": "e" * 64},
-            "verifiers": {"id": self.verifiers, "wasm_hash": "e" * 64, "contracts": {"perch-webauthn-verifier": {
-                "version": "0.1.0", "sha256": webauthn, "bytes": 1, "name": "perch-webauthn-verifier@0.1.0",
-                "address": self.in_verifiers}}},
+            "verifiers": {"id": self.verifiers, "wasm_hash": "e" * 64, "contracts": verified},
             "zk": {"circuit_id": "cc" * 32, "tree_depth": 20},
             "contracts": contracts,
         }
         self.chain = {
-            "code": {self.registry: "e" * 64, self.verifiers: "e" * 64, self.in_verifiers: webauthn,
+            "code": {self.registry: "e" * 64, self.verifiers: "e" * 64,
+                     **{v["address"]: v["sha256"] for v in verified.values()},
                      **{c["address"]: c["sha256"] for c in contracts.values() if "address" in c}},
             "installed": {hashes["perch-account"]: account.hex()},
             "views": {
                 **{f"{self.registry} fetch_hash --wasm_name {p} --version {self.VERSION}": h for p, h in hashes.items()},
-                f"{self.verifiers} fetch_hash --wasm_name perch-webauthn-verifier --version {self.VERSION}": webauthn,
+                **{f"{self.verifiers} fetch_hash --wasm_name {p} --version {self.VERSION}": v["sha256"]
+                   for p, v in verified.items()},
                 f"{self.factory} account_wasm_hash": hashes["perch-account"],
                 f"{self.factory} webauthn_verifier": self.in_verifiers,
                 f"{adapter} circuit_id": "cc" * 32,
@@ -3169,8 +3393,24 @@ class VerifyDeployment(unittest.TestCase):
         out = self.verify()
         self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
         for label in ("perch/verifiers wasm", "perch-webauthn-verifier code in perch/verifiers",
-                      "perch-webauthn-verifier perch/verifiers 0.1.0", "factory webauthn verifier"):
+                      "perch-webauthn-verifier perch/verifiers 0.1.0", "factory webauthn verifier",
+                      "manifest: perch/verifiers records the stack's perch-webauthn-verifier",
+                      "manifest: perch/verifiers records the stack's perch-mldsa-verifier",
+                      "perch-mldsa-verifier code in perch/verifiers"):
             self.assertIn("ok    " + label, out.stdout)
+
+    def test_a_record_without_a_verifier_the_stack_deploys_fails(self):
+        # A record whose `verifiers` lacks one: consumers read a document's
+        # verifier address from there, and the deploy(<network>) PR carries
+        # this record.
+        for dropped in (["perch-mldsa-verifier"], ["perch-webauthn-verifier", "perch-mldsa-verifier"]):
+            with self.subTest(dropped=dropped):
+                manifest = self.copy(self.manifest, lambda m: [m["verifiers"]["contracts"].pop(p) for p in dropped])
+                out = self.verify(manifest)
+                self.assertNotEqual(out.returncode, 0)
+                self.assertEqual(self.failed(out), [f"manifest: perch/verifiers records the stack's {p}"
+                                                    for p in sorted(dropped)])
+                self.assertIn("want perch-mldsa-verifier@0.1.0, got no entry", out.stdout)
 
     def test_the_factory_verifier_is_the_one_in_perch_verifiers(self):
         # A factory pinning the stack registry's copy creates accounts that
@@ -3187,6 +3427,8 @@ class VerifyDeployment(unittest.TestCase):
         out = self.verify(manifest, chain)
         self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
         self.assertNotIn("perch/verifiers", out.stdout)
+        # A current record that drops the section fails: its factory pins
+        # the WebAuthn verifier in perch/verifiers.
         self.assertEqual(self.failed(self.verify(manifest)), ["factory webauthn verifier"])
 
     def test_the_verifiers_block_is_checked_against_the_chain(self):
@@ -3206,21 +3448,31 @@ class VerifyDeployment(unittest.TestCase):
     def test_a_verifier_the_record_leaves_out_is_still_checked(self):
         # The stack carries the ML-DSA verifier, deployed in the stack
         # registry, but the record lists no perch/verifiers entry for it, and
-        # perch/verifiers does not serve it: the derived set still names it.
-        mldsa = hashlib.sha256(b"perch-mldsa-verifier").hexdigest()
-        at = self.derive("content", self.registry, mldsa, self.T)
-        manifest = self.copy(self.manifest, lambda m: m["contracts"].update({"perch-mldsa-verifier": {
-            "version": "0.1.0", "sha256": mldsa, "bytes": 1, "tier": 0, "address": at}}))
-        chain = self.copy(self.chain, lambda c: (c["code"].update({at: mldsa}), c["views"].update(
-            {f"{self.registry} fetch_hash --wasm_name perch-mldsa-verifier --version {self.VERSION}": mldsa})))
+        # perch/verifiers does not serve it: the record fails, and the derived
+        # set still checks it on chain.
+        entry = self.manifest["verifiers"]["contracts"]["perch-mldsa-verifier"]
+        manifest = self.copy(self.manifest, lambda m: m["verifiers"]["contracts"].pop("perch-mldsa-verifier"))
+        chain = self.copy(self.chain, lambda c: (c["code"].pop(entry["address"]), c["views"].pop(
+            f"{self.verifiers} fetch_hash --wasm_name perch-mldsa-verifier --version {self.VERSION}")))
         out = self.verify(manifest, chain)
         self.assertNotEqual(out.returncode, 0)
         # Nothing is at its perch/verifiers address, so neither read answers.
         unanswered = [l.strip()[len("ERROR "):].split(": unavailable")[0]
                       for l in out.stdout.splitlines() if l.strip().startswith("ERROR")]
-        self.assertEqual((self.failed(out), unanswered), ([], ["perch-mldsa-verifier code in perch/verifiers",
-                                                               "perch-mldsa-verifier perch/verifiers 0.1.0"]))
+        self.assertEqual((self.failed(out), unanswered),
+                         (["manifest: perch/verifiers records the stack's perch-mldsa-verifier"],
+                          ["perch-mldsa-verifier code in perch/verifiers",
+                           "perch-mldsa-verifier perch/verifiers 0.1.0"]))
         self.assertIn("ok    perch-mldsa-verifier code", out.stdout)
+
+    def test_a_schema_2_record_is_checked_as_its_view(self):
+        # It records no verifier entries: the set its contracts derive is its
+        # record, and every one of them is checked on chain.
+        out = self.verify(manifest_view.lock(self.manifest))
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        for name in ("perch-webauthn-verifier", "perch-mldsa-verifier"):
+            self.assertIn(f"ok    manifest: perch/verifiers records the stack's {name}", out.stdout)
+            self.assertIn(f"ok    {name} code in perch/verifiers", out.stdout)
 
     def test_a_record_whose_addresses_are_not_derived_is_refused(self):
         entry = "perch-webauthn-verifier"

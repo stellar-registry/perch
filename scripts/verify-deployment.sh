@@ -10,10 +10,12 @@
 #     name and version;
 #   - the account wasm is installed under its hash;
 #   - perch/verifiers (the manifest's `verifiers`) runs its recorded wasm,
-#     and serves every tier-0 perch-<scheme>-verifier the stack carries, at
-#     its content address deployer(perch/verifiers, wasm_hash), as the
-#     stack's bytes: the set derived from `contracts`, not the stored list,
-#     so a verifier the record leaves out is still checked;
+#     records every verifier the stack deploys (each tier-0
+#     perch-<scheme>-verifier in `contracts`; a schema-2 manifest records
+#     none, so its derivation is the record), and serves each of them at its
+#     content address deployer(perch/verifiers, wasm_hash), as the stack's
+#     bytes: the set derived from `contracts`, not the stored list, so a
+#     verifier the record leaves out still fails and is still checked;
 #   - the manifest is consistent: every consumer was built against the
 #     hashes deployed beside it (on-chain, the factory's views and each
 #     exercised account's `infra()` below check what was compiled in);
@@ -39,7 +41,7 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --manifest) manifest="$2"; shift 2 ;;
         --exercise) exercise="$2"; shift 2 ;;
-        -h|--help) sed -n '2,28p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help) sed -n '2,34p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "unknown option: $1" >&2; exit 1 ;;
     esac
 done
@@ -117,6 +119,15 @@ verifiers="$(m '.verifiers.id // empty')"
 if [ -n "$verifiers" ]; then
     echo "== perch/verifiers $verifiers"
     check "perch/verifiers wasm" "$(m .verifiers.wasm_hash)" "$(code_hash "$verifiers")"
+    # A document names a verifier only in perch/verifiers, so the record of
+    # every one the stack deploys is what consumers read its address from.
+    # The view derives that set; a schema-1 record must also store it.
+    for name in $(m '.verifiers.contracts | keys[]'); do
+        check "manifest: perch/verifiers records the stack's $name" \
+            "$(jq -r --arg n "$name" '.verifiers.contracts[$n].name' "$manifest")" \
+            "$(jq -r --arg n "$name" 'if .schema == 1 then .verifiers.contracts[$n].name // "no entry"
+                else "\($n)@\(.contracts[$n].version)" end' "$record")"
+    done
     for name in $(jq -r '.verifiers.contracts | keys[]' "$manifest"); do
         v() { jq -r --arg n "$name" ".verifiers.contracts[\$n]$1" "$manifest"; }
         hash="$(v .sha256)"

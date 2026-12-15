@@ -13,17 +13,20 @@
 #      crates/*/wasm/verifiers.path derives, where a document's verifier-name
 #      resolves and the factory pins its WebAuthn verifier. Both must already
 #      exist (scripts/bootstrap-registry.sh creates and seeds perch/verifiers:
-#      verifiers, seed-verifiers). Each stack verifier (ed25519, WebAuthn)
-#      perch/verifiers does not serve yet is published there first, before
+#      verifiers, seed-verifiers). Each stack verifier (every
+#      perch-<scheme>-verifier the stack carries: ed25519, WebAuthn, and
+#      ML-DSA when build-stack.sh --released or the fetched deployment carries
+#      it) perch/verifiers does not serve yet is published there first, before
 #      anything else is sent: scripts/publish-wasm.sh, authored by --author,
 #      whose delegate signs through the author's rule on perch/verifiers (the
-#      perch author's ci-publish-verifiers). A reused one goes there only as
-#      the bytes the registry serves for it. perch/verifiers must then serve
-#      the stack's WebAuthn verifier at its content address
-#      deployer(perch/verifiers, sha256(wasm)), or the deploy is refused:
-#      every account the factory creates would refuse its passkey admin
-#      (UnverifiedVerifier). The stack's ed25519 verifier is recorded when
-#      perch/verifiers serves it, and only warned about otherwise.
+#      perch author's ci-publish-verifiers, which allows publish_hash only). A
+#      reused one goes there only as the bytes the registry serves for it.
+#      perch/verifiers must then serve every stack verifier at its content
+#      address deployer(perch/verifiers, sha256(wasm)), or the deploy is
+#      refused before anything is sent: a document names a verifier by
+#      verifier-name only there, and the factory pins its WebAuthn verifier
+#      there (without it, every account it creates would refuse its passkey
+#      admin: UnverifiedVerifier).
 #   2. Tier 0, then the factory (tier 2): scripts/publish-wasm.sh each one
 #      (preflight, upload with a hash check, publish_hash under its crate name
 #      and version authored by --author, deploy_stateless, code-hash check),
@@ -33,11 +36,12 @@
 #      at that content address.
 #   3. The account (tier 1): installed only (publish-wasm.sh --install-only);
 #      the factory deploys it by its pinned hash.
-#   4. The manifest, with `verifiers`: perch/verifiers and each stack
-#      verifier it serves, the addresses a document names and the factory
-#      pins. `contracts.<verifier>.address` is the stack registry's copy, which
-#      no account admits as an admin verifier. Run
-#      scripts/verify-deployment.sh on it afterwards.
+#   4. The manifest, with `verifiers`: perch/verifiers and every stack
+#      verifier, the addresses a document names and the factory pins.
+#      `contracts.<verifier>.address` is the stack registry's copy, which no
+#      account admits as an admin verifier. Run scripts/verify-deployment.sh
+#      on it afterwards: it refuses a manifest whose `verifiers` lacks one of
+#      them.
 #
 # The record may not silently drop a contract. Before anything is sent, the
 # record this deploy would write is compared with the one --manifest already
@@ -48,10 +52,10 @@
 #
 # --plan simulates every transaction steps 1 to 3 would send and prints each
 # with its fee, submits nothing, and writes no manifest. A reused name the
-# registry does not serve yet, or a WebAuthn verifier perch/verifiers does not
-# serve and the author cannot publish there, is reported, and the plan goes
-# on. (A simulation does not run the author's __check_auth: the plan reads
-# the author's rules instead.)
+# registry does not serve yet, or a verifier perch/verifiers does not serve
+# and the author cannot publish there, is reported, and the plan goes on. (A
+# simulation does not run the author's __check_auth: the plan reads the
+# author's rules instead.)
 #
 # The registry has no author transfer, so the name→author binding is
 # permanent. A smart-account author has its publish_hash authorization signed
@@ -297,8 +301,11 @@ publish_verifier() { # package
     printf '%s\n' "$out" >>"$receipts"
 }
 
-for pkg in perch-ed25519-verifier perch-webauthn-verifier; do
-    [ -n "$(artifact "$pkg")" ] || continue
+# Every verifier the stack carries, by its crate name: the ones the release
+# path builds or reuses, and the ones only their own release builds
+# (build-stack.sh --released, or a deployment fetched by hash).
+stack_verifiers="$(jq -r '.artifacts[] | select(.tier == 0 and (.package | test("^perch-[a-z0-9]+-verifier$"))) | .package' "$build")"
+for pkg in $stack_verifiers; do
     served "$pkg" && continue
     if publish_verifier "$pkg"; then
         if $plan; then
@@ -307,13 +314,15 @@ for pkg in perch-ed25519-verifier perch-webauthn-verifier; do
         fi
         served "$pkg" && continue
     fi
-    if [ "$pkg" = perch-webauthn-verifier ] && ! $plan; then
-        die "$why: the factory pins its WebAuthn verifier there, so every account it creates would refuse its passkey admin. Seed it first (scripts/bootstrap-registry.sh seed-verifiers), or give the author its rule there (docs/deploy/README.md, \"The perch author's rule on perch/verifiers\")"
-    elif [ "$pkg" = perch-webauthn-verifier ]; then
+    if $plan; then
         warn "$why; a real run needs it first"
-    else
-        warn "$why: no document can name the stack's $pkg there yet, and the manifest does not record it"
+        continue
     fi
+    case "$pkg" in
+        perch-webauthn-verifier) because="the factory pins its WebAuthn verifier there, so every account it creates would refuse its passkey admin" ;;
+        *) because="a document names $pkg by verifier-name only there, so the manifest must record it there" ;;
+    esac
+    die "$why: $because. Seed it first (scripts/bootstrap-registry.sh seed-verifiers; a name perch/verifiers does not bind yet needs its manager's first publish, docs/deploy/README.md \"One-time manager bootstrap\"), or give the author its rule there (docs/deploy/README.md, \"The perch author's rule on perch/verifiers\")"
 done
 
 # ---------------------------------------------------------------------------

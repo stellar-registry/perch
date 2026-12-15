@@ -75,9 +75,10 @@ together.
 Refresh the hashes one of two ways:
 
 - `scripts/fetch-infra-wasm.sh`: from a deployment manifest
-  (`deployments/<network>.json`). Each wasm is fetched by its recorded
-  address and refused unless its sha256 and content address match the
-  manifest; the pins are written from the checked bytes. It refuses a
+  (`deployments/<network>.json`), read as its view
+  (`scripts/manifest-view.py`). Each wasm is fetched at its content address
+  and refused unless its sha256 matches the manifest; the pins are written
+  from the checked bytes. It refuses a
   manifest whose registry is not the derived one, unless that migration is
   declared (`scripts/manifest-registry.sh`). CI fetches the wasm before
   running the tests that need it (`.github/actions/fetch-infra-wasm`).

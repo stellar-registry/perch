@@ -2777,6 +2777,45 @@ class DeployStack(unittest.TestCase):
                              {"version": "10.0.2", "sha256": ed25519, "bytes": len(b"\0asm\1\0\0\0perch-ed25519-verifier"),
                               "name": "perch-ed25519-verifier@10.0.2", "address": at})
 
+    def drop_from_build(self, pkg):
+        build_file = os.path.join(self.stack, "build.json")
+        with open(build_file) as f:
+            build = json.load(f)
+        build["artifacts"] = [a for a in build["artifacts"] if a["package"] != pkg]
+        with open(build_file, "w") as f:
+            json.dump(build, f)
+
+    def test_a_stack_that_drops_a_recorded_contract_is_refused_before_anything_is_sent(self):
+        # The record has the ed25519 verifier, in the stack registry and in
+        # perch/verifiers; the next stack does not carry it.
+        self.add_ed25519()
+        self.deploy()
+        with open(self.manifest) as f:
+            before = f.read()
+        self.assertEqual(manifest_view.view(json.loads(before)), json.loads(before))
+        sent = len(self.sent())
+        self.drop_from_build("perch-ed25519-verifier")
+        dropped = "contracts.perch-ed25519-verifier verifiers.contracts.perch-ed25519-verifier"
+        self.assertIn(f"would drop {dropped} from", self.deploy(check=False))
+        self.assertEqual(len(self.sent()), sent)
+        with open(self.manifest) as f:
+            self.assertEqual(f.read(), before)
+        # A plan reports it and goes on.
+        self.assertIn(f"would drop {dropped} from", self.deploy("--plan"))
+        # Declared, the record drops it.
+        self.assertIn(f"dropping from the record (--drop): {dropped}", self.deploy("--drop", "perch-ed25519-verifier"))
+        with open(self.manifest) as f:
+            m = json.load(f)
+        self.assertNotIn("perch-ed25519-verifier", m["contracts"])
+        self.assertNotIn("perch-ed25519-verifier", m["verifiers"]["contracts"])
+
+    def test_drop_names_only_what_the_record_drops(self):
+        self.assertIn("there is no previous record", self.deploy("--drop", "perch-doc-compiler", check=False))
+        self.deploy()
+        sent = len(self.sent())
+        self.assertIn("--drop perch-doc-compiler: ", self.deploy("--drop", "perch-doc-compiler", check=False))
+        self.assertEqual(len(self.sent()), sent)
+
     def test_an_ed25519_verifier_the_author_cannot_publish_there_is_only_warned_about(self):
         ed25519, at = self.add_ed25519()
         self.edit_state(lambda s: s["rules"].clear())

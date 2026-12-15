@@ -39,6 +39,13 @@
 #      no account admits as an admin verifier. Run
 #      scripts/verify-deployment.sh on it afterwards.
 #
+# The record may not silently drop a contract. Before anything is sent, the
+# record this deploy would write is compared with the one --manifest already
+# holds (scripts/manifest-view.py --dropped): every contract it has, and every
+# verifier perch/verifiers serves for it, must still be there, unless --drop
+# names it. A stack that stops carrying a contract is then a decision, not
+# the next deploy quietly unrecording it.
+#
 # --plan simulates every transaction steps 1 to 3 would send and prints each
 # with its fee, submits nothing, and writes no manifest. A reused name the
 # registry does not serve yet, or a WebAuthn verifier perch/verifiers does not
@@ -63,7 +70,8 @@
 #
 # Usage: scripts/deploy-stack.sh --author <address> [--stack <dir>]
 #                                [--reuse "<names>"] [--manifest <path>]
-#                                [--channel <name>] [--receipts <file>] [--plan]
+#                                [--channel <name>] [--receipts <file>]
+#                                [--drop "<names>"] [--plan]
 #   --author    bound to every published name: the perch-author smart
 #               account (C…), or a rehearsal's own key (G…)
 #   --stack     the stack to publish (default target/stack)
@@ -73,7 +81,10 @@
 #   --channel   recorded in the manifest (default: beta)
 #   --receipts  where publish-wasm.sh's JSON lines go (default
 #               <stack>/receipts.jsonl); publish-wasm.sh --summary prints them
-#   --plan      simulate only (above)
+#   --drop      space-separated contracts the previous record has and this
+#               one deliberately does not (above); each must be dropped
+#   --plan      simulate only (above); an undeclared drop is reported, and
+#               the plan goes on
 # Env: STELLAR_ACCOUNT (source and fee payer, an identity name or a key in the
 #      environment, never argv; with --plan only the simulation source),
 #      STELLAR_SIGN_WITH_KEY, STELLAR_NETWORK (default testnet),
@@ -95,7 +106,7 @@ else
     PASSPHRASE="${STELLAR_NETWORK_PASSPHRASE:?set STELLAR_NETWORK_PASSPHRASE for $STELLAR_NETWORK}"
 fi
 
-author="" stack="$repo_root/target/stack" reuse="" manifest="" channel=beta receipts="" plan=false
+author="" stack="$repo_root/target/stack" reuse="" manifest="" channel=beta receipts="" drop="" plan=false
 while [ $# -gt 0 ]; do
     case "$1" in
         --author) author="$2"; shift 2 ;;
@@ -104,6 +115,7 @@ while [ $# -gt 0 ]; do
         --manifest) manifest="$2"; shift 2 ;;
         --channel) channel="$2"; shift 2 ;;
         --receipts) receipts="$2"; shift 2 ;;
+        --drop) drop="$2"; shift 2 ;;
         --plan) plan=true; shift ;;
         # Print the leading comment block (minus the shebang) as help.
         -h|--help) awk 'NR>1 && /^#/{sub(/^# ?/,""); print; next} NR>1{exit}' "$0"; exit 0 ;;
@@ -159,6 +171,37 @@ log "registry $registry (wasm $registry_wasm)"
 verifiers_path="$repo_root/crates/perch-smart-account/wasm/verifiers.path"
 verifiers="$(derive registry "$PASSPHRASE" "$verifiers_path")"
 verifiers_root="$(derive root "$PASSPHRASE" "$verifiers_path")"
+
+# What the record will hold (step 4): every tier-0, the account (installed
+# only), and the factory; perch/verifiers' entries derive from them.
+in_drop() { case " $drop " in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
+if [ -f "$manifest" ]; then
+    planned="$(mktemp)"
+    jq --arg pp "$PASSPHRASE" --arg reg "$registry" --arg ver "$verifiers" '
+        {schema: 2, network_passphrase: $pp, registry: {id: $reg}, verifiers: {id: $ver},
+         contracts: ([.artifacts[] | select(.tier == 0 or .package == "perch-account" or .package == "perch-account-factory")
+                      | {key: .package, value: ({version, sha256, bytes, tier, pins: (.pins // {})}
+                                                + if .package == "perch-account" then {deploy: "install"} else {} end)}]
+                     | from_entries)}' "$build" >"$planned"
+    dropped="$("$repo_root/scripts/manifest-view.py" --dropped "$manifest" "$planned")" \
+        || die "cannot compare this stack with the record ${manifest#"$repo_root"/} holds (above)"
+    rm -f "$planned"
+    declared="" undeclared=""
+    for entry in $dropped; do
+        if in_drop "${entry##*.}"; then declared="$declared $entry"; else undeclared="$undeclared $entry"; fi
+    done
+    for name in $drop; do
+        grep -qx "contracts\.$name" <<<"$dropped" \
+            || die "--drop $name: ${manifest#"$repo_root"/} records no $name, or this stack still carries it"
+    done
+    if [ -n "$undeclared" ]; then
+        msg="this stack would drop${undeclared} from ${manifest#"$repo_root"/}, which records them: carry them in the stack, or name each contract in --drop"
+        if $plan; then warn "$msg"; else die "$msg"; fi
+    fi
+    [ -z "$declared" ] || log "dropping from the record (--drop):$declared"
+elif [ -n "$drop" ]; then
+    die "--drop: there is no previous record at ${manifest#"$repo_root"/} to drop anything from"
+fi
 verifiers_wasm="" ver_admin="" ver_manager=""
 if verifiers_wasm="$(stellar contract info hash --id "$verifiers" 2>/dev/null)"; then
     ver_admin="$(view "$verifiers" admin | tr -d '"')" || die "cannot read $verifiers's admin"

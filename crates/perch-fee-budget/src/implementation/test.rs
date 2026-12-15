@@ -19,10 +19,10 @@ impl Lab {
     fn token(&self) -> TokenClient<'_> {
         TokenClient::new(&self.e, &self.token)
     }
-    fn refill(&self) -> u64 {
+    fn refill(&self) -> i128 {
         self.client().refill(&self.cfg.treasury, &0)
     }
-    fn try_refill(&self) -> Result<u64, Error> {
+    fn try_refill(&self) -> Result<i128, Error> {
         match self.client().try_refill(&self.cfg.treasury, &0) {
             Ok(Ok(v)) => Ok(v),
             Err(Ok(e)) => Err(Error::try_from(e).expect("a contract error")),
@@ -236,8 +236,16 @@ fn open_rejects_bad_configs() {
     let l = lab();
     let base = config(&l.e, &l.token);
     let max = l.e.ledger().max_live_until_ledger();
-    let bad: [fn(&mut Config, u32); 7] = [
+    let bad: [fn(&mut Config, u32); 12] = [
         |c, _| c.low = 0,
+        |c, _| c.low = -1,
+        |c, _| c.cap = -1,
+        |c, _| c.cap = i128::MIN,
+        |c, _| {
+            c.low = -10;
+            c.target = -5;
+        },
+        |c, _| c.target = -1,
         |c, _| c.low = c.target + 1,
         |c, _| c.cap = 0,
         |c, _| c.expires = 10, // the current ledger
@@ -321,4 +329,66 @@ fn refill_keeps_the_entry_live() {
     assert_eq!(ttl(), max - 50);
     l.refill();
     assert_eq!(ttl(), max);
+}
+
+#[test]
+fn amounts_above_u64_max_refill_exactly() {
+    let l = lab();
+    let big = i128::from(u64::MAX);
+    let mut cfg = l.cfg.clone();
+    cfg.fee = Address::generate(&l.e);
+    cfg.low = big + 1;
+    cfg.target = 3 * big;
+    cfg.cap = 5 * big;
+    StellarAssetClient::new(&l.e, &l.token).mint(&cfg.treasury, &(10 * big));
+    assert_eq!(l.client().open(&cfg), 1);
+    l.token().approve(&cfg.treasury, &l.id, &cfg.cap, &100);
+
+    // Balance 0: top up to target, more than u64 can hold.
+    assert_eq!(l.client().refill(&cfg.treasury, &1), 3 * big);
+    assert_eq!(l.token().balance(&cfg.fee), 3 * big);
+    // Down to exactly `big`, below low: top up by 2 * big.
+    l.token()
+        .transfer(&cfg.fee, Address::generate(&l.e), &(2 * big));
+    assert_eq!(l.client().refill(&cfg.treasury, &1), 2 * big);
+    let s = l.client().status(&cfg.treasury, &1);
+    assert_eq!(s.spent, 5 * big);
+    assert_eq!(l.token().balance(&cfg.fee), 3 * big);
+    // The cap is spent: nothing more, however large the allowance.
+    l.token()
+        .transfer(&cfg.fee, Address::generate(&l.e), &(3 * big));
+    l.token().approve(&cfg.treasury, &l.id, &(10 * big), &100);
+    assert_eq!(
+        l.client().try_refill(&cfg.treasury, &1),
+        Err(Ok(Error::NoRefill.into()))
+    );
+}
+
+/// A token whose `balance` is negative, which SEP-41 does not rule out at
+/// the type level.
+#[soroban_sdk::contract]
+struct NegativeBalanceToken;
+
+#[soroban_sdk::contractimpl]
+impl NegativeBalanceToken {
+    pub fn balance(_e: Env, _id: Address) -> i128 {
+        -1
+    }
+}
+
+#[test]
+fn a_negative_fee_balance_is_refused() {
+    let e = Env::default();
+    e.mock_all_auths();
+    e.ledger().with_mut(|l| l.sequence_number = 10);
+    let token = e.register(NegativeBalanceToken, ());
+    let id = e.register(PerchFeeBudget, ());
+    let cfg = config(&e, &token);
+    let c = FeeBudgetClient::new(&e, &id);
+    assert_eq!(c.open(&cfg), 0);
+    assert_eq!(
+        c.try_refill(&cfg.treasury, &0),
+        Err(Ok(Error::InvalidBalance.into()))
+    );
+    assert_eq!(c.status(&cfg.treasury, &0).spent, 0);
 }

@@ -237,9 +237,9 @@ impl Lab {
             token: self.token.clone(),
             fee: self.fee.clone(),
             executor: self.fee.clone(),
-            cap: (40 * UNIT) as u64,
-            low: (5 * UNIT) as u64,
-            target: (20 * UNIT) as u64,
+            cap: 40 * UNIT,
+            low: 5 * UNIT,
+            target: 20 * UNIT,
             expires: START + 10_000,
         }
     }
@@ -270,7 +270,7 @@ impl Lab {
 
     /// `refill(account, index)` in a transaction whose source is the
     /// classic account with key `source`, authorized as the source.
-    fn refill_as_source(&self, source: [u8; 32], index: u32) -> Option<u64> {
+    fn refill_as_source(&self, source: [u8; 32], index: u32) -> Option<i128> {
         self.env
             .host()
             .set_source_account(account_id(source))
@@ -301,28 +301,28 @@ fn an_account_opens_and_approves_through_execute_and_its_fee_account_refills() {
     assert_eq!(l.budgets().count(&l.account), 1);
     assert_eq!(l.budgets().status(&l.account, &0).config, config);
     assert!(
-        l.approve(config.cap as i128, config.expires),
+        l.approve(config.cap, config.expires),
         "approve through execute"
     );
 
     // The fee account, as the transaction source, is the executor.
-    assert_eq!(l.refill_as_source(l.fee_key, 0), Some(20 * UNIT as u64));
+    assert_eq!(l.refill_as_source(l.fee_key, 0), Some(20 * UNIT));
     assert_eq!(l.balance(&l.fee), 20 * UNIT);
     assert_eq!(l.balance(&l.account), 980 * UNIT);
-    assert_eq!(l.budgets().status(&l.account, &0).spent, 20 * UNIT as u64);
+    assert_eq!(l.budgets().status(&l.account, &0).spent, 20 * UNIT);
 
     // Fees spent down to below `low`: the next refill tops up to target, and
     // the one after that is beyond the remaining cap.
     l.env.mock_all_auths();
     TokenClient::new(&l.env, &l.token).transfer(&l.fee, Address::generate(&l.env), &(16 * UNIT));
     l.env.set_auths(&[]);
-    assert_eq!(l.refill_as_source(l.fee_key, 0), Some(16 * UNIT as u64));
+    assert_eq!(l.refill_as_source(l.fee_key, 0), Some(16 * UNIT));
     assert_eq!(l.balance(&l.fee), 20 * UNIT);
     l.env.mock_all_auths();
     TokenClient::new(&l.env, &l.token).transfer(&l.fee, Address::generate(&l.env), &(19 * UNIT));
     l.env.set_auths(&[]);
     assert_eq!(l.refill_as_source(l.fee_key, 0), None);
-    assert_eq!(l.budgets().status(&l.account, &0).spent, 36 * UNIT as u64);
+    assert_eq!(l.budgets().status(&l.account, &0).spent, 36 * UNIT);
     assert_eq!(l.balance(&l.fee), UNIT);
 }
 

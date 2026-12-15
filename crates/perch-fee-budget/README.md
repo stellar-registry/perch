@@ -10,11 +10,18 @@ alone: `count(treasury)`, then `status(treasury, i)` for `i` in `0..count`.
 
 | Entry point | Requires | Does |
 | --- | --- | --- |
-| `open(config) -> u32` | `config.treasury` | Stores a new entry at the treasury's next index and returns it. Rejects `low == 0`, `low > target`, `cap == 0`, `expires` not after the current ledger or past what an allowance can live to, and `fee == treasury`. |
-| `refill(treasury, index) -> u64` | the entry's `executor` | If the fee account's token balance is below `low`, the entry is neither expired nor paused, and the remaining cap covers `target - balance`, moves exactly that from the treasury to the fee account with `transfer_from` and adds it to `spent`. Otherwise fails. |
+| `open(config) -> u32` | `config.treasury` | Stores a new entry at the treasury's next index and returns it. Rejects a negative or zero `cap`, `low` or `target`, `low > target`, `expires` not after the current ledger or past what an allowance can live to, and `fee == treasury`. |
+| `refill(treasury, index) -> i128` | the entry's `executor` | If the fee account's token balance is below `low`, the entry is neither expired nor paused, and the remaining cap covers `target - balance`, moves exactly that from the treasury to the fee account with `transfer_from` and adds it to `spent`. Otherwise fails. |
 | `pause(treasury, index)` | the treasury | Stops the entry. Irreversible. |
 | `status(treasury, index) -> Status` | | The entry: its `Config`, `spent`, `paused`. Fails if there is none. |
 | `count(treasury) -> u32` | | How many entries the treasury has opened. |
+
+Amounts (`cap`, `low`, `target`, `spent`, and what `refill` returns and
+reports in its `Refilled` event) are `i128` in the token's smallest units, as
+SEP-41 tokens count them. The contract converts them to the planner's `u128`
+after `open` has refused negative values, so the conversion is lossless; a
+token reporting a negative balance for the fee account fails `refill` with
+`InvalidBalance`.
 
 Nothing in an entry changes after `open` except `spent` and `paused`. `cap` is
 a lifetime total with no reset. The caller of `refill` chooses neither the

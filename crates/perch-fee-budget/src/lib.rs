@@ -18,7 +18,8 @@
 //! enrolled allowance, so its code must not change.
 use soroban_sdk::{contractclient, contracttype, Address, Env};
 
-/// What a treasury agrees to at `open`. Amounts are in the token's units.
+/// What a treasury agrees to at `open`. Amounts are `i128` in the token's
+/// smallest units, as SEP-41 tokens count them; `open` refuses negative ones.
 #[contracttype]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Config {
@@ -31,11 +32,11 @@ pub struct Config {
     /// The only address that can call `refill`.
     pub executor: Address,
     /// Lifetime ceiling on `spent`. It never resets.
-    pub cap: u64,
+    pub cap: i128,
     /// A refill happens only while the fee account's balance is below this.
-    pub low: u64,
+    pub low: i128,
     /// A refill brings the fee account's balance up to exactly this.
-    pub target: u64,
+    pub target: i128,
     /// The last ledger a refill can happen in.
     pub expires: u32,
 }
@@ -46,7 +47,7 @@ pub struct Config {
 pub struct Status {
     pub config: Config,
     /// Total paid out over the entry's lifetime.
-    pub spent: u64,
+    pub spent: i128,
     /// Set once by `pause`; never cleared.
     pub paused: bool,
 }
@@ -60,7 +61,7 @@ pub trait FeeBudgetInterface {
     fn open(e: Env, config: Config) -> u32;
     /// Top up the entry's fee account to `target`; returns the amount paid.
     /// Requires the entry's executor.
-    fn refill(e: Env, treasury: Address, index: u32) -> u64;
+    fn refill(e: Env, treasury: Address, index: u32) -> i128;
     /// Stop the entry for good. Requires the treasury.
     fn pause(e: Env, treasury: Address, index: u32);
     /// The entry at `(treasury, index)`; fails if there is none.
@@ -97,10 +98,13 @@ mod implementation {
         /// The planner declined: balance not below `low`, expired, or the
         /// remaining cap does not cover the top-up.
         NoRefill = 3,
-        /// The fee account's balance does not fit in a `u64`.
+        /// The token reported a negative balance for the fee account.
         InvalidBalance = 4,
         /// No entry at `(treasury, index)`.
         NotFound = 5,
+        /// An amount did not convert between the token's `i128` and the
+        /// planner's `u128`. A validated entry never reaches this.
+        InvalidAmount = 6,
     }
 
     #[contractevent]
@@ -120,8 +124,8 @@ mod implementation {
         #[topic]
         pub index: u32,
         pub fee: Address,
-        pub amount: u64,
-        pub spent: u64,
+        pub amount: i128,
+        pub spent: i128,
     }
 
     #[contractevent]
@@ -153,6 +157,18 @@ mod implementation {
             .unwrap_or_else(|| panic_with_error!(e, Error::NotFound))
     }
 
+    /// A stored amount for the planner. `open` refused negative ones, so
+    /// the conversion is lossless.
+    fn unsigned(e: &Env, v: i128) -> u128 {
+        u128::try_from(v).unwrap_or_else(|_| panic_with_error!(e, Error::InvalidAmount))
+    }
+
+    /// A planned amount back in the token's terms. It is at most `cap`, an
+    /// `i128`, so it always fits.
+    fn signed(e: &Env, v: u128) -> i128 {
+        i128::try_from(v).unwrap_or_else(|_| panic_with_error!(e, Error::InvalidAmount))
+    }
+
     #[contractimpl]
     impl FeeBudgetInterface for PerchFeeBudget {
         fn open(e: Env, config: Config) -> u32 {
@@ -160,9 +176,10 @@ mod implementation {
             // `expires` is bounded by what the treasury's allowance can
             // promise: an allowance cannot live past the network's maximum
             // entry lifetime from now.
-            if config.low == 0
+            if config.cap <= 0
+                || config.low <= 0
+                || config.target <= 0
                 || config.low > config.target
-                || config.cap == 0
                 || config.expires <= e.ledger().sequence()
                 || config.expires > e.ledger().max_live_until_ledger()
                 || config.fee == config.treasury
@@ -201,7 +218,7 @@ mod implementation {
             index
         }
 
-        fn refill(e: Env, treasury: Address, index: u32) -> u64 {
+        fn refill(e: Env, treasury: Address, index: u32) -> i128 {
             let key = Key::Budget(treasury.clone(), index);
             let mut s = load(&e, &key);
             s.config.executor.require_auth();
@@ -209,22 +226,23 @@ mod implementation {
                 panic_with_error!(&e, Error::Paused);
             }
             let token = token::Client::new(&e, &s.config.token);
-            let balance = u64::try_from(token.balance(&s.config.fee))
+            let balance = u128::try_from(token.balance(&s.config.fee))
                 .unwrap_or_else(|_| panic_with_error!(&e, Error::InvalidBalance));
             let p = plan(
                 s.config.fee.clone(),
                 Budget {
-                    cap: s.config.cap,
-                    spent: s.spent,
-                    low: s.config.low,
-                    target: s.config.target,
+                    cap: unsigned(&e, s.config.cap),
+                    spent: unsigned(&e, s.spent),
+                    low: unsigned(&e, s.config.low),
+                    target: unsigned(&e, s.config.target),
                     expires: s.config.expires,
                 },
                 balance,
                 e.ledger().sequence(),
             )
             .unwrap_or_else(|| panic_with_error!(&e, Error::NoRefill));
-            s.spent = p.total;
+            let amount = signed(&e, p.amount);
+            s.spent = signed(&e, p.total);
             e.storage().persistent().set(&key, &s);
             keep(&e, &key);
             // A failed transfer (allowance short or expired, treasury short)
@@ -233,17 +251,17 @@ mod implementation {
                 &e.current_contract_address(),
                 &treasury,
                 &p.recipient,
-                &i128::from(p.amount),
+                &amount,
             );
             Refilled {
                 treasury,
                 index,
                 fee: p.recipient,
-                amount: p.amount,
-                spent: p.total,
+                amount,
+                spent: s.spent,
             }
             .publish(&e);
-            p.amount
+            amount
         }
 
         fn pause(e: Env, treasury: Address, index: u32) {

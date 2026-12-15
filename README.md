@@ -135,6 +135,7 @@ separates proofs, differential evidence, and components covered by tests only.
 | Document model and schema | [`perch-ir`](./crates/perch-ir) · [`perch-schema`](./crates/perch-schema) |
 | Compilation and evaluation | [`perch-doc-compiler`](./crates/perch-doc-compiler) · [`perch-rule-eval`](./crates/perch-rule-eval) · [`perch-analyze`](./crates/perch-analyze) |
 | Accounts and wire types | [`perch-smart-account`](./crates/perch-smart-account) · [`perch-account`](./crates/perch-account) · [`perch-account-factory`](./crates/perch-account-factory) · [`perch-account-types`](./crates/perch-account-types) |
+| Fee funding | [`perch-fee-budget`](./crates/perch-fee-budget/README.md): shared fee-refill budgets a Perch account funds · [`perch-fee-budget-core`](./crates/perch-fee-budget-core/README.md): the proven refill planner |
 | Off-chain authorization review | [`perch-review-core`](./crates/perch-review-core/README.md): snapshot-based verdicts and cap budgets, with a private TypeScript wrapper |
 | Legacy policies and differential tests | [`perch-compile`](./crates/perch-compile) · [`perch-program`](./crates/perch-program) · [`perch-interpreter`](./crates/perch-interpreter) · [`perch-spending-limit`](./crates/perch-spending-limit) |
 | Recovery and ZK | [Implementation map](./docs/recovery/implementation.md) · [`circuits/`](./circuits) · [Vendored verifier](./vendor/ultrahonk-soroban-verifier/README.md) |

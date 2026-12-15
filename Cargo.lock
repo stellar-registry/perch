@@ -1843,6 +1843,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "perch-fee-budget"
+version = "0.1.0"
+dependencies = [
+ "perch-fee-budget-core",
+ "soroban-sdk 29.0.1",
+]
+
+[[package]]
 name = "perch-fee-budget-core"
 version = "0.1.0"
 
@@ -1873,6 +1881,7 @@ dependencies = [
  "perch-constructorless-registry",
  "perch-doc-compiler",
  "perch-ed25519-verifier",
+ "perch-fee-budget",
  "perch-interpreter",
  "perch-ir",
  "perch-program",

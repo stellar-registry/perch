@@ -394,6 +394,10 @@ checked by hash. They are not reviewed line by line.
   code.
 - **Documentation and slides** (`docs/**`, `*.md`). The recovery spec is
   normative for both Perch units.
+- **The fee-refill budget contract** (`crates/perch-fee-budget`,
+  `crates/perch-fee-budget-core`): new, and not yet assigned to a review
+  unit, pending an audit-scope decision. Unlike the items above it is
+  contract code, so it is listed here only because it is unreviewed.
 
 ## Generated and vendored content
 

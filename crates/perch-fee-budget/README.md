@@ -11,16 +11,16 @@ alone: `count(treasury)`, then `status(treasury, i)` for `i` in `0..count`.
 | Entry point | Requires | Does | Fails with |
 | --- | --- | --- | --- |
 | `open(config) -> Result<u32, Error>` | `config.treasury` | Stores a new entry at the treasury's next index and returns it. | `InvalidConfig` for a negative or zero `cap`, `low` or `target`, `low > target`, `expires` not after the current ledger or past what an allowance can live to, or `fee == treasury` |
-| `refill(treasury, index) -> Result<i128, Error>` | the entry's `executor` | If the fee account's token balance is below `low`, the entry is neither expired nor paused, and the remaining cap covers `target - balance`, moves exactly that from the treasury to the fee account with `transfer_from` and adds it to `spent`. | `NotFound`, `Paused`, `NoRefill` (balance not below `low`, expired, or cap short), `InvalidBalance`; a failed `transfer_from` fails the call with the token's error |
-| `pause(treasury, index) -> Result<(), Error>` | the treasury | Stops the entry. Irreversible. | `NotFound` |
-| `status(treasury, index) -> Result<Status, Error>` | | The entry: its `Config`, `spent`, `paused`. | `NotFound` |
+| `refill(treasury, index) -> Result<i128, Error>` | the entry's `executor` | If the fee account's token balance is below `low`, the entry is neither expired nor closed, and the remaining cap covers `target - balance`, moves exactly that from the treasury to the fee account with `transfer_from` and adds it to `spent`. | `NotFound`, `Closed`, `NoRefill` (balance not below `low`, expired, or cap short), `InvalidBalance`; a failed `transfer_from` fails the call with the token's error |
+| `close(treasury, index) -> Result<(), Error>` | the treasury | Closes the entry for good: `refill` fails with `Closed` from then on. There is no reopen. | `NotFound` |
+| `status(treasury, index) -> Result<Status, Error>` | | The entry: its `Config`, `spent`, `closed`. | `NotFound` |
 | `count(treasury) -> u32` | | How many entries the treasury has opened. | |
 
 The fallible entry points return `Result<_, Error>`, so a refusal reaches the
 caller as a typed contract error with a fixed code (`InvalidConfig` = 1,
-`Paused` = 2, `NoRefill` = 3, `InvalidBalance` = 4, `NotFound` = 5,
+`Closed` = 2, `NoRefill` = 3, `InvalidBalance` = 4, `NotFound` = 5,
 `InvalidAmount` = 6) and rolls back the call. The generated client's
-`try_open`, `try_refill`, `try_pause` and `try_status` return it as
+`try_open`, `try_refill`, `try_close` and `try_status` return it as
 `Err(Ok(Error))`. `Error` is defined outside the `contract` feature, so a
 consumer built with `default-features = false` matches on it too.
 
@@ -31,7 +31,7 @@ after `open` has refused negative values, so the conversion is lossless; a
 token reporting a negative balance for the fee account fails `refill` with
 `InvalidBalance`.
 
-Nothing in an entry changes after `open` except `spent` and `paused`. `cap` is
+Nothing in an entry changes after `open` except `spent` and `closed`. `cap` is
 a lifetime total with no reset. The caller of `refill` chooses neither the
 recipient nor the amount. The contract has no admin and no upgrade entry point:
 it is the spender of every enrolled treasury's allowance, so its code must not
@@ -69,8 +69,8 @@ above the reserve for that fee.
 
 `approve` replaces an allowance; it does not add to it. An account with more
 than one live entry approves the sum of their remaining caps
-(`cap - spent` of each unpaused, unexpired entry). Each entry's own cap still
-limits what its fee account can receive.
+(`cap - spent` of each entry neither closed nor expired). Each entry's own cap
+still limits what its fee account can receive.
 
 A token allowance carries its own expiration ledger, which the network bounds
 by its maximum entry lifetime from the ledger of the `approve`. `open` refuses an
@@ -82,7 +82,7 @@ until the treasury approves again.
 ## Storage
 
 Entries and each treasury's count live in persistent storage. `open`,
-`refill` and `pause` extend the touched entry, and the contract instance, to
+`refill` and `close` extend the touched entry, and the contract instance, to
 the network's maximum TTL. A read of an entry that does not exist fails with
 `NotFound`; it never reads as a fresh entry with nothing spent. An archived
 entry is restored on access, not read as absent, and `open` refuses to write

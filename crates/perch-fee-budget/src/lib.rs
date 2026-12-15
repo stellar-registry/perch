@@ -13,7 +13,7 @@
 //! open an entry that draws on its allowance. `refill` requires the entry's
 //! executor and pays only the entry's fee account, the amount the planner in
 //! `perch-fee-budget-core` computes from the fee account's balance. Nothing in
-//! an entry changes after `open` except `spent` and `paused`. There is no
+//! an entry changes after `open` except `spent` and `closed`. There is no
 //! admin and no upgrade entry point: the contract is the spender of every
 //! enrolled allowance, so its code must not change.
 use soroban_sdk::{contractclient, contracterror, contracttype, Address, Env};
@@ -48,8 +48,8 @@ pub struct Status {
     pub config: Config,
     /// Total paid out over the entry's lifetime.
     pub spent: i128,
-    /// Set once by `pause`; never cleared.
-    pub paused: bool,
+    /// Set once by `close`; never cleared.
+    pub closed: bool,
 }
 
 /// Why an entry point failed. Returned as the call's contract error.
@@ -59,8 +59,8 @@ pub struct Status {
 pub enum Error {
     /// `open` refused the configuration.
     InvalidConfig = 1,
-    /// The entry was paused.
-    Paused = 2,
+    /// The entry was closed.
+    Closed = 2,
     /// The planner declined: balance not below `low`, expired, or the
     /// remaining cap does not cover the top-up.
     NoRefill = 3,
@@ -81,12 +81,13 @@ pub trait FeeBudgetInterface {
     /// Requires `config.treasury`. Fails with `InvalidConfig`.
     fn open(e: Env, config: Config) -> Result<u32, Error>;
     /// Top up the entry's fee account to `target`; returns the amount paid.
-    /// Requires the entry's executor. Fails with `NotFound`, `Paused`,
+    /// Requires the entry's executor. Fails with `NotFound`, `Closed`,
     /// `NoRefill` or `InvalidBalance`, or with the token's error if
     /// `transfer_from` fails.
     fn refill(e: Env, treasury: Address, index: u32) -> Result<i128, Error>;
-    /// Stop the entry for good. Requires the treasury. Fails with `NotFound`.
-    fn pause(e: Env, treasury: Address, index: u32) -> Result<(), Error>;
+    /// Close the entry for good: `refill` fails with `Closed` from then on,
+    /// and nothing reopens it. Requires the treasury. Fails with `NotFound`.
+    fn close(e: Env, treasury: Address, index: u32) -> Result<(), Error>;
     /// The entry at `(treasury, index)`. Fails with `NotFound`.
     fn status(e: Env, treasury: Address, index: u32) -> Result<Status, Error>;
     /// How many entries `treasury` has opened: indexes `0..count`.
@@ -130,7 +131,7 @@ mod implementation {
     }
 
     #[contractevent]
-    pub struct Paused {
+    pub struct Closed {
         #[topic]
         pub treasury: Address,
         #[topic]
@@ -207,7 +208,7 @@ mod implementation {
                 &Status {
                     config,
                     spent: 0,
-                    paused: false,
+                    closed: false,
                 },
             );
             keep(&e, &key);
@@ -218,8 +219,8 @@ mod implementation {
             let key = Key::Budget(treasury.clone(), index);
             let mut s = load(&e, &key)?;
             s.config.executor.require_auth();
-            if s.paused {
-                return Err(Error::Paused);
+            if s.closed {
+                return Err(Error::Closed);
             }
             let token = token::Client::new(&e, &s.config.token);
             let balance =
@@ -260,14 +261,14 @@ mod implementation {
             Ok(amount)
         }
 
-        fn pause(e: Env, treasury: Address, index: u32) -> Result<(), Error> {
+        fn close(e: Env, treasury: Address, index: u32) -> Result<(), Error> {
             treasury.require_auth();
             let key = Key::Budget(treasury.clone(), index);
             let mut s = load(&e, &key)?;
-            s.paused = true;
+            s.closed = true;
             e.storage().persistent().set(&key, &s);
             keep(&e, &key);
-            Paused { treasury, index }.publish(&e);
+            Closed { treasury, index }.publish(&e);
             Ok(())
         }
 

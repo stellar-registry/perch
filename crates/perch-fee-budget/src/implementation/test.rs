@@ -84,7 +84,7 @@ fn refill_pays_the_registered_fee_account_up_to_target() {
     assert_eq!(l.token().balance(&l.cfg.treasury), 900);
     assert_eq!(l.token().allowance(&l.cfg.treasury, &l.id), 130);
     let s = l.status();
-    assert_eq!((s.spent, s.paused, s.config), (70, false, l.cfg.clone()));
+    assert_eq!((s.spent, s.closed, s.config), (70, false, l.cfg.clone()));
 }
 
 #[test]
@@ -151,17 +151,17 @@ fn expiry_is_refused_after_its_ledger() {
 }
 
 #[test]
-fn pause_is_permanent_and_keeps_spent() {
+fn close_is_permanent_and_keeps_spent() {
     let l = lab();
     assert_eq!(l.refill(), 100);
     l.spend_fees(100);
-    l.client().pause(&l.cfg.treasury, &0);
+    l.client().close(&l.cfg.treasury, &0);
     assert_eq!(l.e.auths()[0].0, l.cfg.treasury);
-    assert_eq!(l.try_refill(), Err(Error::Paused));
+    assert_eq!(l.try_refill(), Err(Error::Closed));
     l.token().approve(&l.cfg.treasury, &l.id, &999, &100);
-    assert_eq!(l.try_refill(), Err(Error::Paused));
+    assert_eq!(l.try_refill(), Err(Error::Closed));
     let s = l.status();
-    assert_eq!((s.spent, s.paused), (100, true));
+    assert_eq!((s.spent, s.closed), (100, true));
 }
 
 #[test]
@@ -196,19 +196,19 @@ fn only_the_executor_can_refill() {
 }
 
 #[test]
-fn only_the_treasury_can_pause() {
+fn only_the_treasury_can_close() {
     let l = lab();
     l.e.mock_auths(&[MockAuth {
         address: &l.cfg.executor,
         invoke: &MockAuthInvoke {
             contract: &l.id,
-            fn_name: "pause",
+            fn_name: "close",
             args: (&l.cfg.treasury, 0u32).into_val(&l.e),
             sub_invokes: &[],
         },
     }]);
-    assert!(l.client().try_pause(&l.cfg.treasury, &0).is_err());
-    assert!(!l.status().paused);
+    assert!(l.client().try_close(&l.cfg.treasury, &0).is_err());
+    assert!(!l.status().closed);
 }
 
 #[test]
@@ -289,9 +289,9 @@ fn entries_are_indexed_per_treasury_and_independent() {
     assert_eq!(l.token().balance(&l.cfg.fee), 0);
     assert_eq!(l.client().status(&l.cfg.treasury, &1).spent, 100);
     assert_eq!(l.client().status(&l.cfg.treasury, &0).spent, 0);
-    l.client().pause(&l.cfg.treasury, &1);
+    l.client().close(&l.cfg.treasury, &1);
     assert_eq!(l.refill(), 100);
-    assert!(!l.client().status(&l.cfg.treasury, &0).paused);
+    assert!(!l.client().status(&l.cfg.treasury, &0).closed);
 }
 
 #[test]
@@ -300,7 +300,7 @@ fn a_missing_entry_fails_rather_than_starting_from_zero() {
     let c = l.client();
     assert_eq!(c.try_status(&l.cfg.treasury, &1), Err(Ok(Error::NotFound)));
     assert_eq!(c.try_refill(&l.cfg.treasury, &1), Err(Ok(Error::NotFound)));
-    assert_eq!(c.try_pause(&l.cfg.treasury, &1), Err(Ok(Error::NotFound)));
+    assert_eq!(c.try_close(&l.cfg.treasury, &1), Err(Ok(Error::NotFound)));
     let stranger = Address::generate(&l.e);
     assert_eq!(c.try_status(&stranger, &0), Err(Ok(Error::NotFound)));
 }

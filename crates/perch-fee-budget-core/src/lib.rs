@@ -1,25 +1,26 @@
 #![no_std]
 
-/// Lifetime accounting, in stroops. No renewal/reset entry point exists.
+/// Lifetime accounting, in the token's smallest units. No renewal/reset
+/// entry point exists.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Budget {
-    pub cap: u64,
-    pub spent: u64,
-    pub low: u64,
-    pub target: u64,
+    pub cap: u128,
+    pub spent: u128,
+    pub low: u128,
+    pub target: u128,
     pub expires: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Refill<R> {
     pub recipient: R,
-    pub amount: u64,
-    pub total: u64,
+    pub amount: u128,
+    pub total: u128,
 }
 
 /// This exact function is called by the contract and extracted to Lean.
 /// There is no requested destination or requested amount.
-pub fn plan<R>(registered: R, b: Budget, balance: u64, ledger: u32) -> Option<Refill<R>> {
+pub fn plan<R>(registered: R, b: Budget, balance: u128, ledger: u32) -> Option<Refill<R>> {
     if b.spent > b.cap || b.low > b.target || balance >= b.low || ledger > b.expires {
         return None;
     }

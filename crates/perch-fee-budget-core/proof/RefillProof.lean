@@ -4,7 +4,7 @@ open refill_core
 
 -- This theorem applies to the extracted function called by the contract,
 -- for every recipient type and every representable input, not sampled values.
-theorem plan_safe {R : Type} (f : R) (b : Budget) (balance : U64) (ledger : U32) :
+theorem plan_safe {R : Type} (f : R) (b : Budget) (balance : U128) (ledger : U32) :
     plan f b balance ledger ⦃ out => ∀ p, out = some p →
       p.recipient = f ∧
       0 < p.amount.val ∧
@@ -34,7 +34,7 @@ theorem plan_safe {R : Type} (f : R) (b : Budget) (balance : U64) (ledger : U32)
 
 #print axioms plan_safe
 
-theorem accepted_refill {R : Type} {f : R} {b : Budget} {balance : U64} {ledger : U32}
+theorem accepted_refill {R : Type} {f : R} {b : Budget} {balance : U128} {ledger : U32}
     {p : Refill R} (execution : plan f b balance ledger = ok (some p)) :
     p.recipient = f ∧ 0 < p.amount.val ∧
     p.total.val = b.spent.val + p.amount.val ∧ p.total.val ≤ b.cap.val := by
@@ -45,14 +45,14 @@ theorem accepted_refill {R : Type} {f : R} {b : Budget} {balance : U64} {ledger 
 
 -- Consecutive committed plans reuse the previous total; balance may change
 -- arbitrarily between refills. Failed calls do not advance this trace.
-inductive Run {R : Type} (f : R) (initial : Budget) : U64 → List (Refill R) → Prop
+inductive Run {R : Type} (f : R) (initial : Budget) : U128 → List (Refill R) → Prop
   | start : Run f initial initial.spent []
   | refill {spent history} (before : Run f initial spent history)
-      (balance : U64) (ledger : U32) (p : Refill R)
+      (balance : U128) (ledger : U32) (p : Refill R)
       (executed : plan f { initial with spent := spent } balance ledger = ok (some p)) :
       Run f initial p.total (history ++ [p])
 
-theorem lifetime_budget {R : Type} {f : R} {initial : Budget} {spent : U64}
+theorem lifetime_budget {R : Type} {f : R} {initial : Budget} {spent : U128}
     {history : List (Refill R)} (valid : initial.spent.val ≤ initial.cap.val)
     (run : Run f initial spent history) :
     spent.val ≤ initial.cap.val ∧

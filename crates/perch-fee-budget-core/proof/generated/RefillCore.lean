@@ -21,67 +21,67 @@ set_option maxRecDepth 2048
 namespace refill_core
 
 /-- [refill_core::Budget]
-    Source: '/workspace/policy-core/src/lib.rs', lines 5:0-11:1
+    Source: '/workspace/policy-core/src/lib.rs', lines 6:0-12:1
     Visibility: public -/
 structure Budget where
-  cap : Std.U64
-  spent : Std.U64
-  low : Std.U64
-  target : Std.U64
+  cap : Std.U128
+  spent : Std.U128
+  low : Std.U128
+  target : Std.U128
   expires : Std.U32
 
 /-- [refill_core::{impl core::clone::Clone for refill_core::Budget}::clone]:
-    Source: '/workspace/policy-core/src/lib.rs', lines 4:9-4:14
+    Source: '/workspace/policy-core/src/lib.rs', lines 5:9-5:14
     Visibility: public -/
 def Budget.Insts.CoreCloneClone.clone (self : Budget) : Result Budget := do
   ok self
 
 /-- Trait implementation: [refill_core::{impl core::clone::Clone for refill_core::Budget}]
-    Source: '/workspace/policy-core/src/lib.rs', lines 4:9-4:14 -/
+    Source: '/workspace/policy-core/src/lib.rs', lines 5:9-5:14 -/
 @[reducible]
 def Budget.Insts.CoreCloneClone : core.clone.Clone Budget := {
   clone := Budget.Insts.CoreCloneClone.clone
 }
 
 /-- Trait implementation: [refill_core::{impl core::marker::Copy for refill_core::Budget}]
-    Source: '/workspace/policy-core/src/lib.rs', lines 4:16-4:20 -/
+    Source: '/workspace/policy-core/src/lib.rs', lines 5:16-5:20 -/
 @[reducible]
 def Budget.Insts.CoreMarkerCopy : core.marker.Copy Budget := {
   cloneInst := Budget.Insts.CoreCloneClone
 }
 
 /-- [refill_core::{impl core::fmt::Debug for refill_core::Budget}::fmt]:
-    Source: '/workspace/policy-core/src/lib.rs', lines 4:22-4:27
+    Source: '/workspace/policy-core/src/lib.rs', lines 5:22-5:27
     Visibility: public -/
 def Budget.Insts.CoreFmtDebug.fmt
   (self : Budget) (f : core.fmt.Formatter) :
   Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
   := do
-  let dyn := Dyn.mk _ core.fmt.DebugU64 self.cap
-  let dyn1 := Dyn.mk _ core.fmt.DebugU64 self.spent
-  let dyn2 := Dyn.mk _ core.fmt.DebugU64 self.low
-  let dyn3 := Dyn.mk _ core.fmt.DebugU64 self.target
+  let dyn := Dyn.mk _ core.fmt.DebugU128 self.cap
+  let dyn1 := Dyn.mk _ core.fmt.DebugU128 self.spent
+  let dyn2 := Dyn.mk _ core.fmt.DebugU128 self.low
+  let dyn3 := Dyn.mk _ core.fmt.DebugU128 self.target
   let dyn4 := Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugU32) self.expires
   core.fmt.Formatter.debug_struct_field5_finish f (toStr "Budget") (toStr
     "cap") dyn (toStr "spent") dyn1 (toStr "low") dyn2 (toStr "target") dyn3
     (toStr "expires") dyn4
 
 /-- Trait implementation: [refill_core::{impl core::fmt::Debug for refill_core::Budget}]
-    Source: '/workspace/policy-core/src/lib.rs', lines 4:22-4:27 -/
+    Source: '/workspace/policy-core/src/lib.rs', lines 5:22-5:27 -/
 @[reducible]
 def Budget.Insts.CoreFmtDebug : core.fmt.Debug Budget := {
   fmt := Budget.Insts.CoreFmtDebug.fmt
 }
 
 /-- Trait implementation: [refill_core::{impl core::marker::StructuralPartialEq for refill_core::Budget}]
-    Source: '/workspace/policy-core/src/lib.rs', lines 4:29-4:38 -/
+    Source: '/workspace/policy-core/src/lib.rs', lines 5:29-5:38 -/
 @[reducible]
 def Budget.Insts.CoreMarkerStructuralPartialEq :
   core.marker.StructuralPartialEq Budget := {
 }
 
 /-- [refill_core::{impl core::cmp::PartialEq<refill_core::Budget> for refill_core::Budget}::eq]:
-    Source: '/workspace/policy-core/src/lib.rs', lines 4:29-4:38
+    Source: '/workspace/policy-core/src/lib.rs', lines 5:29-5:38
     Visibility: public -/
 def Budget.Insts.CoreCmpPartialEqBudget.eq
   (self : Budget) (other : Budget) : Result Bool := do
@@ -99,21 +99,21 @@ def Budget.Insts.CoreCmpPartialEqBudget.eq
   else ok false
 
 /-- Trait implementation: [refill_core::{impl core::cmp::PartialEq<refill_core::Budget> for refill_core::Budget}]
-    Source: '/workspace/policy-core/src/lib.rs', lines 4:29-4:38 -/
+    Source: '/workspace/policy-core/src/lib.rs', lines 5:29-5:38 -/
 @[reducible]
 def Budget.Insts.CoreCmpPartialEqBudget : core.cmp.PartialEq Budget Budget := {
   eq := Budget.Insts.CoreCmpPartialEqBudget.eq
 }
 
 /-- [refill_core::{impl core::cmp::Eq for refill_core::Budget}::assert_fields_are_eq]:
-    Source: '/workspace/policy-core/src/lib.rs', lines 4:40-4:42
+    Source: '/workspace/policy-core/src/lib.rs', lines 5:40-5:42
     Visibility: public -/
 def Budget.Insts.CoreCmpEq.assert_fields_are_eq
   (self : Budget) : Result Unit := do
   ok ()
 
 /-- Trait implementation: [refill_core::{impl core::cmp::Eq for refill_core::Budget}]
-    Source: '/workspace/policy-core/src/lib.rs', lines 4:40-4:42 -/
+    Source: '/workspace/policy-core/src/lib.rs', lines 5:40-5:42 -/
 @[reducible]
 def Budget.Insts.CoreCmpEq : core.cmp.Eq Budget := {
   partialEqInst := Budget.Insts.CoreCmpPartialEqBudget
@@ -121,27 +121,27 @@ def Budget.Insts.CoreCmpEq : core.cmp.Eq Budget := {
 }
 
 /-- [refill_core::Refill]
-    Source: '/workspace/policy-core/src/lib.rs', lines 14:0-18:1
+    Source: '/workspace/policy-core/src/lib.rs', lines 15:0-19:1
     Visibility: public -/
 structure Refill (R : Type _) where
   recipient : R
-  amount : Std.U64
-  total : Std.U64
+  amount : Std.U128
+  total : Std.U128
 
 /-- [refill_core::{impl core::clone::Clone for refill_core::Refill<R>}::clone]:
-    Source: '/workspace/policy-core/src/lib.rs', lines 13:9-13:14
+    Source: '/workspace/policy-core/src/lib.rs', lines 14:9-14:14
     Visibility: public -/
 def Refill.Insts.CoreCloneClone.clone
   {R : Type _} (corecloneCloneInst : core.clone.Clone R) (self : Refill R) :
   Result (Refill R)
   := do
   let t ← corecloneCloneInst.clone self.recipient
-  let i ← lift (core.clone.impls.CloneU64.clone self.amount)
-  let i1 ← lift (core.clone.impls.CloneU64.clone self.total)
+  let i ← lift (core.clone.impls.CloneU128.clone self.amount)
+  let i1 ← lift (core.clone.impls.CloneU128.clone self.total)
   ok { recipient := t, amount := i, total := i1 }
 
 /-- Trait implementation: [refill_core::{impl core::clone::Clone for refill_core::Refill<R>}]
-    Source: '/workspace/policy-core/src/lib.rs', lines 13:9-13:14 -/
+    Source: '/workspace/policy-core/src/lib.rs', lines 14:9-14:14 -/
 @[reducible]
 def Refill.Insts.CoreCloneClone {R : Type _} (corecloneCloneInst :
   core.clone.Clone R) : core.clone.Clone (Refill R) := {
@@ -149,7 +149,7 @@ def Refill.Insts.CoreCloneClone {R : Type _} (corecloneCloneInst :
 }
 
 /-- [refill_core::{impl core::fmt::Debug for refill_core::Refill<R>}::fmt]:
-    Source: '/workspace/policy-core/src/lib.rs', lines 13:16-13:21
+    Source: '/workspace/policy-core/src/lib.rs', lines 14:16-14:21
     Visibility: public -/
 def Refill.Insts.CoreFmtDebug.fmt
   {R : Type _} (corefmtDebugInst : core.fmt.Debug R) (self : Refill R)
@@ -157,13 +157,13 @@ def Refill.Insts.CoreFmtDebug.fmt
   Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
   := do
   let dyn := Dyn.mk _ corefmtDebugInst self.recipient
-  let dyn1 := Dyn.mk _ core.fmt.DebugU64 self.amount
-  let dyn2 := Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugU64) self.total
+  let dyn1 := Dyn.mk _ core.fmt.DebugU128 self.amount
+  let dyn2 := Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugU128) self.total
   core.fmt.Formatter.debug_struct_field3_finish f (toStr "Refill") (toStr
     "recipient") dyn (toStr "amount") dyn1 (toStr "total") dyn2
 
 /-- Trait implementation: [refill_core::{impl core::fmt::Debug for refill_core::Refill<R>}]
-    Source: '/workspace/policy-core/src/lib.rs', lines 13:16-13:21 -/
+    Source: '/workspace/policy-core/src/lib.rs', lines 14:16-14:21 -/
 @[reducible]
 def Refill.Insts.CoreFmtDebug {R : Type _} (corefmtDebugInst : core.fmt.Debug
   R) : core.fmt.Debug (Refill R) := {
@@ -171,7 +171,7 @@ def Refill.Insts.CoreFmtDebug {R : Type _} (corefmtDebugInst : core.fmt.Debug
 }
 
 /-- Trait implementation: [refill_core::{impl core::marker::StructuralPartialEq for refill_core::Refill<R>}]
-    Source: '/workspace/policy-core/src/lib.rs', lines 13:23-13:32 -/
+    Source: '/workspace/policy-core/src/lib.rs', lines 14:23-14:32 -/
 @[reducible]
 def Refill.Insts.CoreMarkerStructuralPartialEq {R : Type _}
   (corecmpPartialEqInst : core.cmp.PartialEq R R) :
@@ -179,7 +179,7 @@ def Refill.Insts.CoreMarkerStructuralPartialEq {R : Type _}
 }
 
 /-- [refill_core::{impl core::cmp::PartialEq<refill_core::Refill<R>> for refill_core::Refill<R>}::eq]:
-    Source: '/workspace/policy-core/src/lib.rs', lines 13:23-13:32
+    Source: '/workspace/policy-core/src/lib.rs', lines 14:23-14:32
     Visibility: public -/
 def Refill.Insts.CoreCmpPartialEqRefill.eq
   {R : Type _} (corecmpPartialEqInst : core.cmp.PartialEq R R)
@@ -194,7 +194,7 @@ def Refill.Insts.CoreCmpPartialEqRefill.eq
   else ok false
 
 /-- Trait implementation: [refill_core::{impl core::cmp::PartialEq<refill_core::Refill<R>> for refill_core::Refill<R>}]
-    Source: '/workspace/policy-core/src/lib.rs', lines 13:23-13:32 -/
+    Source: '/workspace/policy-core/src/lib.rs', lines 14:23-14:32 -/
 @[reducible]
 def Refill.Insts.CoreCmpPartialEqRefill {R : Type _} (corecmpPartialEqInst :
   core.cmp.PartialEq R R) : core.cmp.PartialEq (Refill R) (Refill R) := {
@@ -202,7 +202,7 @@ def Refill.Insts.CoreCmpPartialEqRefill {R : Type _} (corecmpPartialEqInst :
 }
 
 /-- [refill_core::{impl core::cmp::Eq for refill_core::Refill<R>}::assert_fields_are_eq]:
-    Source: '/workspace/policy-core/src/lib.rs', lines 13:34-13:36
+    Source: '/workspace/policy-core/src/lib.rs', lines 14:34-14:36
     Visibility: public -/
 def Refill.Insts.CoreCmpEq.assert_fields_are_eq
   {R : Type _} (corecmpEqInst : core.cmp.Eq R) (self : Refill R) :
@@ -211,7 +211,7 @@ def Refill.Insts.CoreCmpEq.assert_fields_are_eq
   ok ()
 
 /-- Trait implementation: [refill_core::{impl core::cmp::Eq for refill_core::Refill<R>}]
-    Source: '/workspace/policy-core/src/lib.rs', lines 13:34-13:36 -/
+    Source: '/workspace/policy-core/src/lib.rs', lines 14:34-14:36 -/
 @[reducible]
 def Refill.Insts.CoreCmpEq {R : Type _} (corecmpEqInst : core.cmp.Eq R) :
   core.cmp.Eq (Refill R) := {
@@ -222,10 +222,10 @@ def Refill.Insts.CoreCmpEq {R : Type _} (corecmpEqInst : core.cmp.Eq R) :
 }
 
 /-- [refill_core::plan]:
-    Source: '/workspace/policy-core/src/lib.rs', lines 22:0-35:1
+    Source: '/workspace/policy-core/src/lib.rs', lines 23:0-36:1
     Visibility: public -/
 def plan
-  {R : Type _} (registered : R) (b : Budget) (balance : Std.U64)
+  {R : Type _} (registered : R) (b : Budget) (balance : Std.U128)
   (ledger : Std.U32) :
   Result (Option (Refill R))
   := do
@@ -242,7 +242,7 @@ def plan
         then ok none
         else
           let amount ← b.target - balance
-          if amount = 0#u64
+          if amount = 0#u128
           then ok none
           else
             let i ← b.cap - b.spent

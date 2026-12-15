@@ -15,7 +15,7 @@ export interface LockedContract {
   pins: Record<string, string>;
   /** `install` for a contract installed only (the account, which the
    * factory deploys by hash); otherwise it sits at its content address. */
-  deploy?: 'stateless' | 'install';
+  deploy?: 'install';
 }
 
 /** A schema-2 manifest: every address left out, as each derives. */
@@ -56,13 +56,14 @@ export function deploymentView(doc: Deployment | DeploymentLock): Deployment {
       }
       contracts[name] = structuredClone(stored);
     } else {
-      const { deploy = 'stateless', version, ...rest } = c as LockedContract;
-      if (deploy !== 'stateless' && deploy !== 'install') throw new Error(`${where}.deploy is ${String(deploy)}`);
+      const { deploy, version, ...rest } = c as LockedContract;
+      const installed = 'deploy' in c;
+      if (installed && deploy !== 'install') throw new Error(`${where}.deploy is ${String(deploy)}, not install`);
       contracts[name] = {
         version,
         wasm: `${name.replaceAll('-', '_')}.wasm`,
         ...structuredClone(rest),
-        ...(deploy === 'stateless' ? { address: address(registry, rest.sha256, passphrase, where) } : {}),
+        ...(installed ? {} : { address: address(registry, rest.sha256, passphrase, where) }),
       };
     }
   }

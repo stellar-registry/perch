@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { deploymentView } from './view.js';
 
 export { contentAddress, decodeContract, deployedAddress } from './derive.js';
-export { deploymentLock, deploymentView, type DeploymentLock, type LockedContract } from './view.js';
+export { deploymentView } from './view.js';
 
 /** The installed package's directory. */
 export const root = fileURLToPath(new URL('..', import.meta.url));

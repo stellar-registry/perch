@@ -2285,13 +2285,13 @@ class ManifestView(unittest.TestCase):
                 self.assertNotIn("contracts", lock.get("verifiers", {}))
                 self.assertEqual(manifest_view.view(lock), m)
 
-    def test_the_cli_prints_the_view_and_the_schema_2_form(self):
+    def test_the_cli_prints_the_view_of_either_schema(self):
         path = os.path.join(REPO, "deployments", "testnet.json")
         self.assertEqual(json.loads(self.cli(path)), self.testnet())
-        lock = json.loads(self.cli("--lock", path))
-        self.assertEqual(lock, manifest_view.lock(self.testnet()))
+        lock = manifest_view.lock(self.testnet())
         self.assertEqual(json.loads(self.cli(self.written(lock))), self.testnet())
         self.assertIn("usage", self.cli(check=False))
+        self.assertIn("usage", self.cli("--lock", path, check=False))
 
     def test_an_installed_only_contract_has_no_address(self):
         lock = manifest_view.lock(self.testnet())
@@ -2346,6 +2346,10 @@ class ManifestView(unittest.TestCase):
             "must not record it": lock_with(lambda d: d["verifiers"].update(contracts={})),
             "contracts.perch-account.deploy is 'deployed'": lock_with(
                 lambda d: d["contracts"]["perch-account"].update(deploy="deployed")),
+            "contracts.perch-account-factory.deploy is 'stateless'": lock_with(
+                lambda d: d["contracts"]["perch-account-factory"].update(deploy="stateless")),
+            "contracts.perch-account-factory.deploy is None": lock_with(
+                lambda d: d["contracts"]["perch-account-factory"].update(deploy=None)),
         }.items():
             with self.subTest(why=why):
                 self.assertIn(why, self.cli(self.written(doc), check=False))

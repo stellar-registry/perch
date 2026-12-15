@@ -21,7 +21,6 @@ installed-only contract `"deploy": "install"`, and records perch/verifiers
 without its `contracts`.
 
   manifest-view.py <manifest>                     the view, as JSON
-  manifest-view.py --lock <manifest>              its schema-2 form
   manifest-view.py --dropped <previous> <next>    each entry the previous
       record's view has and the next one's does not, one per line, as
       contracts.<n> or verifiers.contracts.<n> (scripts/deploy-stack.sh
@@ -45,7 +44,6 @@ derive_id = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(derive_id)
 
 VERIFIER = re.compile(r"^perch-[a-z0-9]+-verifier$")
-DEPLOYS = ("stateless", "install")
 # What a schema-1 manifest records for each perch/verifiers entry.
 VERIFIER_FIELDS = ("version", "sha256", "bytes", "name", "address")
 
@@ -93,12 +91,12 @@ def view(doc):
                 if c["address"] != want:
                     problems.append(f"{where}.address is {c['address']}, not its content address {want}")
         else:
-            deploy = c.get("deploy", "stateless")
-            if deploy not in DEPLOYS:
-                raise ManifestError(f"{where}.deploy is {deploy!r}, not one of {', '.join(DEPLOYS)}")
+            installed = "deploy" in c
+            if installed and c["deploy"] != "install":
+                raise ManifestError(f"{where}.deploy is {c['deploy']!r}, not 'install'")
             out = {"version": field(c, "version", where), "wasm": name.replace("-", "_") + ".wasm"}
             out.update((k, copy.deepcopy(v)) for k, v in c.items() if k not in ("version", "deploy"))
-            if deploy == "stateless":
+            if not installed:
                 out["address"] = content(registry, c["sha256"], passphrase, where)
         contracts[name] = out
 
@@ -183,15 +181,12 @@ def load(path):
 def main(argv):
     if len(argv) == 1 and argv[0] not in ("-h", "--help"):
         return json.dumps(view(load(argv[0])), indent=2)
-    if len(argv) == 2 and argv[0] == "--lock":
-        return json.dumps(lock(load(argv[1])), indent=2)
     if len(argv) == 3 and argv[0] == "--dropped":
         return "\n".join(dropped(load(argv[1]), load(argv[2])))
     if argv[:1] in (["-h"], ["--help"]):
         print(__doc__.strip())
         sys.exit(0)
     sys.exit("usage: manifest-view.py <manifest>\n"
-             "       manifest-view.py --lock <manifest>\n"
              "       manifest-view.py --dropped <previous> <next>")
 
 

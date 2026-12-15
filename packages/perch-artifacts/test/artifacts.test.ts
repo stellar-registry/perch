@@ -9,7 +9,6 @@ import {
   contentAddress,
   decodeContract,
   deployment,
-  deploymentLock,
   deploymentPath,
   deploymentView,
   type Deployment,
@@ -18,6 +17,7 @@ import {
   vectorPath,
   type VectorName,
 } from '../src/index.js';
+import { deploymentLock } from '../src/view.js';
 
 const pkg = fileURLToPath(new URL('..', import.meta.url));
 const sources = JSON.parse(readFileSync(join(pkg, 'sources.json'), 'utf8')) as Record<string, string>;
@@ -87,6 +87,17 @@ describe('the view (scripts/manifest-view.py)', () => {
     extra.verifiers!.contracts['perch-other-verifier'] = m.verifiers!.contracts['perch-webauthn-verifier']!;
     expect(() => deploymentView(extra)).toThrow(/carries no tier-0 perch-other-verifier/);
     expect(() => deploymentView({ ...m, schema: 3 } as unknown as Deployment)).toThrow(/schema 3/);
+  });
+
+  it('reads a schema-2 contract as deployed, or marked install, and nothing else', () => {
+    const lock = deploymentLock(raw('testnet'));
+    for (const deploy of ['stateless', 'deployed', null]) {
+      const marked = structuredClone(lock) as unknown as { contracts: Record<string, { deploy: unknown }> };
+      marked.contracts['perch-account-factory']!.deploy = deploy;
+      expect(() => deploymentView(marked as unknown as Deployment), String(deploy)).toThrow(
+        /contracts\.perch-account-factory\.deploy is/,
+      );
+    }
   });
 
   it('comes out of the bin the packaged fetch-infra-wasm.sh calls', () => {

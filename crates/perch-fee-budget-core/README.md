@@ -4,6 +4,10 @@
 balance is below the low mark and filling to the target fits the remaining
 lifetime budget. The caller supplies no destination or amount.
 
+Amounts (`cap`, `spent`, `low`, `target`, the balance, and a refill's `amount`
+and `total`) are `u128` in the token's smallest units, wide enough for any
+non-negative SEP-41 `i128` amount.
+
 `proof/RefillProof.lean` verifies the actual Rust function extracted by Charon
 and Aeneas: accepted plans target registered F, add exactly their positive
 amount to spent, stay within cap, and fill to target before expiry. A trace

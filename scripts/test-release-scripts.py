@@ -12,7 +12,8 @@ and checks each stack wasm against the build that attested it, which released co
 (scripts/mainnet-plan.sh), what a mainnet publish sends and that its plan
 sends nothing (scripts/publish-wasm.sh), that a new name's first publish
 takes only an attested release, as the registry's manager, into the registry
-publish-plan computes (scripts/publish-first-release.sh), what a stack deploy sends and
+publish-plan computes, or on mainnet the derived one for a MAINNET_ALLOW
+contract (scripts/publish-first-release.sh), what a stack deploy sends and
 records (scripts/deploy-stack.sh), that a registry bootstrap fails on a
 refused submission and uses only attested wasm, by default the testnet
 deployment's (scripts/bootstrap-registry.sh), that npm-publish passes its
@@ -2244,8 +2245,8 @@ class PublishWasm(unittest.TestCase):
 
 
 # A `gh` for scripts/publish-first-release.sh: the tags, release assets,
-# attestations, repository variable, and release.yml pins FAKE_GH_STATE
-# holds. An attestation verifies only a hash it lists, and only for its own
+# attestations, variables ("<name>" or "<name>@<environment>"), and
+# release.yml pins FAKE_GH_STATE holds. An attestation verifies only a hash it lists, and only for its own
 # signer digest, source commit, ref and workflow.
 FAKE_GH = r"""#!/usr/bin/env python3
 import hashlib, json, os, shutil, sys
@@ -2256,10 +2257,11 @@ with open(os.environ["FAKE_GH_LOG"], "a") as f:
     f.write(json.dumps(args) + "\n")
 def opt(name):
     return args[args.index(name) + 1]
-if args[:3] == ["variable", "get", "PERCH_AUTHOR_ADDRESS"]:
-    if "author" not in state:
+if args[:2] == ["variable", "get"]:
+    key = args[2] + ("@" + opt("--env") if "--env" in args else "")
+    if key not in state["vars"]:
         sys.exit("HTTP 403")
-    print(state["author"])
+    print(state["vars"][key])
 elif args[0] == "api" and "/contents/.github/workflows/release.yml?ref=" in args[-1]:
     ref = args[-1].split("?ref=")[1]
     print("uses: stellar-registry/actions/.github/workflows/contract-release.yml@" + state["pins"][ref] + " # v2")
@@ -2298,6 +2300,8 @@ class PublishFirstRelease(unittest.TestCase):
     MANAGER = "G" + "M" * 55
     OTHER = "G" + "O" * 55
     AUTHOR = "C" + "U" * 55
+    MAINNET_AUTHOR = "C" + "V" * 55
+    MAINNET = ("--network", "mainnet", "--i-mean-mainnet")
 
     def setUp(self):
         self.repo = Repo()
@@ -2306,12 +2310,16 @@ class PublishFirstRelease(unittest.TestCase):
             shutil.copy(script, os.path.join(self.repo.dir, "scripts"))
         self.repo.write("crates/perch-smart-account/wasm/registry.path", REGISTRY_PATH_TEXT)
         self.repo.write(f"crates/{self.NAME}/Cargo.toml", f'[package]\nname = "{self.NAME}"\nversion = "1.2.0"\n')
-        self.repo.write("deployments/testnet.json", json.dumps({"rpc_url": "http://rpc.invalid"}))
+        for network in ("testnet", "mainnet"):
+            self.repo.write(f"deployments/{network}.json", json.dumps({"rpc_url": "http://rpc.invalid"}))
+        self.repo.write(".github/workflows/release-mainnet.yml",
+                        f'      MAINNET_ALLOW: "perch-a {self.NAME} perch-b"\n')
         self.repo.write(".github/workflows/release.yml", f"""\
             ALLOW='["{self.NAME}"]'
             uses: stellar-registry/actions/.github/workflows/contract-release.yml@{"e" * 40}
             """)
         self.registry = run(["python3", DERIVE_ID, "registry", PASSPHRASES["testnet"]], REPO).stdout.strip()
+        self.mainnet_registry = run(["python3", DERIVE_ID, "registry", PASSPHRASES["mainnet"]], REPO).stdout.strip()
         # A pending migration's recorded registry: any other contract id.
         self.old = run(["python3", DERIVE_ID, "content", self.registry, "00" * 32, PASSPHRASES["testnet"]],
                        REPO).stdout.strip()
@@ -2360,11 +2368,14 @@ class PublishFirstRelease(unittest.TestCase):
         with open(self.state_file, "w") as f:
             json.dump(state, f)
 
-    def set_gh(self, attested, author=AUTHOR, tags=None):
+    def set_gh(self, attested, author=AUTHOR, mainnet_author=MAINNET_AUTHOR, tags=None):
         state = {"assets": os.path.join(self.dir, "assets"), "attested": attested,
-                 "tags": {self.TAG: self.COMMIT} if tags is None else tags, "pins": {self.COMMIT: self.PIN}}
+                 "tags": {self.TAG: self.COMMIT} if tags is None else tags, "pins": {self.COMMIT: self.PIN},
+                 "vars": {}}
         if author:
-            state["author"] = author
+            state["vars"]["PERCH_AUTHOR_ADDRESS"] = author
+        if mainnet_author:
+            state["vars"]["PERCH_MAINNET_AUTHOR_ADDRESS@mainnet"] = mainnet_author
         with open(self.gh_state_file, "w") as f:
             json.dump(state, f)
 
@@ -2489,6 +2500,73 @@ class PublishFirstRelease(unittest.TestCase):
         self.assertEqual(receipt["address"],
                          run(["python3", DERIVE_ID, "content", self.old, self.hash, PASSPHRASES["testnet"]],
                              REPO).stdout.strip())
+
+    def test_an_author_other_than_the_variable_is_refused(self):
+        self.assertIn("is not stellar-registry/perch's variable PERCH_AUTHOR_ADDRESS",
+                      self.publish("--author", self.MAINNET_AUTHOR, check=False))
+
+    def test_mainnet_needs_its_confirmation(self):
+        self.assertIn("also needs --i-mean-mainnet", self.publish("--network", "mainnet", check=False))
+        self.assertIn("is for --network mainnet", self.publish("--i-mean-mainnet", check=False))
+        self.assertEqual(self.calls(), [])
+        self.assertEqual(self.calls(self.gh_log), [])
+
+    def test_a_mainnet_dry_run_publishes_into_the_derived_registry_as_the_mainnet_author(self):
+        before = self.state()
+        receipt, err = self.publish(*self.MAINNET)
+        self.assertEqual(self.sent(), [])
+        self.assertEqual(self.state(), before)
+        self.assertEqual((receipt["status"], receipt["registry"], receipt["author"], receipt["sha256"]),
+                         ("would publish", self.mainnet_registry, self.MAINNET_AUTHOR, self.hash))
+        self.assertIn("as release-mainnet.yml's mainnet-plan does", err)
+        self.assertIn("STELLAR_INCLUSION_FEE=10000", err)
+        self.assertIn(run(["python3", DERIVE_ID, "content", self.mainnet_registry, self.hash,
+                           PASSPHRASES["mainnet"]], REPO).stdout.strip(), err)
+        invoked = {c[c.index("--id") + 1] for c in self.calls() if c[:2] == ["contract", "invoke"]}
+        self.assertEqual(invoked, {self.mainnet_registry})
+        self.assertIn(["variable", "get", "PERCH_MAINNET_AUTHOR_ADDRESS", "-R", "stellar-registry/perch",
+                       "--env", "mainnet"], self.calls(self.gh_log))
+        verify = next(c for c in self.calls(self.gh_log) if c[:2] == ["attestation", "verify"])
+        for flag, value in self.attestation().items():
+            self.assertEqual(verify[verify.index(flag) + 1], value, flag)
+
+    def test_mainnet_takes_only_a_contract_release_mainnet_yml_publishes(self):
+        self.repo.write(".github/workflows/release-mainnet.yml", '      MAINNET_ALLOW: "perch-a perch-b"\n')
+        self.assertIn("is not in release-mainnet.yml's MAINNET_ALLOW", self.publish(*self.MAINNET, check=False))
+        self.assertEqual(self.calls(self.gh_log), [])
+
+    def test_mainnet_refuses_a_pending_migration(self):
+        self.repo.write("deployments/pending-registry.json",
+                        json.dumps({"mainnet": {"recorded": self.registry, "derived": self.mainnet_registry}}))
+        self.assertIn("declares a mainnet migration", self.publish(*self.MAINNET, check=False))
+        self.assertEqual(self.sent(), [])
+
+    def test_the_mainnet_author_is_an_argument_when_its_variable_is_unreadable(self):
+        self.set_gh(attested={self.hash: self.attestation()}, mainnet_author=None)
+        self.assertIn("pass its value as --author", self.publish(*self.MAINNET, check=False))
+        receipt, err = self.publish(*self.MAINNET, "--author", self.MAINNET_AUTHOR)
+        self.assertEqual(receipt["author"], self.MAINNET_AUTHOR)
+        self.assertIn("could not read stellar-registry/perch's mainnet environment variable", err)
+        self.set_gh(attested={self.hash: self.attestation()})
+        self.assertIn("is not stellar-registry/perch's mainnet environment variable",
+                      self.publish(*self.MAINNET, "--author", self.AUTHOR, check=False))
+
+    def test_a_mainnet_name_already_published_is_refused(self):
+        self.set_state(published={"perch-x@0.9.0": "ab" * 32})
+        self.assertIn("through mainnet's release workflow", self.publish(*self.MAINNET, check=False))
+        self.assertEqual(self.sent(), [])
+
+    def test_a_mainnet_dry_run_from_another_account_warns(self):
+        _, err = self.publish(*self.MAINNET, source="someone")
+        self.assertIn("--send would be refused", err)
+        self.assertEqual(self.sent(), [])
+
+    def test_release_mainnet_yml_lists_mainnet_allow_on_one_line(self):
+        # The script reads MAINNET_ALLOW from that line.
+        with open(RELEASE_MAINNET_YML) as f:
+            lines = re.findall(r'(?m)^ *MAINNET_ALLOW: *"(.*)"$', f.read())
+        self.assertEqual(len(lines), 1)
+        self.assertIn("perch-mldsa-verifier", lines[0].split())
 
     def test_release_yml_pins_the_signer_once(self):
         # The pin at a tag's commit is the attestation's signer digest.

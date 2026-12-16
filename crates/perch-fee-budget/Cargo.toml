@@ -1,7 +1,7 @@
 [package]
 name = "perch-fee-budget"
 description = "Shared fee-refill budgets: tops up a registered fee account from a treasury's allowance, within a lifetime cap the treasury agreed to"
-version = "0.1.0"
+version = "0.1.1"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true

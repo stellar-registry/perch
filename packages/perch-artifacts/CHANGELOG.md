@@ -4,6 +4,17 @@ All notable changes to this component are documented here. Contract versions
 are the on-chain wasm publishes and `perch-js` versions are the npm releases of
 `@stellar-registry/perch`; the format follows [Keep a Changelog](https://keepachangelog.com).
 
+## [0.4.0] - 2026-12-16
+
+### 🚀 Features
+
+- *(manifest)* Read every deployment manifest through its derived view
+
+### 💼 Other
+
+- *(review)* Keep schema-2 lock internal; accept only deploy install
+- *(test)* Refuse stored address or wasm in schema-2 manifests
+
 ## [0.3.2] - 2026-12-14
 
 ### 💼 Other

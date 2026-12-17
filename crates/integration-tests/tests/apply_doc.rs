@@ -40,13 +40,14 @@ fn apply_doc_installs_rules_and_stores_canonical_hash() {
     assert_eq!(client.applied_doc_hash(), Some(expected));
 
     // The document's two rules are installed. The constructor's admin rule
-    // (id 0) is the document's `admin` slot, so it is edited in place: its
-    // signer becomes the document's admin key and it keeps its id.
+    // (id 0) is any-contract (OZ `Default`) and the document's `admin` is
+    // self-admin (`CallContract(self)`): a scope change, so the document's
+    // admin replaces it under a new id.
     assert_eq!(client.get_context_rules_count(), 2);
     let installed = client.installed_rules();
     assert_eq!(installed.len(), 2);
-    assert_eq!(installed.get_unchecked(0).id, 0);
-    let admin = client.get_context_rule(&0);
+    assert!(client.try_get_context_rule(&0).is_err());
+    let admin = client.get_context_rule(&installed.get_unchecked(0).id);
     assert_eq!(admin.name, SString::from_str(&w.env, "admin"));
     assert_eq!(admin.policies.len(), 0); // policy-free admin path (INV-2)
     assert_ne!(admin.signers, w.admin_signers);
@@ -82,6 +83,8 @@ fn reapply_installs_exactly_the_new_rule_set() {
     let w = setup();
     let client = w.account_client();
     let first = apply_fixture(&w);
+    let ci_id = client.installed_rules().get_unchecked(1).id;
+    let admin_id = client.installed_rules().get_unchecked(0).id;
 
     // A second document: admin only — the ci grant is revoked wholesale.
     let doc2 = format!(
@@ -105,10 +108,11 @@ fn reapply_installs_exactly_the_new_rule_set() {
     assert_ne!(first, second);
     assert_eq!(client.applied_doc_hash(), Some(second));
     assert_eq!(client.get_context_rules_count(), 1);
-    // The ci grant (id 1) is gone; the admin slot is edited in place.
-    assert!(client.try_get_context_rule(&1).is_err());
+    // The ci grant is gone; the admin slot is edited in place.
+    assert!(client.try_get_context_rule(&ci_id).is_err());
     let installed = client.installed_rules();
     assert_eq!(installed.len(), 1);
+    assert_eq!(installed.get_unchecked(0).id, admin_id);
     let admin = client.get_context_rule(&installed.get_unchecked(0).id);
     assert_eq!(admin.name, SString::from_str(&w.env, "admin"));
     assert_eq!(admin.signers.len(), 1);

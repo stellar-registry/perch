@@ -59,9 +59,50 @@ fn ids(ids: &[&str]) -> String {
 
 const ADMIN: &str = r#"{"name":"admin","scope":{"type":"self-admin"},"principals":{"type":"all","signers":["owner"]}}"#;
 
+const ANY_CONTRACT_ADMIN: &str = r#"{"name":"admin","scope":{"type":"any-contract"},"principals":{"type":"all","signers":["owner"]}}"#;
+
 // ---------------------------------------------------------------------------
 // The constructor, signer order, and the check itself
 // ---------------------------------------------------------------------------
+
+/// A new account's admin rule is the any-contract admin rule: the
+/// constructor's stored rule manages the account, and the default document
+/// (its one any-contract `admin` rule) is an admin rule, keeps rule 0, and
+/// still manages the account.
+#[test]
+fn a_new_accounts_admin_rule_is_the_any_contract_admin_rule() {
+    let w = DeltaWorld::new();
+    let e = &w.env;
+    let client = PerchAccountClient::new(e, &w.delta);
+    let me = address(e, &w.delta).unwrap();
+    let stored = |client: &PerchAccountClient| {
+        client
+            .rule_set()
+            .get_unchecked(0)
+            .to_rule(e, &client.rule_signers())
+            .unwrap()
+    };
+    let rule = stored(&client);
+    assert!(matches!(rule.target, rule_eval::Target::AnyExcept(ref xs) if xs.is_empty()));
+    assert!(rule_eval::manages_account(&rule, &me));
+
+    let json = doc_json(
+        &[signer_json("owner", &w.keys[0])],
+        &[ANY_CONTRACT_ADMIN.into()],
+    );
+    let compiler = DocCompilerClient::new(e, &infra::perch_doc_compiler::address(e));
+    let compiled = compiler.compile_doc(&bytes(e, &json));
+    let doc = doc_of(e, &compiled.model.get_unchecked(0)).unwrap();
+    assert!(rule_eval::is_admin_rule(&doc.rules[0]));
+    assert!(perch_rule_eval::admin_declared(&doc));
+
+    client.apply_doc(&bytes(e, &json), &0, &None);
+    let installed = client.installed_rules();
+    assert_eq!(installed.len(), 1);
+    assert_eq!(installed.get_unchecked(0).id, 0);
+    assert!(rule_eval::manages_account(&stored(&client), &me));
+    check(e, &w.delta).unwrap();
+}
 
 #[test]
 fn the_constructor_stores_its_admin_rule() {
@@ -70,7 +111,26 @@ fn the_constructor_stores_its_admin_rule() {
     assert_eq!(c.rules, 1);
     let client = PerchAccountClient::new(&w.env, &w.delta);
     let admin = client.rule_set().get_unchecked(0);
-    assert_eq!(admin.contract(), w.delta);
+    // The any-contract admin rule: no contract (the sentinel), every
+    // contract but the recovery contracts (none before a document), every
+    // function but the excluded ones.
+    assert_eq!(
+        admin.contract(),
+        perch_rule_eval::convert::host_address(&w.env, &perch_rule_eval::NO_CONTRACT).unwrap()
+    );
+    assert!(admin.any_contract());
+    let perch_rule_eval::StoredFunctions::AnyContract(contracts, functions) = &admin.1 else {
+        panic!("an any-contract rule");
+    };
+    assert!(contracts.is_empty());
+    assert_eq!(
+        functions.len() as usize,
+        rule_eval::any_contract_excluded_functions().len()
+    );
+    assert_eq!(
+        client.installed_rules().get_unchecked(0).context_type,
+        perch_account_types::ContextRuleType::Default
+    );
     assert_eq!(admin.signers(), soroban_sdk::vec![&w.env, 0u32]);
     assert_eq!(
         client.rule_signers(),

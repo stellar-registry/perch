@@ -457,7 +457,12 @@ fn signer_json(s: &ESigner) -> J {
 fn rule_json(r: &ERule) -> J {
     let names = |fs: &[Vec<u8>]| fs.iter().map(hex::encode).collect::<Vec<_>>();
     json!({
-        "contract": hex::encode(&r.contract),
+        // rule-core's vector encoding: one contract as its bare hex, every
+        // contract but a list as `{"any_except": [...]}`.
+        "contract": match &r.target {
+            rule_eval::Target::Contract(c) => json!(hex::encode(c)),
+            rule_eval::Target::AnyExcept(xs) => json!({"any_except": names(xs)}),
+        },
         "functions": match &r.functions {
             Functions::Only(fs) => json!({"only": names(fs)}),
             Functions::AnyExcept(fs) => json!({"any_except": names(fs)}),

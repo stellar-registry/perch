@@ -84,6 +84,13 @@ export class RuleBuilder {
 
   constructor(private readonly name: string) {}
 
+  /** Every contract but the document's recovery contracts, the account
+   *  included: the any-contract shape of the admin rule. */
+  anyContract(): this {
+    this._scope = { type: 'any-contract' };
+    return this;
+  }
+
   selfAdmin(): this {
     this._scope = { type: 'self-admin' };
     return this;
@@ -141,7 +148,7 @@ export class RuleBuilder {
 
   /** @internal */
   toWire(): Rule {
-    if (!this._scope) throw new Error(`rule "${this.name}": scope not set (call selfAdmin/callContract)`);
+    if (!this._scope) throw new Error(`rule "${this.name}": scope not set (call selfAdmin/anyContract/callContract)`);
     if (!this._principals) throw new Error(`rule "${this.name}": principals not set (call signedBy/signedByThreshold/selfAuthenticating)`);
     const r: Record<string, unknown> = {
       name: this.name,

@@ -14,7 +14,7 @@
 
 use alloc::vec::Vec;
 
-use rule_eval::{AuthRoot, Cap, Cond, Functions, Rule, Signer, SpendEntry, SpendRecord};
+use rule_eval::{AuthRoot, Cap, Cond, Functions, Rule, Signer, SpendEntry, SpendRecord, Target};
 use soroban_facade::{xdr::address_xdr, Val};
 
 /// Whether `v` is the symbol `name`.
@@ -119,6 +119,15 @@ pub(crate) fn each<T>(v: &Val, f: impl Fn(&Val) -> Option<T>) -> Option<Vec<T>> 
     Some(out)
 }
 
+/// `perch_rule_eval::NO_CONTRACT`: the `ScAddress` XDR of the contract whose
+/// id is all zeros, the first field of a stored rule on every contract but a
+/// list.
+const NO_CONTRACT: [u8; 36] = {
+    let mut x = [0u8; 36];
+    x[3] = 1;
+    x
+};
+
 /// A `StoredRule` (`mirror::rule`), its signers read from `table`, the
 /// signer table of the record holding it: `None` for any other value, one
 /// holding more than one cap, or one naming a position past the table.
@@ -134,9 +143,17 @@ pub fn rule(v: &Val, table: &[Signer]) -> Option<Rule> {
         [c] => Some(cap(c)?),
         _ => return None,
     };
+    let contract = address(contract)?;
+    let (target, functions) = match functions(functions_v)? {
+        (Some(excluded), functions) if contract == NO_CONTRACT => {
+            (Target::AnyExcept(excluded), functions)
+        }
+        (Some(_), _) => return None,
+        (None, functions) => (Target::Contract(contract), functions),
+    };
     Some(Rule {
-        contract: address(contract)?,
-        functions: functions(functions_v)?,
+        target,
+        functions,
         conds: each(conds, cond)?,
         signers: each(signers, |p| {
             let at = usize::try_from(u32_of(p)?).ok()?;
@@ -185,15 +202,16 @@ pub(crate) fn cap(v: &Val) -> Option<Cap> {
     })
 }
 
-/// A `StoredFunctions`.
-fn functions(v: &Val) -> Option<Functions> {
-    let (name, [list]) = variant(v)? else {
-        return None;
-    };
-    let names = each(list, symbol)?;
-    match name {
-        b"AnyExcept" => Some(Functions::AnyExcept(names)),
-        b"Only" => Some(Functions::Only(names)),
+/// A `StoredFunctions`: the functions, and for `AnyContract` the contracts
+/// its rule's target leaves out (`mirror::rule`).
+fn functions(v: &Val) -> Option<(Option<Vec<Vec<u8>>>, Functions)> {
+    match variant(v)? {
+        (b"AnyExcept", [list]) => Some((None, Functions::AnyExcept(each(list, symbol)?))),
+        (b"Only", [list]) => Some((None, Functions::Only(each(list, symbol)?))),
+        (b"AnyContract", [excluded, list]) => Some((
+            Some(each(excluded, address)?),
+            Functions::AnyExcept(each(list, symbol)?),
+        )),
         _ => None,
     }
 }

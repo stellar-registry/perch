@@ -11,9 +11,10 @@
 //!   part of a policy document rule-eval's lowering reads. [`doc_of`] reads
 //!   it as a `Doc`; with the `ir` feature, [`model_of`] builds it from a
 //!   validated `perch_ir::PolicyDoc`.
-//! - [`admin_survives`], [`admin_declared`] and [`guarded`]: the account's
-//!   anti-brick checks and its signer-sufficiency invariant, on rule-eval's
-//!   rules and document.
+//! - [`admin_survives`], [`admin_declared`], [`any_contract_admin`] and
+//!   [`guarded`]: the account's anti-brick checks, the any-contract rule's
+//!   admin shape, and its signer-sufficiency invariant, on rule-eval's rules
+//!   and document.
 //!
 //! Its tests check the mirrors round-trip and, in `perch-integration-tests`
 //! (`tests/perch_rule_eval.rs`), that `rule_eval::lower(doc_of(model_of(d)))`
@@ -32,7 +33,7 @@ pub mod mirror;
 mod model;
 mod stored;
 
-pub use admin::{admin_declared, admin_survives, guarded};
+pub use admin::{admin_declared, admin_survives, any_contract_admin, guarded};
 pub use model::{
     doc_of, doc_of_in, CompiledModel, ModelArg, ModelCap, ModelPred, ModelPrincipals,
     ModelRecovery, ModelRule, ModelScope, ModelSigner, ModelZk,
@@ -41,5 +42,5 @@ pub use model::{
 pub use model::{model_of, ModelError};
 pub use stored::{
     StoredAuthRoot, StoredCap, StoredCond, StoredEntry, StoredFunctions, StoredRecord, StoredRule,
-    StoredVal,
+    StoredVal, NO_CONTRACT,
 };

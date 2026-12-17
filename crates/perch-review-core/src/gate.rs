@@ -354,7 +354,8 @@ pub struct Chosen {
     pub grant: Option<u32>,
     pub capped: bool,
     /// The rule's contract, as its `SCAddress` XDR: for a capped rule, the
-    /// token its cap counts.
+    /// token its cap counts; for a rule on every contract but a list (an
+    /// any-contract admin rule), the account.
     pub contract: Vec<u8>,
     /// The record's `name`, as stored (a Soroban string's bytes).
     pub name: Option<Vec<u8>>,
@@ -636,7 +637,13 @@ fn review_rules(
                     id: *id,
                     grant: found.grant,
                     capped: rule.cap.is_some(),
-                    contract: rule.contract.clone(),
+                    contract: match &rule.target {
+                        rule_eval::Target::Contract(c) => c.clone(),
+                        // The any-contract admin rule names no contract
+                        // (its stored contract is the `NO_CONTRACT`
+                        // sentinel): reported as the account.
+                        rule_eval::Target::AnyExcept(_) => r.account.clone(),
+                    },
                     name: match vec_of(found.record).and_then(|r| r.get(1)) {
                         Some(Val::String(n)) => Some(n.clone()),
                         _ => None,

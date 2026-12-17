@@ -954,6 +954,59 @@
               ]
             }
           }
+        },
+        {
+          "if": {
+            "properties": {
+              "scope": {
+                "properties": {
+                  "type": {
+                    "const": "any-contract"
+                  }
+                }
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "functions"
+                  ]
+                },
+                {
+                  "required": [
+                    "args"
+                  ]
+                },
+                {
+                  "required": [
+                    "not-after-ledger"
+                  ]
+                },
+                {
+                  "required": [
+                    "cap"
+                  ]
+                },
+                {
+                  "required": [
+                    "auth-root"
+                  ]
+                }
+              ]
+            },
+            "properties": {
+              "principals": {
+                "properties": {
+                  "type": {
+                    "const": "all"
+                  }
+                }
+              }
+            }
+          }
         }
       ],
       "description": "A single policy rule: who (`principals`) may do what (`functions`, `args`) where (`scope`) until when (`not-after-ledger`), with an optional cumulative spend `cap`.",
@@ -1058,6 +1111,20 @@
             "type"
           ],
           "title": "Self-admin scope",
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Every contract except the document's recovery contracts (its controller, and its ZK factor's adapter and pool), the account itself included, and every function except the guardian approvals and token-admin functions: the any-contract shape of the account's admin rule. Only an admin rule may have it (`all` principals, no functions, args, not-after-ledger, cap or auth-root), and a grant document refuses it.",
+          "properties": {
+            "type": {
+              "const": "any-contract"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "title": "Any-contract scope",
           "type": "object"
         }
       ],
@@ -1187,7 +1254,10 @@
                 "scope": {
                   "properties": {
                     "type": {
-                      "const": "self-admin"
+                      "enum": [
+                        "self-admin",
+                        "any-contract"
+                      ]
                     }
                   },
                   "required": [
@@ -1227,7 +1297,7 @@
       "type": "array"
     },
     "signers": {
-      "description": "Declared signers that rules reference by id. At most MAX_DOC_SIGNERS in an account document (one with a self-admin rule or a recovery member) and MAX_GRANT_SIGNERS in a grant document (the compiler's per-document signer caps). The canonical-byte budget is a separate aggregate bound the schema cannot express — see `docs/schema.md`.",
+      "description": "Declared signers that rules reference by id. At most MAX_DOC_SIGNERS in an account document (one with an admin rule, self-admin or any-contract, or a recovery member) and MAX_GRANT_SIGNERS in a grant document (the compiler's per-document signer caps). The canonical-byte budget is a separate aggregate bound the schema cannot express — see `docs/schema.md`.",
       "items": {
         "$ref": "#/$defs/signerDecl"
       },

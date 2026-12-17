@@ -97,7 +97,9 @@ export interface ApplyCallbacks {
 }
 
 export interface ApplyOptions {
-  /** The rule that authorizes `apply_doc`. Default: `admin`, self-admin. */
+  /** The rule that authorizes `apply_doc`. Default: the installed `admin`
+   *  rule, self-admin or any-contract (the account's constructor installs
+   *  the any-contract one). */
   rule?: RuleRef;
   /** `apply_doc`'s `approval_valid_until` (a `Protected` reconfiguration's
    *  approval freshness bound). Default 0. */
@@ -125,7 +127,13 @@ export interface ApplyOperation {
   abort(): void;
 }
 
-const ADMIN: RuleRef = { name: 'admin', scope: { type: 'self-admin' } };
+/** The account's `admin` rule: self-admin when it has one, else any-contract. */
+function adminRef(snapshot: Snapshot): RuleRef {
+  const selfAdmin = snapshot.configuration.rules.some(
+    (r) => !r.recovery && r.name === 'admin' && r.contract === snapshot.account,
+  );
+  return { name: 'admin', scope: selfAdmin ? { type: 'self-admin' } : { type: 'any-contract' } };
+}
 
 /** Reads of the revision after a confirmed apply before giving up. */
 const FINAL_READ_ATTEMPTS = 3;
@@ -163,7 +171,7 @@ export function applyDocument(
     }
     checkDocumentCapabilities(doc, snapshot.capabilities);
     checkLimits(doc, snapshot.limits);
-    const selection = selectRules(snapshot, options.rule ?? ADMIN);
+    const selection = selectRules(snapshot, options.rule ?? adminRef(snapshot));
     const steps = await backend.plan({
       canonical,
       docHash: hash,

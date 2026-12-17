@@ -8,7 +8,10 @@
 import { PerchError, RuleNotFound } from './errors.js';
 import type { InstalledRule, Snapshot } from './snapshot.js';
 
-export type RuleScope = { type: 'self-admin' } | { type: 'contract'; address: string };
+export type RuleScope =
+  | { type: 'self-admin' }
+  | { type: 'any-contract' }
+  | { type: 'contract'; address: string };
 
 /** One contract call in host authorization preorder, root first. This client
  * screening does not authenticate the tree or replace the on-chain checks. */
@@ -32,14 +35,20 @@ export interface RuleSelection {
   ruleIds: number[];
 }
 
-function scopeAddress(snapshot: Snapshot, scope: RuleScope): string {
-  return scope.type === 'self-admin' ? snapshot.account : scope.address;
+/** The contract an installed rule of `scope` names, or null for an
+ *  any-contract rule, which names none (OZ's `Default`). */
+function scopeAddress(snapshot: Snapshot, scope: RuleScope): string | null {
+  switch (scope.type) {
+    case 'self-admin': return snapshot.account;
+    case 'any-contract': return null;
+    case 'contract': return scope.address;
+  }
 }
 
 function find(snapshot: Snapshot, ref: RuleRef): InstalledRule {
   const contract = scopeAddress(snapshot, ref.scope);
   const rule = snapshot.configuration.rules.find((r) => !r.recovery && r.name === ref.name && r.contract === contract);
-  if (!rule) throw new RuleNotFound(ref.name, contract);
+  if (!rule) throw new RuleNotFound(ref.name, contract ?? 'any contract');
   return rule;
 }
 

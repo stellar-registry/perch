@@ -187,7 +187,8 @@ export class SimAccount {
     const doc = parsePolicyDocJson(new TextDecoder().decode(canonical));
     const keys = new Map(doc.signers.map((s) => [s.id, s]));
     return doc.rules.map((r) => {
-      const contract = r.scope.type === 'self-admin' ? this.account : r.scope.address;
+      const contract = r.scope.type === 'self-admin' ? this.account
+        : r.scope.type === 'any-contract' ? null : r.scope.address;
       const signers: SignerKey[] = ('signers' in r.principals ? r.principals.signers : []).map((id) => {
         const s = keys.get(id)! as { verifier: string; key: string };
         return { kind: 'external', verifier: s.verifier, key: Uint8Array.from(Buffer.from(s.key, 'hex')) };
@@ -214,7 +215,9 @@ export class SimAccount {
     for (const id of ids) {
       const rule = this.rules.find((r) => r.id === id);
       if (!rule) throw authError(3000);
-      if (rule.contract !== invoked) throw new ChainError('rule does not scope to the invoked contract');
+      // An any-contract rule (null) is on every contract; the sim names no
+      // recovery contracts it leaves out.
+      if (rule.contract !== null && rule.contract !== invoked) throw new ChainError('rule does not scope to the invoked contract');
       for (const s of rule.signers) {
         if (s.kind !== 'external') continue;
         signatures.push({ signer: s, signature: signWith(s.key, signingDigest(this.account, signaturePayload, ids)) });

@@ -66,11 +66,16 @@ pub fn external_signer(verifier: &str, key: &[u8]) -> Result<ScVal> {
     ])
 }
 
-/// The `ContextRuleType::CallContract(addr)` ScVal — the one rule-context shape
-/// this pipeline uses. Shared by the write path (install-rule) and the read
-/// path (verify) so both encode the context identically by construction.
+/// The `ContextRuleType::CallContract(addr)` ScVal: the context of a rule
+/// scoped to one contract, the self-admin rule's with the account's address.
 pub fn call_contract_context(addr: &str) -> Result<ScVal> {
     scv::vec(vec![scv::sym("CallContract")?, scv::address(addr)?])
+}
+
+/// The `ContextRuleType::Default` ScVal: the any-contract admin rule's
+/// context.
+pub fn default_context() -> Result<ScVal> {
+    scv::vec(vec![scv::sym("Default")?])
 }
 
 /// The `Signer::Delegated(addr)` ScVal — an address (G… or C…) the host

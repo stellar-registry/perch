@@ -64,12 +64,15 @@ function authRoot(v: unknown): AuthRoot | null {
 
 function rule(r: Record<string, unknown>): InstalledRule {
   const ctx = r.context_type as Enum;
-  if (ctx.tag !== 'CallContract') throw new Error(`rule ${String(r.id)}: unexpected context type ${ctx.tag}`);
+  // `Default` is the any-contract admin rule, which names no contract.
+  if (ctx.tag !== 'CallContract' && ctx.tag !== 'Default') {
+    throw new Error(`rule ${String(r.id)}: unexpected context type ${ctx.tag}`);
+  }
   return {
     id: Number(r.id),
     recovery: Boolean(r.recovery),
     name: String(r.name),
-    contract: String(ctx.values?.[0]),
+    contract: ctx.tag === 'Default' ? null : String(ctx.values?.[0]),
     validUntil: opt(r.valid_until as number | undefined),
     authRoot: Object.hasOwn(r, 'auth_root') ? authRoot(r.auth_root) : undefined,
     signers: (r.signers as Enum[]).map(signer),

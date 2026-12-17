@@ -17,7 +17,8 @@ use std::io::Write as _;
 use std::process::{Command, Stdio};
 
 use perch_ir::{PolicyDoc, Scope};
-use rule_eval::{Cond, Functions, Rule, Signer, Val};
+use rule_eval::{Cond, Functions, Rule, Signer, Target, Val};
+use soroban_sdk::xdr::{Limits, ScAddress, WriteXdr};
 
 // --- z3 driver ----------------------------------------------------------------
 
@@ -83,7 +84,8 @@ const ACCOUNT: [u8; 0] = [];
 /// One document rule and the rule-eval rule it lowers to.
 pub struct LoweredRule {
     pub name: String,
-    /// The document rule's scope contract, `None` for a self-admin rule.
+    /// The document rule's scope contract, `None` for a self-admin or
+    /// any-contract rule.
     pub contract: Option<String>,
     pub rule: Rule,
 }
@@ -109,7 +111,7 @@ pub fn lowered(doc: &PolicyDoc) -> Vec<LoweredRule> {
             name: r.name.clone(),
             contract: match &r.scope {
                 Scope::Contract(c) => Some(c.address.clone()),
-                Scope::SelfAdmin(_) => None,
+                Scope::SelfAdmin(_) | Scope::AnyContract(_) => None,
             },
             rule,
         })
@@ -190,12 +192,22 @@ impl Encoder {
     }
 
     /// The SMT Bool term for `rule_eval::rule_allows(rule, ctx, signers)` on
-    /// the symbolic invocation: a contract call to the rule's contract, its
-    /// function matched, every condition holding on its arguments, and at
-    /// least the rule's threshold of its distinct signers authenticated.
+    /// the symbolic invocation: a contract call to a contract the rule's
+    /// target matches, its function matched, every condition holding on its
+    /// arguments, and at least the rule's threshold of its distinct signers
+    /// authenticated.
     pub fn rule_allows(&mut self, rule: &Rule) -> String {
-        let contract = self.addr_id(&rule.contract);
-        let mut conj = vec!["ctx_call".to_string(), format!("(= contract {contract})")];
+        let target = match &rule.target {
+            Target::Contract(c) => format!("(= contract {})", self.addr_id(c)),
+            Target::AnyExcept(xs) => {
+                let named: Vec<String> = xs
+                    .iter()
+                    .map(|x| format!("(= contract {})", self.addr_id(x)))
+                    .collect();
+                format!("(not {})", disj(&named))
+            }
+        };
+        let mut conj = vec!["ctx_call".to_string(), target];
         conj.push(match &rule.functions {
             Functions::AnyExcept(xs) => {
                 let named: Vec<String> = xs
@@ -372,6 +384,15 @@ fn conj_term(parts: &[String]) -> String {
     }
 }
 
+/// Whether two targets are the same contracts, written the same way.
+fn same_target(p: &Target, q: &Target) -> bool {
+    match (p, q) {
+        (Target::Contract(x), Target::Contract(y)) => x == y,
+        (Target::AnyExcept(x), Target::AnyExcept(y)) => x == y,
+        _ => false,
+    }
+}
+
 fn disj(parts: &[String]) -> String {
     match parts.len() {
         0 => "false".into(),
@@ -443,23 +464,30 @@ pub struct OnlyCallsViolation {
 
 /// Intent conformance: on `contract`, can any rule authorize a function
 /// outside `allowed`? An empty result **proves** the policy can only ever
-/// call `allowed` on that contract. Rules scoped elsewhere are ignored;
-/// a function-unrestricted rule on the contract is always a violation.
+/// call `allowed` on that contract. Any-contract rules participate unless
+/// their target excludes it. Rules scoped elsewhere are ignored.
+///
+/// # Panics
+/// Panics if `contract` is not a C-address, or `doc` cannot be [`lowered`].
 #[must_use]
 pub fn only_calls(doc: &PolicyDoc, contract: &str, allowed: &[String]) -> Vec<OnlyCallsViolation> {
+    let contract = ScAddress::Contract(contract.parse().expect("a contract address"))
+        .to_xdr(Limits::none())
+        .expect("a contract address encodes as XDR");
     let mut violations = Vec::new();
     for l in lowered(doc) {
-        if l.contract.as_deref() != Some(contract) {
+        if !rule_eval::target_match(&l.rule.target, &contract) {
             continue;
         }
         let mut enc = Encoder::new();
         let allow = enc.rule_allows_in(&l.rule);
+        let address = enc.addr_id(&contract);
         let outside: Vec<String> = allowed
             .iter()
             .map(|f| format!("(not (= fn_name {}))", smt_string(f.as_bytes())))
             .collect();
         let script = format!(
-            "{}(assert {allow})\n(assert {})\n(check-sat)\n{}",
+            "{}(assert {allow})\n(assert (= contract {address}))\n(assert {})\n(check-sat)\n{}",
             enc.declarations(),
             conj_term(&outside),
             enc.witness_query()
@@ -475,13 +503,13 @@ pub fn only_calls(doc: &PolicyDoc, contract: &str, allowed: &[String]) -> Vec<On
     violations
 }
 
-/// Which contract-scoped rules can authorize calling `function`? `Sat`
-/// verdicts carry a witness invocation.
+/// Which contract-scoped or any-contract rules can authorize calling
+/// `function`? `Sat` verdicts carry a witness invocation.
 #[must_use]
 pub fn can_call(doc: &PolicyDoc, function: &str) -> Vec<RuleLiveness> {
     let mut out = Vec::new();
     for l in lowered(doc) {
-        if l.contract.is_none() {
+        if matches!(&l.rule.target, Target::Contract(c) if c.as_slice() == ACCOUNT) {
             continue;
         }
         let mut enc = Encoder::new();
@@ -533,7 +561,7 @@ pub fn narrows(parent: &PolicyDoc, child: &PolicyDoc) -> Vec<WideningFinding> {
             findings.push(WideningFinding::AddedRule { rule: c.name });
             continue;
         };
-        if p.rule.contract != c.rule.contract {
+        if !same_target(&p.rule.target, &c.rule.target) {
             findings.push(WideningFinding::ScopeChanged { rule: c.name });
             continue;
         }

@@ -758,7 +758,7 @@ impl World {
     }
 
     /// `execute(target, protected, [account])` signed by `key` via the
-    /// admin rule (the self-scoped rule authorizes calls on the account).
+    /// admin rule (which authorizes calls on the account).
     fn execute(&self, a: &Acct, key: &SoftPasskey) -> bool {
         let fn_name = Symbol::new(&self.env, "protected");
         let args: Vec<Val> = vec![&self.env, a.address.clone().into_val(&self.env)];
@@ -5098,7 +5098,7 @@ fn exact_root_wasm_game_and_cap_costs() {
     let bytes = Bytes::from_slice(e, perch_ir::canonical_json(&doc).as_bytes());
     assert!(w.try_apply(&a, &a.owner, &bytes, 0));
     report("exact root: apply game grant", e);
-    assert_eq!(w.account(&a).capabilities().interface_version, 4);
+    assert_eq!(w.account(&a).capabilities().interface_version, 5);
     let ids = [w.rule_id(&a.address, "game"), w.rule_id(&a.address, "pay")];
     for win in [false, true] {
         let mut root = w.invocation(

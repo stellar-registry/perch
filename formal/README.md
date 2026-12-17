@@ -96,6 +96,7 @@ just drt          # Rust side + Lean side over the same vectors and fixtures
 # or directly:
 cd formal && lake exe drt ../testdata/eval/eval-vectors.json \
   ../testdata/ci-publish*.canonical.json ../testdata/auth-root.canonical.json \
+  ../testdata/any-contract.canonical.json \
   --recovery ../testdata/recovery/config-*.canonical.json
 ```
 

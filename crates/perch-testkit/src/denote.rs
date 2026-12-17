@@ -116,6 +116,33 @@ fn read(e: &Env, me: &[u8], program: &RpnProgram) -> Option<Reading> {
     Some(out)
 }
 
+/// The `rule_eval::Rule` an any-contract admin rule for `signers`, last valid
+/// at `valid_until`, enforces on an account whose document's recovery
+/// configuration names `recovery_contracts`: every contract but those, every
+/// function but `rule_eval::any_contract_excluded_functions`, and every
+/// signer required. No policy attaches to it, so its record (OZ's `Default`)
+/// says all of it but the contracts it leaves out. `None` when a signer has
+/// no rule-eval form.
+#[must_use]
+pub fn denote_any_contract(
+    e: &Env,
+    signers: &SVec<Signer>,
+    valid_until: Option<u32>,
+    recovery_contracts: &[Vec<u8>],
+) -> Option<rule_eval::Rule> {
+    Some(rule_eval::Rule {
+        target: rule_eval::Target::AnyExcept(recovery_contracts.to_vec()),
+        functions: rule_eval::Functions::AnyExcept(rule_eval::any_contract_excluded_functions()),
+        conds: Vec::new(),
+        signers: perch_rule_eval::convert::signers(e, signers)?,
+        threshold: signers.len(),
+        cap: None,
+        valid_until,
+        auth_root: None,
+        generation: None,
+    })
+}
+
 /// The `rule_eval::Rule` that `rule`, installed on the account `me`,
 /// enforces, or `None` when its program is outside the fragment Perch's
 /// lowering emits or one of its addresses has no rule-eval form. The rule
@@ -163,7 +190,7 @@ pub fn denote(e: &Env, me: &Address, rule: &Installed) -> Option<rule_eval::Rule
         }
     });
     Some(rule_eval::Rule {
-        contract: address(e, &rule.contract)?,
+        target: rule_eval::Target::Contract(address(e, &rule.contract)?),
         functions,
         conds,
         signers: rule_signers,

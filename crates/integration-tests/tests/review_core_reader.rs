@@ -20,7 +20,9 @@
 use perch_review_core::stored;
 use perch_review_core::witness::rule_eq;
 use perch_rule_eval::{convert, mirror, StoredRecord, StoredRule};
-use rule_eval::{AuthRoot, Cap, Cond, Functions, Rule, Signer, SpendEntry, SpendRecord, Val};
+use rule_eval::{
+    AuthRoot, Cap, Cond, Functions, Rule, Signer, SpendEntry, SpendRecord, Target, Val,
+};
 use soroban_facade::{xdr, Val as FVal};
 use soroban_sdk::testutils::Address as _;
 use soroban_sdk::xdr::ToXdr;
@@ -98,9 +100,16 @@ fn gen_signer(r: &mut Rng, p: &Pools) -> Signer {
 
 fn gen_rule(r: &mut Rng, p: &Pools) -> Rule {
     let names = |r: &mut Rng| (0..r.below(3)).map(|_| r.pick(&NAMES).to_vec()).collect();
+    // One in four on every contract but a list, with the one form of
+    // functions such a rule is stored with.
+    let any_contract = r.below(4) == 0;
     Rule {
-        contract: r.pick(&p.addresses),
-        functions: if r.below(2) == 0 {
+        target: if any_contract {
+            Target::AnyExcept((0..r.below(3)).map(|_| r.pick(&p.addresses)).collect())
+        } else {
+            Target::Contract(r.pick(&p.addresses))
+        },
+        functions: if !any_contract && r.below(2) == 0 {
             Functions::Only(names(r))
         } else {
             Functions::AnyExcept(names(r))

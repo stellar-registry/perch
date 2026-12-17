@@ -168,7 +168,8 @@ pub struct CapConstraint {
     pub period_ledgers: u32,
 }
 
-/// Where a rule applies. Tagged with `"type"`: `"contract"` or `"self-admin"`.
+/// Where a rule applies. Tagged with `"type"`: `"contract"`, `"self-admin"`
+/// or `"any-contract"`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Scope {
     /// Calls into one specific contract.
@@ -176,6 +177,14 @@ pub enum Scope {
     /// Administrative operations on the smart account itself
     /// (signer/rule changes, upgrades).
     SelfAdmin(SelfAdminScope),
+    /// Calls into every contract except the contracts the document's
+    /// `recovery` member names (its controller, and its ZK factor's adapter
+    /// and pool), the account itself included, of every function except the
+    /// guardian approvals and token-admin functions. It is a shape of the
+    /// account's admin rule: an account document's `any-contract` rule must
+    /// be one (`all` principals and no other limit), and a grant document
+    /// refuses it.
+    AnyContract(AnyContractScope),
 }
 
 impl Scope {
@@ -183,6 +192,18 @@ impl Scope {
     #[must_use]
     pub fn self_admin() -> Scope {
         Scope::SelfAdmin(SelfAdminScope {})
+    }
+
+    /// Convenience constructor for the `any-contract` scope.
+    #[must_use]
+    pub fn any_contract() -> Scope {
+        Scope::AnyContract(AnyContractScope {})
+    }
+
+    /// Whether this is an admin-rule scope: `self-admin` or `any-contract`.
+    #[must_use]
+    pub fn is_admin(&self) -> bool {
+        matches!(self, Scope::SelfAdmin(_) | Scope::AnyContract(_))
     }
 
     /// Convenience constructor for a `contract` scope.
@@ -207,6 +228,11 @@ pub struct ContractScope {
 /// `type` tag; [`crate::parse`] rejects any extra sibling field beside it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SelfAdminScope {}
+
+/// Payload of [`Scope::AnyContract`], an empty struct for the same reason as
+/// [`SelfAdminScope`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AnyContractScope {}
 
 /// Who a rule authorizes. Tagged with `"type"`: `"all"`, `"threshold"`, or
 /// `"self-authenticating"`.

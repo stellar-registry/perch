@@ -76,7 +76,7 @@ account built without recovery support cannot enroll in place.
 | --- | --- |
 | account | A perch smart account built with this spec's recovery support. Always a contract (`C...`) address. |
 | `L` | The current ledger sequence, `e.ledger().sequence()`. All timing is in ledger counts. |
-| owner authorization | The account authorizing through any of its ordinary context rules (in practice the self-admin rule), via `__check_auth`. Never the recovery rule. |
+| owner authorization | The account authorizing through any of its ordinary context rules (in practice the admin rule, self-admin or any-contract), via `__check_auth`. Never the recovery rule. |
 | recovery rule | The zero-signer context rule the account installs while recovery is enrolled. Its only policy is the controller, and it authorizes only a completion (§6.3 T5, §10). |
 | controller | The constructorless, immutable recovery-controller instance named by the applied document's `recovery.controller`. |
 | condition | The enrolled mode's evidence requirement over a given statement (§5). |
@@ -972,7 +972,8 @@ role; a document rule by its name and compiled scope (context type)**:
   thief who holds the owner key therefore cannot brick compromise recovery
   by deleting a baseline rule that later expires — the completion drops it
   deterministically. The anti-brick check (§3.5, §7.3) keeps this from ever
-  stranding the account: a policy-free self-admin rule that carries any
+  stranding the account: a policy-free admin rule (self-admin or
+  any-contract) that carries any
   `not-after-ledger` — already past or still in the future — does **not**
   count as the surviving admin rule, so a document whose only admin rule is
   bounded is refused outright rather than installed and later dropped into a
@@ -1619,7 +1620,7 @@ the deployed contract (`apply_doc.rs::piecemeal_mutation_entry_points_do_not_exi
 
 | Contract | Entry point | Authorization |
 | --- | --- | --- |
-| Account | `__constructor(admin_signers)` | Deploy time only. Installs rule 0, `admin`, scoped to the account, with the given signers. |
+| Account | `__constructor(admin_signers)` | Deploy time only. Installs rule 0, `admin`, with the given signers: the any-contract admin rule (OZ `Default`), on every contract but the recovery contracts and every function but the six excluded ones (`submit_guardian`, `approve_change`, `mint`, `clawback`, `set_admin`, `set_authorized`). An account built before that rule has the self-admin rule there, scoped to the account. |
 | Account | `__check_auth` | Reserved names (rule 1), then the freeze (§9), then OZ `do_check_auth`. The order does not matter for security: each step only refuses. |
 | Account | `apply_doc(doc_json, approval_valid_until, expected_revision)` | Owner authorization, or the recovery rule (completion only); refused with `StaleRevision` when `expected_revision` is set and the account is at another configuration revision. Then, in order: compile (`Compiler(..)` errors), `AdminLockout`, `RevokedCredential`, `ZkFactorChangedInPlace`, `EnrollmentReused`, the controller's `rcv_sync` (`Recovery(..)` errors), rule reconciliation, leaf insertion, completion effects. Emits `DocApplied`. |
 | Account | `execute(target, fn, args)` | Owner authorization; reserved names refused |

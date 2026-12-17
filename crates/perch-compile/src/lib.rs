@@ -181,6 +181,12 @@ fn lower_rule(env: &Env, doc: &PolicyDoc, rule: &Rule) -> Result<LoweredRule, Lo
     let scope = match &rule.scope {
         Scope::Contract(c) => ScopeSpec::Contract(c.address.clone()),
         Scope::SelfAdmin(_) => ScopeSpec::SelfAdmin,
+        Scope::AnyContract(_) => {
+            return Err(LowerError::Unsupported {
+                rule: rule.name.clone(),
+                reason: "any-contract requires the account batch evaluator; the legacy per-call interpreter scopes a rule to one contract",
+            });
+        }
     };
 
     // Resolve the referenced signer ids to their declared verifier + key, and

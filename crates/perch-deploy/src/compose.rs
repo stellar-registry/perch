@@ -4,10 +4,13 @@
 //! review artifact and `verify`'s expectation file, not an install worklist.
 //! Each rule carries the rule-eval rule the account stores for it and
 //! decides its authorizations with (`rule_eval::lower` of the document's
-//! model, as the account's `rule_set()` holds it). The self-admin rule lands
-//! in `genesis_rule` (the constructor satisfies it at genesis; `apply_doc`
-//! re-creates it on every apply); rule ids here are doc-order and advisory —
-//! actual ids are assigned at apply time, and `verify` matches by name.
+//! model, as the account's `rule_set()` holds it). The admin rule, self-admin
+//! or any-contract, lands in `genesis_rule`: the constructor installs one as
+//! rule 0 (any-contract on an account built since the any-contract admin
+//! rule, self-admin before it), and `apply_doc` keeps that rule's id when the
+//! document's admin rule has the same scope. Rule ids here are doc-order and
+//! advisory — actual ids are assigned at apply time, and `verify` matches by
+//! name.
 
 use anyhow::{anyhow, bail, Context, Result};
 use perch_ir::{Principals, Scope, SignerMethod};
@@ -22,8 +25,8 @@ use stellar_xdr::{Limits, ReadXdr, ScVal, WriteXdr};
 pub struct ComposeOutput {
     pub doc_hash: String,
     pub account: String,
-    /// The single self-admin rule, satisfied by the account constructor at
-    /// genesis and re-created by every `apply_doc`.
+    /// The single admin rule, self-admin or any-contract: the rule the
+    /// account constructor installs as rule 0 when it has the same scope.
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub genesis_rule: Option<RuleEntry>,
     pub apply: Vec<RuleEntry>,
@@ -47,11 +50,14 @@ pub struct RuleEntry {
     pub rule: StoredRuleJson,
 }
 
-/// Every rule in this pipeline scopes to `CallContract` (self-admin resolves
-/// to the account's own address at compose time).
-#[derive(Serialize, Deserialize)]
-pub struct ContextTypeJson {
-    pub call_contract: String,
+/// A rule's OZ context type: `CallContract` for a rule scoped to one contract
+/// (self-admin resolves to the account's own address at compose time), or
+/// `Default` for an any-contract admin rule.
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ContextTypeJson {
+    CallContract(String),
+    Default,
 }
 
 /// Externally-tagged JSON so the reviewable output is explicit about how
@@ -106,7 +112,7 @@ fn rule_entry(
     doc: &perch_ir::PolicyDoc,
     rule: &perch_ir::Rule,
     stored: &StoredRule,
-    call_contract: &str,
+    context_type: ContextTypeJson,
 ) -> Result<RuleEntry> {
     let ids = match &rule.principals {
         Principals::All(p) => &p.signers,
@@ -133,9 +139,7 @@ fn rule_entry(
     Ok(RuleEntry {
         expected_rule_id,
         name: rule.name.clone(),
-        context_type: ContextTypeJson {
-            call_contract: call_contract.to_string(),
-        },
+        context_type,
         valid_until: stored.valid_until(),
         signers,
         rule: json_of(stored_scval(env, stored)?)?,
@@ -167,7 +171,7 @@ pub fn compose(env: &Env, doc_json: &str, account: &str) -> Result<ComposeOutput
     for (rule, lowered) in doc.rules.iter().zip(&lowered) {
         let stored = StoredRule::from_rule_in(env, lowered, &known, &mut table)
             .ok_or_else(|| anyhow!("rule '{}' has no stored form", rule.name))?;
-        match &rule.scope {
+        let context_type = match &rule.scope {
             Scope::SelfAdmin(_) => {
                 // The constructor installs rule 0 asking every signer for
                 // every function; a self-admin rule with a constraint could
@@ -182,16 +186,22 @@ pub fn compose(env: &Env, doc_json: &str, account: &str) -> Result<ComposeOutput
                         rule.name
                     );
                 }
-                if genesis_rule.is_some() {
-                    bail!("constructor installs exactly one self-admin rule; document has more");
-                }
-                genesis_rule = Some(rule_entry(env, 0, &doc, rule, &stored, account)?);
+                ContextTypeJson::CallContract(account.to_string())
             }
+            // Always constraint-free: validation refuses any other
+            // any-contract rule (`AnyContractNotAdmin`).
+            Scope::AnyContract(_) => ContextTypeJson::Default,
             Scope::Contract(c) => {
                 let id = apply.len() as u32 + 1;
-                apply.push(rule_entry(env, id, &doc, rule, &stored, &c.address)?);
+                let context_type = ContextTypeJson::CallContract(c.address.clone());
+                apply.push(rule_entry(env, id, &doc, rule, &stored, context_type)?);
+                continue;
             }
+        };
+        if genesis_rule.is_some() {
+            bail!("constructor installs exactly one admin rule; document has more");
         }
+        genesis_rule = Some(rule_entry(env, 0, &doc, rule, &stored, context_type)?);
     }
 
     let signer_table = json_of(scval(env, table)?)?;
@@ -239,7 +249,10 @@ mod tests {
         let genesis = out.genesis_rule.as_ref().expect("one genesis rule");
         assert_eq!(genesis.name, "admin");
         assert_eq!(genesis.expected_rule_id, 0);
-        assert_eq!(genesis.context_type.call_contract, DUMMY);
+        assert_eq!(
+            genesis.context_type,
+            ContextTypeJson::CallContract(DUMMY.to_string())
+        );
         let admin = stored(genesis);
         assert!(admin.2.is_empty() && admin.cap().is_empty());
         assert_eq!(admin.4, admin.signers().len());

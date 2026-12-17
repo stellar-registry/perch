@@ -229,7 +229,15 @@ impl World {
             .crypto()
             .sha256(&Bytes::from_array(&self.env, &[0x11; 32]))
             .to_bytes();
-        let ids = vec![&self.env, 0u32];
+        // The installed `admin` rule: the constructor's (id 0) until a
+        // document's self-admin rule replaces it.
+        let admin = self
+            .client()
+            .installed_rules()
+            .iter()
+            .find(|r| r.name == soroban_sdk::String::from_str(&self.env, "admin"))
+            .map_or(0, |r| r.id);
+        let ids = vec![&self.env, admin];
         let digest = auth_digest(&self.env, &self.account, &payload, &ids);
         let sig = sig.unwrap_or_else(|| key.sign(&digest).to_bytes());
         let signers: Map<Signer, Bytes> = map![

@@ -140,8 +140,9 @@ impl RuleRecord {
     }
 
     /// The record as the views give it, its signers read from `signers`, the
-    /// table of the records holding it: the stored rule's contract, last
-    /// ledger and signers, and `recovery` whether it is the recovery rule.
+    /// table of the records holding it: the stored rule's target (OZ's
+    /// `Default` for every contract but a list), last ledger and signers,
+    /// and `recovery` whether it is the recovery rule.
     pub(crate) fn installed(
         &self,
         e: &Env,
@@ -152,7 +153,7 @@ impl RuleRecord {
             id: self.0,
             recovery,
             name: self.1.clone(),
-            context_type: ContextRuleType::CallContract(self.3.contract()),
+            context_type: context_type(&self.3),
             valid_until: self.3.valid_until(),
             auth_root: self.3.auth_root(),
             // The account writes a record's positions with its table.
@@ -162,6 +163,18 @@ impl RuleRecord {
                 .expect("a stored rule's positions are in its table"),
             policies: self.2.clone(),
         }
+    }
+}
+
+/// The context type the views give the stored rule `rule`: one contract is
+/// OZ's `CallContract`, and every contract but a list OZ's `Default`, which
+/// OZ matches on any contract (the stored rule, not this, decides what the
+/// rule allows).
+fn context_type(rule: &StoredRule) -> ContextRuleType {
+    if rule.any_contract() {
+        ContextRuleType::Default
+    } else {
+        ContextRuleType::CallContract(rule.contract())
     }
 }
 
@@ -242,7 +255,8 @@ pub struct InstalledRule {
     // The document rule's, `admin` for the constructor's, `recovery` for the
     // recovery rule.
     pub name: String,
-    /// The contract the rule authorizes calls to.
+    /// The contract the rule authorizes calls to: `Default` for the
+    /// any-contract admin rule.
     pub context_type: ContextRuleType,
     /// The inclusive last valid ledger, if bounded.
     pub valid_until: Option<u32>,
@@ -345,13 +359,14 @@ pub(crate) fn check(e: &Env, rule: &InstalledRule) {
     }
 }
 
-/// The constructor's admin rule, as recorded.
+/// The constructor's admin rule, as recorded: an any-contract rule
+/// (`rule_set::admin`), so OZ's `Default`.
 pub(crate) fn admin_rule(e: &Env, id: u32, signers: &Vec<Signer>) -> InstalledRule {
     InstalledRule {
         id,
         recovery: false,
         name: String::from_str(e, "admin"),
-        context_type: ContextRuleType::CallContract(e.current_contract_address()),
+        context_type: ContextRuleType::Default,
         valid_until: None,
         auth_root: None,
         signers: signers.clone(),
@@ -415,6 +430,7 @@ fn document_rule(e: &Env, rule: &CompiledRule) -> InstalledRule {
     let context_type = match &rule.scope {
         RuleScope::SelfAdmin => ContextRuleType::CallContract(e.current_contract_address()),
         RuleScope::Contract(addr) => ContextRuleType::CallContract(addr.clone()),
+        RuleScope::AnyContract => ContextRuleType::Default,
     };
     InstalledRule {
         id: 0,

@@ -10,31 +10,41 @@
 //! so it never overwrites a change made after that read.
 
 use anyhow::{bail, Context, Result};
-use stellar_xdr::{ScBytes, ScVal};
+use stellar_xdr::{ScBytes, ScMap, ScVal};
 
 use crate::keys::SeedKey;
 use crate::rpc::Rpc;
 use crate::tx::{AuthSpec, InvokeSpec};
 use crate::verify::read_configuration;
-use crate::{scv, tx};
+use crate::{auth, scv, tx};
 
-/// The account's `admin` rule (self-admin, by name, in its
-/// `configuration()` snapshot): its id, the verifier of its
-/// `Signer::External` whose key is `pubkey`, and the snapshot's revision.
-/// Rule ids move when a rule is replaced, so the id is read, never assumed.
+/// The account's `admin` rule (by name, in its `configuration()` snapshot)
+/// and the snapshot's revision: see [`admin_of`].
 fn onchain_admin(rpc: &Rpc, account: &str, pubkey: &[u8; 32]) -> Result<(u32, String, u64)> {
     let (revision, rules) = read_configuration(rpc, account)
         .context("read the account's configuration — is the account deployed?")?;
-    let me = scv::address(account)?;
+    let (id, verifier) = admin_of(&rules, account, pubkey)?;
+    Ok((id, verifier, revision))
+}
+
+/// The `admin` rule among `rules`, the installed rules of `account`'s
+/// `configuration()`: an admin rule of either shape, self-admin
+/// (`CallContract(account)`) or any-contract (`Default`), found by name. Its
+/// id, and the verifier of its `Signer::External` whose key is `pubkey`.
+/// Rule ids move when a rule is replaced, so the id is read, never assumed.
+pub fn admin_of(rules: &[(u32, ScMap)], account: &str, pubkey: &[u8; 32]) -> Result<(u32, String)> {
+    let contexts = [
+        auth::call_contract_context(account)?,
+        auth::default_context()?,
+    ];
     let name = scv::string("admin")?;
     let admin = rules.iter().find(|(_, r)| {
         scv::map_get(r, "name") == Some(&name)
             && scv::map_get(r, "recovery") == Some(&ScVal::Bool(false))
-            && matches!(scv::map_get(r, "context_type"),
-                Some(ScVal::Vec(Some(ctx))) if ctx.get(1) == Some(&me))
+            && scv::map_get(r, "context_type").is_some_and(|ctx| contexts.contains(ctx))
     });
     let Some((id, rule)) = admin else {
-        bail!("the account has no self-admin rule named admin");
+        bail!("the account has no admin rule (self-admin or any-contract) named admin");
     };
     let ScVal::Vec(Some(signers)) =
         scv::map_get(rule, "signers").context("the admin rule has no signers field")?
@@ -53,7 +63,7 @@ fn onchain_admin(rpc: &Rpc, account: &str, pubkey: &[u8; 32]) -> Result<(u32, St
             continue;
         };
         if tag.to_utf8_string_lossy() == "External" && key.as_slice() == pubkey {
-            return Ok((*id, scv::address_to_string(verifier)?, revision));
+            return Ok((*id, scv::address_to_string(verifier)?));
         }
     }
     bail!("PERCH_ADMIN_KEY's public key matches no External signer on the on-chain admin rule")

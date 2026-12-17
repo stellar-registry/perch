@@ -37,6 +37,11 @@ ordinary rule's optional `auth-root` is another: its object contains exactly
 and before `cap`. Both strings bind `doc_hash` and `rule_hash`; omission
 keeps legacy bytes. `testdata/auth-root.*` is the shared Rust/TS/Lean vector.
 
+A new scope tag is likewise additive: `{"type":"any-contract"}` (the
+any-contract admin rule, perch-ir's `Scope::AnyContract`) has `type` as its
+only member, like `self-admin`, and a document without it keeps its bytes.
+`testdata/any-contract.*` is its shared Rust/TS/Lean vector.
+
 ## Encoding
 
 The canonical form is JSON per RFC 8785 (JSON Canonicalization Scheme),

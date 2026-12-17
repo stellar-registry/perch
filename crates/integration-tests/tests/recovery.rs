@@ -750,6 +750,63 @@ fn a_controller_scoped_rule_reaches_no_reserved_controller_entry_point() {
     );
 }
 
+/// An account whose document holds the any-contract admin rule, ZK
+/// recovery, and no other rule: only the admin rule can authorize a call.
+fn any_contract_admin_with_recovery() -> World {
+    let w = world();
+    let mut doc = w.doc(Some(w.recovery("loss", Mode::Zk)));
+    doc.rules.clear();
+    w.apply_bytes(&w.json(doc.json_scoped(&w, "any-contract")), 0)
+        .expect("owner apply_doc");
+    let config = w.ctl().config(&w.account).unwrap();
+    let zk = config.zk().unwrap();
+    assert_eq!((&zk.adapter, &zk.pool), (&w.adapter, &w.pool));
+    w
+}
+
+/// The any-contract admin rule still works beside recovery: the owner's
+/// signature authorizes a call on a contract the document never names.
+#[test]
+fn the_any_contract_admin_rule_authorizes_other_contracts_beside_recovery() {
+    let w = any_contract_admin_with_recovery();
+    assert_eq!(w.rule_id(&w.account, "target"), u32::MAX, "no target rule");
+    assert!(w.admin_activity_at(&w.target));
+    assert!(w.admin_activity_at(&w.env.register(Target, ())));
+}
+
+/// soroban-rule-core #21: the any-contract admin rule's target is every
+/// contract except the account's recovery contracts. Every entry point of
+/// the real controller and pool that asks for the account's authorization
+/// has a reserved name, refused before any rule is read, so each recovery
+/// address runs `Target` here: `protected` is neither reserved nor one of
+/// the six excluded functions, and only the rule's target can refuse it.
+fn the_admin_rule_refuses(recovery_contract: fn(&World) -> Address) {
+    let w = any_contract_admin_with_recovery();
+    let at = recovery_contract(&w);
+    w.env.register_at(&at, Target, ());
+    assert!(
+        !w.admin_activity_at(&at),
+        "the admin rule reached a recovery contract"
+    );
+    // The same signature, through the same rule, on any other contract.
+    assert!(w.admin_activity_at(&w.env.register(Target, ())));
+}
+
+#[test]
+fn the_any_contract_admin_rule_is_refused_on_the_recovery_controller() {
+    the_admin_rule_refuses(|w| w.controller.clone());
+}
+
+#[test]
+fn the_any_contract_admin_rule_is_refused_on_the_zk_adapter() {
+    the_admin_rule_refuses(|w| w.adapter.clone());
+}
+
+#[test]
+fn the_any_contract_admin_rule_is_refused_on_the_zk_pool() {
+    the_admin_rule_refuses(|w| w.pool.clone());
+}
+
 #[test]
 fn an_account_cannot_be_its_own_guardian() {
     let w = world();

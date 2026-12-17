@@ -1707,7 +1707,9 @@ checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
 name = "perch-account"
 version = "0.6.0"
 dependencies = [
+ "perch-recovery-interface",
  "perch-smart-account",
+ "rule-eval",
  "soroban-sdk 29.0.1",
 ]
 
@@ -1801,6 +1803,7 @@ dependencies = [
  "perch-ed25519-verifier",
  "perch-ir",
  "perch-rule-eval",
+ "perch-testkit",
  "rule-eval",
  "serde",
  "serde_json",
@@ -2428,12 +2431,12 @@ dependencies = [
 [[package]]
 name = "rule-eval"
 version = "0.1.0"
-source = "git+https://github.com/stellar-registry/soroban-rule-core?rev=a3c92ba074dcac4052727b7599e5fd8674af6c0a#a3c92ba074dcac4052727b7599e5fd8674af6c0a"
+source = "git+https://github.com/stellar-registry/soroban-rule-core?rev=3e181a537b4eaa7c164faec8a5f76f55746c1296#3e181a537b4eaa7c164faec8a5f76f55746c1296"
 
 [[package]]
 name = "rule-eval-conformance"
 version = "0.1.0"
-source = "git+https://github.com/stellar-registry/soroban-rule-core?rev=a3c92ba074dcac4052727b7599e5fd8674af6c0a#a3c92ba074dcac4052727b7599e5fd8674af6c0a"
+source = "git+https://github.com/stellar-registry/soroban-rule-core?rev=3e181a537b4eaa7c164faec8a5f76f55746c1296#3e181a537b4eaa7c164faec8a5f76f55746c1296"
 dependencies = [
  "rule-eval",
  "serde",
@@ -2928,7 +2931,7 @@ dependencies = [
 [[package]]
 name = "soroban-facade"
 version = "0.1.0"
-source = "git+https://github.com/stellar-registry/soroban-rule-core?rev=a3c92ba074dcac4052727b7599e5fd8674af6c0a#a3c92ba074dcac4052727b7599e5fd8674af6c0a"
+source = "git+https://github.com/stellar-registry/soroban-rule-core?rev=3e181a537b4eaa7c164faec8a5f76f55746c1296#3e181a537b4eaa7c164faec8a5f76f55746c1296"
 dependencies = [
  "rule-eval",
  "soroban-sdk 29.0.1",

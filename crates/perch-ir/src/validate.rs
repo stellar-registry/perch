@@ -224,6 +224,12 @@ pub enum ValidationError {
     InvalidAuthRootFunction { rule: String, name: String },
     /// Self-administration cannot depend on an authorization root.
     AuthRootOnSelfAdmin { rule: String },
+    /// An `any-contract` rule is not an admin rule: its principals are not
+    /// `all`, or it has `functions`, `args`, `not-after-ledger`, a `cap` or an
+    /// `auth-root`. An `any-contract` rule reaches the account itself, so it
+    /// must be the account's admin rule, which asks its signers for nothing
+    /// else.
+    AnyContractNotAdmin { rule: String },
     /// A rule's `args` list is present but empty — ambiguous for the same
     /// reason as [`ValidationError::EmptyFunctions`]. Omit the field to mean
     /// "unconstrained".
@@ -308,7 +314,7 @@ pub enum ValidationError {
         /// The malformed token address string.
         address: String,
     },
-    /// A `cap` is on a `self-admin` scope (or otherwise non-`contract` scope),
+    /// A `cap` is on a `self-admin` or `any-contract` scope,
     /// so there is no `CallContract` token for OZ `spending_limit` to meter.
     /// A capped rule must be scoped to the token contract.
     CapWithoutToken {
@@ -519,6 +525,10 @@ impl fmt::Display for ValidationError {
             E::InvalidAuthRootContract { rule, address } => write!(f, "rule `{rule}`: auth-root contract `{address}` is not a C-address strkey"),
             E::InvalidAuthRootFunction { rule, name } => write!(f, "rule `{rule}`: auth-root function `{name}` is not a valid Soroban Symbol"),
             E::AuthRootOnSelfAdmin { rule } => write!(f, "rule `{rule}`: self-admin cannot carry auth-root"),
+            E::AnyContractNotAdmin { rule } => write!(
+                f,
+                "rule `{rule}`: an any-contract rule must be an admin rule (`all` principals, no functions, args, not-after-ledger, cap or auth-root)"
+            ),
             E::EmptyArgs { rule } => write!(
                 f,
                 "rule `{rule}`: args list is present but empty (omit it for unconstrained)"
@@ -882,6 +892,18 @@ fn validate_rule(rule: &Rule, declared: &BTreeSet<&str>, errors: &mut Vec<Valida
             }
         }
         Scope::SelfAdmin(_) => {}
+        Scope::AnyContract(_) => {
+            // rule-eval's `is_admin_rule`: `all` principals and no limit.
+            let unconditional = matches!(rule.principals, Principals::All(_))
+                && rule.functions.is_none()
+                && rule.args.is_none()
+                && rule.not_after_ledger.is_none()
+                && rule.cap.is_none()
+                && rule.auth_root.is_none();
+            if !unconditional {
+                errors.push(ValidationError::AnyContractNotAdmin { rule: name() });
+            }
+        }
     }
 
     if let Some(root) = &rule.auth_root {
@@ -1050,7 +1072,7 @@ fn validate_rule(rule: &Rule, declared: &BTreeSet<&str>, errors: &mut Vec<Valida
                 // `None` (denominate in the scope) or `token == scope`: ok.
                 _ => {}
             },
-            Scope::SelfAdmin(_) => {
+            Scope::SelfAdmin(_) | Scope::AnyContract(_) => {
                 errors.push(ValidationError::CapWithoutToken { rule: name() });
             }
         }

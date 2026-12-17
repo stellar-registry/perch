@@ -66,7 +66,7 @@ impl Fixture {
         cap: Option<Cap>,
     ) -> Rule {
         Rule {
-            contract: address(&self.e, &self.contract).unwrap(),
+            target: rule_eval::Target::Contract(address(&self.e, &self.contract).unwrap()),
             functions,
             conds,
             signers: self

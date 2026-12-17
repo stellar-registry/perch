@@ -6,7 +6,7 @@
 //! `publish_hash` alone: the same delegate, the same is-self author and the
 //! same expiry.
 
-use perch_deploy::compose::{compose, ComposeOutput, RuleEntry};
+use perch_deploy::compose::{compose, ComposeOutput, ContextTypeJson, RuleEntry};
 use perch_rule_eval::{StoredFunctions, StoredRule};
 use soroban_sdk::xdr::FromXdr;
 use soroban_sdk::{Address, Bytes, Env, Symbol};
@@ -109,8 +109,14 @@ fn ci_publish_verifiers_is_ci_publish_on_perch_verifiers_with_publish_hash_alone
         let ci = entry(&out, "ci-publish");
         let rule = entry(&out, "ci-publish-verifiers");
 
-        assert_eq!(ci.context_type.call_contract, author.registry);
-        assert_eq!(rule.context_type.call_contract, author.verifiers);
+        assert_eq!(
+            ci.context_type,
+            ContextTypeJson::CallContract(author.registry.to_string())
+        );
+        assert_eq!(
+            rule.context_type,
+            ContextTypeJson::CallContract(author.verifiers.to_string())
+        );
         assert!(
             ci.valid_until.is_some(),
             "{}: ci-publish expires",

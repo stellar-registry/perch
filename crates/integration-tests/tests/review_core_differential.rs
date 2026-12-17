@@ -602,7 +602,12 @@ impl<'w> Lab<'w> {
     /// The trace's rule with every abstract identifier renamed.
     fn rule(&mut self, r: &rule_eval::Rule) -> rule_eval::Rule {
         rule_eval::Rule {
-            contract: self.xdr(&r.contract),
+            target: match &r.target {
+                rule_eval::Target::Contract(c) => rule_eval::Target::Contract(self.xdr(c)),
+                rule_eval::Target::AnyExcept(xs) => {
+                    rule_eval::Target::AnyExcept(xs.iter().map(|x| self.xdr(x)).collect())
+                }
+            },
             functions: match &r.functions {
                 rule_eval::Functions::Only(f) => {
                     rule_eval::Functions::Only(f.iter().map(|x| self.sym(x)).collect())
@@ -2047,7 +2052,7 @@ fn witness_fixtures() -> Vec<serde_json::Value> {
                     VStep::DropRule(i) => F::Vec(vec![sym("DropRule"), F::U32(i)]),
                     VStep::AddCond(i, c) => {
                         let renamed = names.rule(&rule_eval::Rule {
-                            contract: vec![],
+                            target: rule_eval::Target::Contract(vec![]),
                             functions: rule_eval::Functions::Only(vec![]),
                             conds: vec![c],
                             signers: vec![],
@@ -2187,7 +2192,12 @@ impl Renamer {
 
     fn rule(&mut self, r: &rule_eval::Rule) -> rule_eval::Rule {
         rule_eval::Rule {
-            contract: self.xdr(&r.contract),
+            target: match &r.target {
+                rule_eval::Target::Contract(c) => rule_eval::Target::Contract(self.xdr(c)),
+                rule_eval::Target::AnyExcept(xs) => {
+                    rule_eval::Target::AnyExcept(xs.iter().map(|x| self.xdr(x)).collect())
+                }
+            },
             functions: match &r.functions {
                 rule_eval::Functions::Only(f) => rule_eval::Functions::Only(f.clone()),
                 rule_eval::Functions::AnyExcept(f) => rule_eval::Functions::AnyExcept(f.clone()),

@@ -44,9 +44,11 @@ cumulative spending within the cap
 
 ## Enrolling a Perch account
 
-A Perch account's admin rule is scoped to the account, so the account
-authorizes only calls it makes itself through `execute`. It opens and funds an
-entry with two such calls:
+A new Perch account's admin rule is the any-contract admin rule, so the
+account also authorizes direct calls to other contracts, such as `open` on the
+fee-budget contract. An account created before that rule keeps the self-admin
+rule, scoped to the account, and authorizes only calls it makes itself through
+`execute`. Either account opens and funds an entry with two such calls:
 
 ```
 execute(budgets, open, [config])

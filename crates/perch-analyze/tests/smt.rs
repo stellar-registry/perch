@@ -52,7 +52,7 @@ fn ci_publish_fixture_only_calls_publish() {
         .iter()
         .find_map(|r| match &r.scope {
             perch_ir::Scope::Contract(c) => Some(c.address.clone()),
-            perch_ir::Scope::SelfAdmin(_) => None,
+            perch_ir::Scope::SelfAdmin(_) | perch_ir::Scope::AnyContract(_) => None,
         })
         .expect("fixture has a contract-scoped rule");
 
@@ -85,6 +85,85 @@ fn ci_publish_fixture_only_calls_publish() {
     assert!(can_call(&doc, "steal_funds")
         .iter()
         .all(|r| matches!(r.verdict, Z3Verdict::Unsat)));
+}
+
+#[test]
+fn any_contract_admin_refutes_a_publish_only_policy() {
+    if skip() {
+        return;
+    }
+    let doc = fixture("any-contract.json");
+    let rules = lowered(&doc);
+    let rule_eval::Target::Contract(registry) = &rules[1].rule.target else {
+        panic!("fixture has a registry rule");
+    };
+    // The actual evaluator accepts the call the analyzer used to overlook.
+    assert!(rule_eval::rule_allows(
+        &rules[0].rule,
+        &rule_eval::Context::Call {
+            contract: registry.clone(),
+            function: b"transfer".to_vec(),
+            args: vec![],
+        },
+        &rules[0].rule.signers,
+    ));
+    for contract in [REGISTRY, VERIFIER] {
+        let violations = only_calls(&doc, contract, &["publish".into()]);
+        assert_eq!(violations.len(), 1, "{contract}");
+        assert_eq!(violations[0].rule, "admin");
+        assert!(matches!(violations[0].verdict, Z3Verdict::Sat(_)));
+    }
+}
+
+#[test]
+fn any_contract_admin_can_call_transfer_but_not_excluded_functions() {
+    if skip() {
+        return;
+    }
+    let doc = fixture("any-contract.json");
+    for (function, allowed) in [
+        ("transfer", true),
+        ("submit_guardian", false),
+        ("approve_change", false),
+        ("mint", false),
+        ("clawback", false),
+        ("set_admin", false),
+        ("set_authorized", false),
+    ] {
+        let results = can_call(&doc, function);
+        let admin = results
+            .iter()
+            .find(|r| r.rule == "admin")
+            .expect("admin checked");
+        assert!(
+            matches!(admin.verdict, Z3Verdict::Sat(_)) && allowed
+                || matches!(admin.verdict, Z3Verdict::Unsat) && !allowed,
+            "{function}: {:?}",
+            admin.verdict,
+        );
+    }
+}
+
+#[test]
+fn any_contract_admin_excludes_recovery_contracts_from_only_calls() {
+    if skip() {
+        return;
+    }
+    let mut doc = fixture("ci-publish-recovery-combined.json");
+    doc.rules[0].scope = perch_ir::Scope::any_contract();
+    perch_ir::validate(&doc).unwrap();
+    let recovery = doc.recovery.as_ref().unwrap();
+    let perch_ir::RecoveryMode::Combined(_, zk) = &recovery.mode else {
+        panic!("fixture has combined recovery");
+    };
+    for contract in [&recovery.controller, &zk.adapter, &zk.pool] {
+        assert!(only_calls(&doc, contract, &[]).is_empty(), "{contract}");
+    }
+    // A contract absent from the document is still reachable.
+    let violations = only_calls(&doc, VERIFIER, &[]);
+    assert_eq!(violations.len(), 1);
+    assert_eq!(violations[0].rule, "admin");
+    assert!(matches!(violations[0].verdict, Z3Verdict::Sat(_)));
 }
 
 /// A rule whose only string-in candidates are over-long can never authorize:

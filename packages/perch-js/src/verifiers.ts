@@ -10,7 +10,7 @@
 //   form, so `doc_hash`, binds the name, the version and the address.
 // - by contract id alone: an unverified verifier. Its `verify` decides
 //   whatever the rules holding its signers allow. The compiler refuses one in
-//   an account document (one with a self-admin rule or a recovery member) and
+//   an account document (one with an admin rule or a recovery member) and
 //   lets a grant document hold it, at most once per rule, listing it in the
 //   compile result for the wallet's warning (`unverifiedWarnings`).
 //
@@ -47,10 +47,12 @@ export function parseVerifierName(s: string): { name: string; version: string } 
   return nameOk && versionOk ? { name, version } : null;
 }
 
-/** Whether `doc` is an account document: it has a `self-admin` rule or a
+/** Whether `doc` is an account document: it has an admin-rule scope
+ *  (`self-admin` or `any-contract`) or a
  *  `recovery` member (perch-ir's `is_account_document`). */
 export function isAccountDocument(doc: PolicyDoc): boolean {
-  return doc.recovery !== undefined || doc.rules.some((r) => r.scope.type === 'self-admin');
+  return doc.recovery !== undefined ||
+    doc.rules.some((r) => r.scope.type === 'self-admin' || r.scope.type === 'any-contract');
 }
 
 /** The address of every verifier `doc` names by contract id alone, once

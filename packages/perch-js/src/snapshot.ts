@@ -15,15 +15,16 @@ import type { FlatDocLimits } from './limits.js';
 import type { AuthRoot, PolicyDoc } from './schema.js';
 import type { SignerKey } from './xdr.js';
 
-/** One context rule as the account installed it (`InstalledRule`). Perch
- *  installs only `CallContract` rules, so the scope is a contract address;
- *  a self-admin rule's is the account's own. */
+/** One context rule as the account installed it (`InstalledRule`). A
+ *  `CallContract` rule's scope is a contract address, a self-admin rule's
+ *  the account's own; an any-contract admin rule (OZ's `Default`) names no
+ *  contract: null. */
 export interface InstalledRule {
   id: number;
   /** The zero-signer recovery rule. */
   recovery: boolean;
   name: string;
-  contract: string;
+  contract: string | null;
   validUntil: number | null;
   /** Undefined only for a legacy snapshot; null means unrestricted. */
   authRoot?: AuthRoot | null;
@@ -128,7 +129,10 @@ export function checkCapabilities(c: AccountCapabilities): void {
   // Snapshot 3 changes only the stored-rule views (`rule_set`,
   // `grant_rule_set`: tuples naming signers by position in `rule_signers`,
   // `grant_signers`), which `readGrantDoc` reads; `configuration()` is as in 2.
-  if (![1, 2, 3].includes(c.snapshotVersion)) throw new UnsupportedCapability(`snapshot format ${c.snapshotVersion}`);
+  // Snapshot 4 adds the any-contract admin rule: an installed rule may be
+  // OZ's `Default` (contract null), and `rule_set` may hold
+  // `StoredFunctions::AnyContract`; a grant's stored rules never do.
+  if (![1, 2, 3, 4].includes(c.snapshotVersion)) throw new UnsupportedCapability(`snapshot format ${c.snapshotVersion}`);
 }
 
 /** Which grant entry points the account exposes, from its `applyModes`:
@@ -237,11 +241,16 @@ export async function assertSignable(reader: AccountReader, revision: bigint, cl
   if (gate && frozenAt(now.value, now.latestLedger)) throw new AccountFrozen(gate.attemptId, gate.until);
 }
 
-/** Refuse authoring a root-aware document for an older account build. */
+/** Refuse authoring a root-aware or any-contract document for an older
+ *  account build. */
 export function checkDocumentCapabilities(doc: PolicyDoc, c: AccountCapabilities): void {
   checkCapabilities(c);
   if (doc.rules.some((r) => r['auth-root'] !== undefined) &&
       (c.interfaceVersion < 3 || c.snapshotVersion < 2)) {
     throw new UnsupportedCapability('auth-root requires account interface 3 and snapshot 2');
+  }
+  if (doc.rules.some((r) => r.scope.type === 'any-contract') &&
+      (c.interfaceVersion < 5 || c.snapshotVersion < 4)) {
+    throw new UnsupportedCapability('any-contract requires account interface 5 and snapshot 4');
   }
 }

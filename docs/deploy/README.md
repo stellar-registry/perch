@@ -641,9 +641,13 @@ need the author's own signature:
 - `apply_doc` compiles through the compiler the account derives,
   `deployer(constructorless, 960b2ce7…)`. `compile_doc` calls the admin's
   verifier too, and installing `ci-publish` installs the interpreter policy.
-- A fresh author's only rule is `admin`, scoped to the account itself. It
-  can sign its own `apply_doc` and nothing else, so it cannot author a
-  publish of those contracts.
+- A fresh author's only rule is `admin`. On an account built before the
+  any-contract admin rule
+  ([`account-interface.md`](../account-interface.md#constructor)) it is
+  scoped to the account itself: it can sign its own `apply_doc` and nothing
+  else, so it cannot author a publish of those contracts. A later build's
+  `admin` could sign a publish, but that account cannot be deployed before
+  its verifier exists (the first point).
 
 Two registry rules break the cycle. A managed registry's **first** publish
 of a name needs only the manager, and the author it names neither signs nor

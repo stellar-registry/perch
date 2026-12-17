@@ -449,7 +449,7 @@ impl DocModel {
             }
             out.insert(rule_line(
                 r.name,
-                ctx,
+                &strkey(ctx),
                 r.not_after.map(|n| n - 1),
                 &signers,
                 &policies,
@@ -458,7 +458,7 @@ impl DocModel {
         if self.recovery.is_some() {
             out.insert(rule_line(
                 "recovery",
-                account,
+                &strkey(account),
                 None,
                 &BTreeSet::new(),
                 &BTreeSet::from(["recovery".to_string()]),
@@ -583,17 +583,15 @@ fn subset(u: &mut Unstructured, n: usize, non_empty: bool) -> arbitrary::Result<
 
 /// One granted rule, as [`DocModel::expected_rules`] and [`live_rules`]
 /// render it.
+/// `ctx` is the rule's contract's strkey, or `*` for an any-contract rule.
 fn rule_line(
     name: &str,
-    ctx: &Address,
+    ctx: &str,
     valid_until: Option<u32>,
     signers: &BTreeSet<String>,
     policies: &BTreeSet<String>,
 ) -> String {
-    format!(
-        "{name} @{} until={valid_until:?} signers={signers:?} policies={policies:?}",
-        strkey(ctx)
-    )
+    format!("{name} @{ctx} until={valid_until:?} signers={signers:?} policies={policies:?}")
 }
 
 /// The rules `account` grants at the current ledger, read from where they
@@ -709,7 +707,9 @@ fn granted(w: &DeltaWorld, rule: &ContextRule, stored: Option<&rule_eval::Rule>)
         return None;
     }
     let ctx = match &rule.context_type {
-        ContextRuleType::CallContract(a) => a.clone(),
+        ContextRuleType::CallContract(a) => strkey(a),
+        // The any-contract admin rule.
+        ContextRuleType::Default => "*".to_string(),
         other => panic!("unexpected context type {other:?}"),
     };
     let signers: BTreeSet<String> = rule

@@ -58,7 +58,8 @@ refuses the document unless it is that address. `external(address, key)`
 names it by contract id alone: an *unverified* verifier, whose `verify`
 decides whatever the rules holding its signers allow.
 
-- An account document (one with a self-admin rule or a `recovery` member) may
+- An account document (one with an admin rule, `self-admin` or
+  `any-contract`, or a `recovery` member) may
   name no unverified verifier, and neither may a recovery target.
 - A grant document may, at most one signer per unverified verifier in a
   rule, and the compile result lists them. Show `unverifiedWarnings(doc)`
@@ -337,10 +338,11 @@ winning guess selects just the game rule; a direct transfer fails the transfer
 rule's root condition. An outer router with no account authorization is not
 that entry root. General ancestry and root arguments are outside this feature.
 
-`readSnapshot` accepts legacy snapshot 1, root-aware snapshot 2, and
-snapshot 3 (the compact stored layout, whose `configuration()` is as in 2);
-every rule of snapshot 2 or later must include root metadata, and any other
-snapshot version is refused. Applying root-bearing documents
+`readSnapshot` accepts legacy snapshot 1, root-aware snapshot 2,
+snapshot 3 (the compact stored layout, whose `configuration()` is as in 2),
+and snapshot 4 (the any-contract admin rule, whose installed rule names no
+contract: `contract` is null); every rule of snapshot 2 or later must
+include root metadata, and any other snapshot version is refused. Applying root-bearing documents
 requires interface >=3 and snapshot >=2. Canonical bytes/hashes of documents
 without `auth-root` are unchanged. An existing deployment accepts
 root-bearing documents only after a new build and upgrade. See [root semantics and compatibility](../../docs/auth-root.md).

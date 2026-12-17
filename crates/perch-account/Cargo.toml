@@ -19,3 +19,6 @@ perch-smart-account = { version = "0.1.1", path = "../perch-smart-account" }
 
 [dev-dependencies]
 soroban-sdk = { workspace = true, features = ["testutils"] }
+# The functions the any-contract admin rule excludes (`test.rs`).
+rule-eval = { workspace = true }
+perch-recovery-interface = { version = "0.1.0", path = "../perch-recovery-interface" }

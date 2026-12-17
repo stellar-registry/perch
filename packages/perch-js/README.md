@@ -338,10 +338,11 @@ winning guess selects just the game rule; a direct transfer fails the transfer
 rule's root condition. An outer router with no account authorization is not
 that entry root. General ancestry and root arguments are outside this feature.
 
-`readSnapshot` accepts legacy snapshot 1, root-aware snapshot 2, and
-snapshot 3 (the compact stored layout, whose `configuration()` is as in 2);
-every rule of snapshot 2 or later must include root metadata, and any other
-snapshot version is refused. Applying root-bearing documents
+`readSnapshot` accepts legacy snapshot 1, root-aware snapshot 2,
+snapshot 3 (the compact stored layout, whose `configuration()` is as in 2),
+and snapshot 4 (the any-contract admin rule, whose installed rule names no
+contract: `contract` is null); every rule of snapshot 2 or later must
+include root metadata, and any other snapshot version is refused. Applying root-bearing documents
 requires interface >=3 and snapshot >=2. Canonical bytes/hashes of documents
 without `auth-root` are unchanged. An existing deployment accepts
 root-bearing documents only after a new build and upgrade. See [root semantics and compatibility](../../docs/auth-root.md).

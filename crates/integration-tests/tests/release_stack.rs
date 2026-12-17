@@ -758,7 +758,7 @@ impl World {
     }
 
     /// `execute(target, protected, [account])` signed by `key` via the
-    /// admin rule (the self-scoped rule authorizes calls on the account).
+    /// admin rule (which authorizes calls on the account).
     fn execute(&self, a: &Acct, key: &SoftPasskey) -> bool {
         let fn_name = Symbol::new(&self.env, "protected");
         let args: Vec<Val> = vec![&self.env, a.address.clone().into_val(&self.env)];

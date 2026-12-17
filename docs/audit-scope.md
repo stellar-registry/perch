@@ -209,7 +209,8 @@ The account links no `stellar-accounts` code. Its own records are its rule
 registry: every rule is one record, in `RuleSet` for the account document
 and in its grant's record for a grant document, under an id the account
 allocates and never reuses. Each record holds the stored rule-eval rule
-(`StoredRule`, snapshot 3) that `__check_auth` evaluates. The ids, the
+(`StoredRule`, [`account-interface.md`](account-interface.md#types))
+that `__check_auth` evaluates. The ids, the
 signer and payload wire types, and the `get_context_rule` views keep OZ's
 shapes, so wallets select the same ids
 ([`account-interface.md`](account-interface.md)).

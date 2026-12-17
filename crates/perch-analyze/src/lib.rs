@@ -18,6 +18,7 @@ use std::process::{Command, Stdio};
 
 use perch_ir::{PolicyDoc, Scope};
 use rule_eval::{Cond, Functions, Rule, Signer, Target, Val};
+use soroban_sdk::xdr::{Limits, ScAddress, WriteXdr};
 
 // --- z3 driver ----------------------------------------------------------------
 
@@ -463,23 +464,30 @@ pub struct OnlyCallsViolation {
 
 /// Intent conformance: on `contract`, can any rule authorize a function
 /// outside `allowed`? An empty result **proves** the policy can only ever
-/// call `allowed` on that contract. Rules scoped elsewhere are ignored;
-/// a function-unrestricted rule on the contract is always a violation.
+/// call `allowed` on that contract. Any-contract rules participate unless
+/// their target excludes it. Rules scoped elsewhere are ignored.
+///
+/// # Panics
+/// Panics if `contract` is not a C-address, or `doc` cannot be [`lowered`].
 #[must_use]
 pub fn only_calls(doc: &PolicyDoc, contract: &str, allowed: &[String]) -> Vec<OnlyCallsViolation> {
+    let contract = ScAddress::Contract(contract.parse().expect("a contract address"))
+        .to_xdr(Limits::none())
+        .expect("a contract address encodes as XDR");
     let mut violations = Vec::new();
     for l in lowered(doc) {
-        if l.contract.as_deref() != Some(contract) {
+        if !rule_eval::target_match(&l.rule.target, &contract) {
             continue;
         }
         let mut enc = Encoder::new();
         let allow = enc.rule_allows_in(&l.rule);
+        let address = enc.addr_id(&contract);
         let outside: Vec<String> = allowed
             .iter()
             .map(|f| format!("(not (= fn_name {}))", smt_string(f.as_bytes())))
             .collect();
         let script = format!(
-            "{}(assert {allow})\n(assert {})\n(check-sat)\n{}",
+            "{}(assert {allow})\n(assert (= contract {address}))\n(assert {})\n(check-sat)\n{}",
             enc.declarations(),
             conj_term(&outside),
             enc.witness_query()
@@ -495,13 +503,13 @@ pub fn only_calls(doc: &PolicyDoc, contract: &str, allowed: &[String]) -> Vec<On
     violations
 }
 
-/// Which contract-scoped rules can authorize calling `function`? `Sat`
-/// verdicts carry a witness invocation.
+/// Which contract-scoped or any-contract rules can authorize calling
+/// `function`? `Sat` verdicts carry a witness invocation.
 #[must_use]
 pub fn can_call(doc: &PolicyDoc, function: &str) -> Vec<RuleLiveness> {
     let mut out = Vec::new();
     for l in lowered(doc) {
-        if l.contract.is_none() {
+        if matches!(&l.rule.target, Target::Contract(c) if c.as_slice() == ACCOUNT) {
             continue;
         }
         let mut enc = Encoder::new();

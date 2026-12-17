@@ -113,6 +113,10 @@ fn main() -> ExitCode {
                 return usage();
             }
             let (path, contract, allowed) = (&args[1], &args[2], &args[3..]);
+            if contract.parse::<soroban_sdk::xdr::ContractId>().is_err() {
+                eprintln!("error: expected a contract address: {contract}");
+                return ExitCode::from(2);
+            }
             let doc = match load(path) {
                 Ok(d) => d,
                 Err(e) => {

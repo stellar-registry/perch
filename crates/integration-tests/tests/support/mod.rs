@@ -275,6 +275,12 @@ pub struct Doc {
 
 impl Doc {
     pub fn json(&self, w: &World) -> String {
+        self.json_scoped(w, "self-admin")
+    }
+
+    /// [`Doc::json`] with the admin rule's scope type `admin_scope`
+    /// (`self-admin` or `any-contract`).
+    pub fn json_scoped(&self, w: &World, admin_scope: &str) -> String {
         let signers: std::vec::Vec<String> = self
             .signers
             .iter()
@@ -282,7 +288,7 @@ impl Doc {
             .collect();
         let admin = self.signers[0].0;
         let mut rules = std::vec![format!(
-            r#"{{"name":"admin","scope":{{"type":"self-admin"}},"principals":{{"type":"all","signers":["{admin}"]}}}}"#
+            r#"{{"name":"admin","scope":{{"type":"{admin_scope}"}},"principals":{{"type":"all","signers":["{admin}"]}}}}"#
         )];
         for (name, scope) in &self.rules {
             rules.push(format!(
@@ -897,6 +903,22 @@ impl World {
     /// Ordinary activity: the owner authorizes `Target::protected`.
     pub fn activity(&self) -> bool {
         self.activity_as(&self.owner)
+    }
+
+    /// The owner authorizes `Target::protected` at `contract` through the
+    /// admin rule.
+    pub fn admin_activity_at(&self, contract: &Address) -> bool {
+        let root = self.invocation(
+            contract,
+            "protected",
+            std::vec![self.sc(self.account.clone())],
+        );
+        self.env.set_auths(&[self.owner_entry("admin", root)]);
+        let ok = TargetClient::new(&self.env, contract)
+            .try_protected(&self.account)
+            .is_ok();
+        self.env.set_auths(&[]);
+        ok
     }
 
     /// Ordinary activity signed by `key`.

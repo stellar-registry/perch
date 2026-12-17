@@ -15,7 +15,7 @@ use perch_rule_eval::{
 };
 use rule_eval::{
     ArgConstraint, Cap, Cond, Doc, DocCap, DocRule, Functions, Pred, Principals, Recovery, Rule,
-    Scope, Signer, SignerDecl, SpendEntry, SpendRecord, Val, ZkFactor,
+    Scope, Signer, SignerDecl, SpendEntry, SpendRecord, Target, Val, ZkFactor,
 };
 use rule_eval_conformance::rules_eq;
 use soroban_facade::xdr;
@@ -138,11 +138,18 @@ fn gen_cond(r: &mut Rng, p: &Pools) -> Cond {
     }
 }
 
+/// A rule; one in four on every contract but a list, with the one form of
+/// functions such a rule is stored with (`StoredFunctions::AnyContract`).
 fn gen_rule(r: &mut Rng, p: &Pools) -> Rule {
     let names = r.list(3, |r| r.pick(&p.names));
+    let any_contract = r.below(4) == 0;
     Rule {
-        contract: r.pick(&p.addresses),
-        functions: if r.below(2) == 0 {
+        target: if any_contract {
+            Target::AnyExcept(r.list(3, |r| r.pick(&p.addresses)))
+        } else {
+            Target::Contract(r.pick(&p.addresses))
+        },
+        functions: if any_contract || r.below(2) == 0 {
             Functions::AnyExcept(names)
         } else {
             Functions::Only(names)
@@ -168,7 +175,7 @@ fn gen_rule(r: &mut Rng, p: &Pools) -> Rule {
 /// kinds and a cap.
 fn sample(p: &Pools) -> Rule {
     Rule {
-        contract: p.addresses[4].clone(),
+        target: Target::Contract(p.addresses[4].clone()),
         functions: Functions::AnyExcept(vec![]),
         conds: vec![
             Cond::ArgIn(
@@ -230,10 +237,15 @@ fn every_rule_round_trips_through_its_mirror_and_the_host() {
     // 400 rules, each read back through its host XDR, outrun the default
     // budget of one `Env`.
     e.cost_estimate().budget().reset_unlimited();
+    let none = host_address(&e, &perch_rule_eval::NO_CONTRACT).expect("an address");
     for (i, r) in rules(&e, 400).iter().enumerate() {
         let mut table = SVec::new(&e);
         let s = StoredRule::from_rule(&e, r, &mut table)
             .unwrap_or_else(|| panic!("rule {i}: no mirror"));
+        if matches!(r.target, Target::AnyExcept(_)) {
+            assert!(s.any_contract(), "rule {i}: not stored as any-contract");
+            assert_eq!(s.contract(), none, "rule {i}: not on no one contract");
+        }
         assert!(
             rules_eq(&[s.to_rule(&e, &table).unwrap()], std::slice::from_ref(r)),
             "rule {i}: rule -> mirror -> rule changed it"
@@ -382,7 +394,7 @@ fn a_rule_with_no_host_form_has_no_mirror() {
         ("empty", vec![]),
     ] {
         let r = Rule {
-            contract: bad.clone(),
+            target: Target::Contract(bad.clone()),
             ..sample(&p)
         };
         assert!(mirror(&r).is_none(), "{what}: a contract");
@@ -460,6 +472,7 @@ fn model_from_doc(e: &Env, d: &Doc) -> CompiledModel {
             scope: match &r.scope {
                 Scope::Contract(x) => ModelScope::Contract(a(x)),
                 Scope::SelfAdmin => ModelScope::SelfAdmin,
+                Scope::AnyContract => ModelScope::AnyContract,
             },
             principals: match &r.principals {
                 Principals::All(ids) => ModelPrincipals::All(ss(ids)),
@@ -543,10 +556,10 @@ fn gen_doc(r: &mut Rng, p: &Pools) -> Doc {
             signer: gen_signer(r, p),
         }),
         rules: r.list(4, |r| DocRule {
-            scope: if r.below(3) == 0 {
-                Scope::SelfAdmin
-            } else {
-                Scope::Contract(r.pick(&p.addresses))
+            scope: match r.below(4) {
+                0 => Scope::SelfAdmin,
+                1 => Scope::AnyContract,
+                _ => Scope::Contract(r.pick(&p.addresses)),
             },
             principals: if r.below(2) == 0 {
                 Principals::All(r.list(3, |r| r.pick(&ids)))
@@ -790,10 +803,9 @@ fn call_for(r: &mut Rng, p: &Pools, rule: &Rule) -> rule_eval::Context {
         }
     }
     rule_eval::Context::Call {
-        contract: if r.below(8) == 0 {
-            r.pick(&p.addresses)
-        } else {
-            rule.contract.clone()
+        contract: match &rule.target {
+            Target::Contract(c) if r.below(8) > 0 => c.clone(),
+            _ => r.pick(&p.addresses),
         },
         function,
         args,

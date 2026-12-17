@@ -45,6 +45,7 @@ abbrev Str := List Char
 inductive CScope where
   | contract (address : Str)
   | selfAdmin
+  | anyContract
 deriving DecidableEq, Repr
 
 inductive CPrincipals where
@@ -183,6 +184,7 @@ def emitList (f : α → List Char) : List α → List Char
 def emitScope : CScope → List Char
   | .contract address => lit "{\"address\":" ++ emitStr address ++ lit ",\"type\":\"contract\"}"
   | .selfAdmin => lit "{\"type\":\"self-admin\"}"
+  | .anyContract => lit "{\"type\":\"any-contract\"}"
 
 def emitPrincipals : CPrincipals → List Char
   | .all signers =>
@@ -450,9 +452,11 @@ def pScope : P CScope :=
       let (a, rest) ← pStr input
       let ((), rest') ← pExact (lit ",\"type\":\"contract\"}") rest
       some (.contract a, rest'))
-    (fun input => do
-      let ((), rest) ← pExact (lit "{\"type\":\"self-admin\"}") input
-      some (.selfAdmin, rest))
+    (pOpt (lit "{\"type\":\"any-contract\"}")
+      (fun rest => some (.anyContract, rest))
+      (fun input => do
+        let ((), rest) ← pExact (lit "{\"type\":\"self-admin\"}") input
+        some (.selfAdmin, rest)))
 
 def pPrincipals : P CPrincipals :=
   pOpt (lit "{\"ack\":")

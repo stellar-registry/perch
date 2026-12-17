@@ -81,13 +81,13 @@ accounts use ZK recovery is out of scope.
 | Asset | Where it lives | If compromised |
 | --- | --- | --- |
 | Funds | The `perch-account` | Theft. |
-| Admin credentials (the account document's `self-admin` signers) | The owner's passkey, ed25519 or ML-DSA key, or a delegated G-account (CAP-0071) | Full owner authority under `Loss`; ordinary activity, including granting and spending, under `Protected` (adversary 1). |
+| Admin credentials (the signers of the account document's admin rule, `self-admin` or `any-contract`) | The owner's passkey, ed25519 or ML-DSA key, or a delegated G-account (CAP-0071) | Full owner authority under `Loss`; ordinary activity, including granting and spending, under `Protected` (adversary 1). An any-contract admin rule (the constructor's, or one a document keeps) also authorizes their signature on any contract but the account's recovery contracts directly, not only through `execute`, and never a guardian approval or token-admin function: no authority `execute` did not already give. |
 | Grant credentials (session keys, CI keys, dApp keys) | Wherever the grantee keeps them: a browser, a CI secret, a server | Exactly what the grant's rules allow, within their caps and expiries, until the owner removes the grant or a recovery completion wipes it (adversary 2). |
 | Recovery factors | Guardians' own accounts; the ZK secret in the owner's recovery kit | A guardian quorum or the secret is the owner as far as recovery can tell (§2; adversary 3). |
 | Spending records and grant records | The account's own storage (`SpendRecords`, `Grants`, `GrantTags`, `RuleSet`) | A cap is only as good as its record: lost or reset history is unspent budget (L3, adversary 11). |
 | `perch/constructorless` and `perch/verifiers` registry keys | The registries' admin and manager: one human-held key, backed up in 1Password ([DEFERRED](./DEFERRED.md#contract-admin-governance-behind-a-multisig-and-timelock)) | Which verifiers count as verified, which names resolve, the registry's own code, and, on a network where a pinned address is still empty, what lands there (adversary 6). |
 | Build-time pins | `crates/*/wasm/*.sha256`, `registry.path`, `verifiers.path`, baked into the account and factory | Which compiler, verifier, and account bytes every account built from this source trusts (adversary 7). |
-| rule-core | `stellar-registry/soroban-rule-core` at rev `a3c92ba`, a git dependency | The evaluator that decides every authorization but a recovery completion (adversary 8). |
+| rule-core | `stellar-registry/soroban-rule-core` at rev `3e181a5`, a git dependency | The evaluator that decides every authorization but a recovery completion (adversary 8). |
 | Release and npm publishing credentials | GitHub Actions (`release.yml`, `release-mainnet.yml`), npm | What gets published under Perch's names: contract wasm and the JS packages wallets sign with (adversary 7). |
 
 ## Adversaries
@@ -127,7 +127,8 @@ accounts use ZK recovery is out of scope.
    grant document names. It can do what the grant's rules allow and nothing
    else:
    - **Never the account's own powers.** `apply_grant` refuses
-     (`GrantEscalation`) a `recovery` member, a `self-admin` rule, a rule
+     (`GrantEscalation`) a `recovery` member, an admin rule (`self-admin`
+     or `any-contract`), a rule
      scoped to the account itself, its recovery controller, or its ZK
      adapter or pool, and a rule naming a guardian approval or a token-admin
      function (`mint`, `clawback`, `set_admin`, `set_authorized`).
@@ -481,7 +482,7 @@ entry in [DEFERRED.md](./DEFERRED.md).
   root from `contexts[0]` of the account's host-authenticated entry; a host
   that ordered contexts differently would make the condition test the wrong
   call without any error, so a host upgrade must rerun those tests.
-- rule-core's `rule_eval` and `soroban-facade` at rev `a3c92ba` behave as
+- rule-core's `rule_eval` and `soroban-facade` at rev `3e181a5` behave as
   its Lean model says (adversary 8).
 - The OZ fork at `42089fc`, for the code that still links it: the
   verifiers' key handling (`webauthn::verify`), the legacy interpreter and

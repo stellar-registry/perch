@@ -70,12 +70,18 @@ pub fn policies_of(e: &Env, doc: &perch_ir::PolicyDoc) -> Result<Vec<Policies>, 
         .collect())
 }
 
-/// Test-only local-context projection. The legacy compiler refuses roots;
-/// this projection checks only its local predicates, never authorization.
+/// Test-only local-context projection. The legacy compiler refuses roots
+/// and any-contract rules; this projection checks only its local predicates,
+/// never authorization. An any-contract rule, always an admin rule, projects
+/// to the self-admin rule it is on the account: constraint-free, so its
+/// lowering attaches no program and no cap.
 pub fn local_projection(doc: &perch_ir::PolicyDoc) -> perch_ir::PolicyDoc {
     let mut local = doc.clone();
     for rule in &mut local.rules {
         rule.auth_root = None;
+        if matches!(rule.scope, perch_ir::Scope::AnyContract(_)) {
+            rule.scope = perch_ir::Scope::self_admin();
+        }
     }
     local
 }
@@ -121,6 +127,12 @@ pub fn check_compiled(
     }
     for (i, (l, c)) in lowered.iter().zip(compiled.rules.iter()).enumerate() {
         let scope = match &l.scope {
+            // `local_projection`'s self-admin rule for an any-contract one.
+            ScopeSpec::SelfAdmin
+                if matches!(doc.rules[i].scope, perch_ir::Scope::AnyContract(_)) =>
+            {
+                RuleScope::AnyContract
+            }
             ScopeSpec::SelfAdmin => RuleScope::SelfAdmin,
             ScopeSpec::Contract(a) => RuleScope::Contract(Address::from_str(e, a)),
         };

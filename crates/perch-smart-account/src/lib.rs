@@ -162,8 +162,8 @@ pub mod infra {
 /// failures flatten in via `#[from_contract_client]`, converted by `??`.
 #[scerr]
 pub enum PerchAccountError {
-    /// The document keeps no constraint-free, never-expiring self-admin rule
-    /// with a signer (anti-brick).
+    /// The document keeps no constraint-free, never-expiring admin rule
+    /// (self-admin or any-contract) with a signer (anti-brick).
     // docs/account-interface.md, "Errors".
     AdminLockout,
     /// The document names a revoked credential.
@@ -205,9 +205,9 @@ pub enum PerchAccountError {
     StaleRevision,
     /// A completed recovery would overflow the grant generation.
     GenerationExhausted,
-    /// A grant document has a `recovery` member, a self-admin rule, a rule
-    /// on the account or its recovery contracts, a guardian approval, or a
-    /// token-admin function.
+    /// A grant document has a `recovery` member, an admin rule (self-admin
+    /// or any-contract), a rule on the account or its recovery contracts, a
+    /// guardian approval, or a token-admin function.
     // docs/account-interface.md, "Errors".
     GrantEscalation,
     /// No grant document has this grant id.
@@ -457,13 +457,22 @@ fn bind_payload(e: &Env, signature_payload: &Hash<32>) -> Hash<32> {
 ///
 /// Version 4 adds the signer-table views [`PerchSmartAccount::rule_signers`]
 /// and [`PerchSmartAccount::grant_signers`].
-pub const INTERFACE_VERSION: u32 = 4;
+///
+/// Version 5 adds the any-contract admin rule: `apply_doc` accepts an
+/// `any-contract` scope, and the constructor's admin rule has it.
+pub const INTERFACE_VERSION: u32 = 5;
 /// The layout of [`AccountConfiguration`] and of the stored rules
 /// [`PerchSmartAccount::rule_set`] and [`PerchSmartAccount::grant_rule_set`]
 /// return. Version 3 stores rules compactly (`perch_rule_eval::StoredRule`):
 /// a tuple, `string-in` values as strings, and signers as positions in the
 /// signer table those views' companions return.
-pub const SNAPSHOT_VERSION: u32 = 3;
+///
+/// Version 4 adds the any-contract admin rule: an installed rule's
+/// `context_type` may be `Default`, and a stored account rule's functions
+/// `StoredFunctions::AnyContract` (its contract the
+/// `perch_rule_eval::NO_CONTRACT` sentinel). A grant's stored rules never
+/// take either form.
+pub const SNAPSHOT_VERSION: u32 = 4;
 
 /// A scheduled account upgrade (spec §12), bound to the account's recovery
 /// generation.
@@ -1383,8 +1392,9 @@ fn apply_grant_doc(e: &Env, grant: u32, doc_json: Bytes) -> Result<BytesN<32>, P
 }
 
 /// Refuse a compiled document that would reach past a grant: a recovery
-/// member, a rule scoped to the account itself (every `self-admin` rule)
-/// or to a contract of the excluded set (spec §7.6; the compiler checks the
+/// member, an admin rule (every `self-admin` rule, scoped to the account
+/// itself, and every `any-contract` one), a rule scoped to the account
+/// itself, or one scoped to a contract of the excluded set (spec §7.6; the compiler checks the
 /// ZK adapter and pool only within one document, spec §15 rule 3). A rule
 /// whose `functions` names a guardian approval (§2) or a token-admin
 /// function ([`TOKEN_ADMIN_FNS`]) is refused by `rule_set::lowered_grant`;
@@ -1874,13 +1884,18 @@ fn apply_rules(
     sum
 }
 
-/// Constructor helper: install rule 0, "admin", a policy-free rule scoped
-/// `CallContract(self)`, as its record and the rule-eval rule it enforces. A
-/// rule scoped to the account authorizes every account entry point that
-/// requires the account's own authorization (`apply_doc`, the
-/// grant-document entry points, `execute`, the upgrade and recovery-cancel
-/// entry points), so the admin signers hold full owner authority. Every
-/// other rule arrives via an applied, doc-reviewed document.
+/// Constructor helper: install rule 0, "admin", the policy-free
+/// any-contract admin rule (OZ `Default`), as its record and the rule-eval
+/// rule it enforces: every contract but the account's recovery contracts
+/// (none yet), the account included, and every function but the guardian
+/// approvals and token-admin functions
+/// (`rule_eval::any_contract_excluded_functions`). On the account it
+/// authorizes every entry point that requires the account's own
+/// authorization (`apply_doc`, the grant-document entry points, `execute`,
+/// the upgrade and recovery-cancel entry points), since the account exposes
+/// none of the excluded functions, so the admin signers hold full owner
+/// authority. Every other rule arrives via an applied, doc-reviewed
+/// document.
 ///
 /// The signers are held to the install-time limits (`rules::check`),
 /// refused (`UnverifiedVerifier`) if an external one's verifier is not one

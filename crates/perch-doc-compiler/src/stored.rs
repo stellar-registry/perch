@@ -124,6 +124,9 @@ fn stored_rule(rule: &Rule) -> usize {
     let contract = match &rule.scope {
         perch_ir::Scope::Contract(c) => address(&c.address),
         perch_ir::Scope::SelfAdmin(_) => 40,
+        // `AnyExcept` of a grant's recovery contracts, of which it has none.
+        // `apply_grant` refuses the scope, so no grant entry holds it.
+        perch_ir::Scope::AnyContract(_) => case("AnyExcept", HEADER),
     };
     let auth_root = match &rule.auth_root {
         Some(r) => {

@@ -339,6 +339,17 @@ theorem miss_scope (t e : P α) (rest : List Char) :
       = e (lit "{\"type\":\"self-admin\"}" ++ rest) :=
   pOpt_miss _ _ _ _ (pExact_ne_after ['{', '"'] (by decide) _ _)
 
+theorem miss_scope_any (t e : P α) (rest : List Char) :
+    pOpt (lit "{\"address\":") t e (lit "{\"type\":\"any-contract\"}" ++ rest)
+      = e (lit "{\"type\":\"any-contract\"}" ++ rest) :=
+  pOpt_miss _ _ _ _ (pExact_ne_after ['{', '"'] (by decide) _ _)
+
+theorem miss_any_self (t e : P α) (rest : List Char) :
+    pOpt (lit "{\"type\":\"any-contract\"}") t e (lit "{\"type\":\"self-admin\"}" ++ rest)
+      = e (lit "{\"type\":\"self-admin\"}" ++ rest) :=
+  pOpt_miss _ _ _ _
+    (pExact_ne_after ['{', '"', 't', 'y', 'p', 'e', '"', ':', '"'] (by decide) _ _)
+
 theorem miss_principals (t e : P α) (rest : List Char) :
     pOpt (lit "{\"ack\":") t e (lit "{\"signers\":" ++ rest)
       = e (lit "{\"signers\":" ++ rest) :=
@@ -528,7 +539,8 @@ theorem pScope_rt (s : CScope) (tail : List Char) :
   cases s
   all_goals
     unfold pScope emitScope
-    simp only [List.append_assoc, pOpt_hit, miss_scope, pStr_rt, pExact_rt, obind_some]
+    simp only [List.append_assoc, pOpt_hit, miss_scope, miss_scope_any, miss_any_self, pStr_rt,
+      pExact_rt, obind_some]
     try rfl
 
 set_option linter.unusedSimpArgs false in

@@ -18,6 +18,7 @@ use crate::StoredAuthRoot;
 pub enum ModelScope {
     Contract(Address),
     SelfAdmin,
+    AnyContract,
 }
 
 /// `rule_eval::Principals`: signer ids.
@@ -151,6 +152,7 @@ fn rule(e: &Env, r: &ModelRule, known: &mut Addresses) -> Option<rule_eval::DocR
         scope: match &r.scope {
             ModelScope::Contract(a) => rule_eval::Scope::Contract(known.read(e, a)?),
             ModelScope::SelfAdmin => rule_eval::Scope::SelfAdmin,
+            ModelScope::AnyContract => rule_eval::Scope::AnyContract,
         },
         principals: match &r.principals {
             ModelPrincipals::All(ids) => rule_eval::Principals::All(strings(ids)),
@@ -333,6 +335,7 @@ mod from_ir {
                 scope: match &r.scope {
                     Scope::Contract(c) => ModelScope::Contract(Address::from_str(e, &c.address)),
                     Scope::SelfAdmin(_) => ModelScope::SelfAdmin,
+                    Scope::AnyContract(_) => ModelScope::AnyContract,
                 },
                 principals,
                 functions: r.functions.as_ref().map(|fs| {

@@ -276,7 +276,10 @@ fn signed_game_loss_and_win_and_document_round_trip() {
     let rebuilt = perch_testkit::rebuild::grant_text(&l.w.env, &l.w.account, GRANT).unwrap();
     let parsed = perch_ir::from_json(&l.doc.to_string()).unwrap();
     assert_eq!(rebuilt, perch_ir::canonical_json(&parsed));
-    assert_eq!(l.w.client().capabilities().snapshot_version, 3);
+    assert_eq!(
+        l.w.client().capabilities().snapshot_version,
+        perch_smart_account::SNAPSHOT_VERSION
+    );
     perch_testkit::rule_set::check_grant(&l.w.env, &l.w.account, GRANT).unwrap();
     let entry = l.entry(
         l.guess(&l.game, "guess", 0),

@@ -52,7 +52,7 @@ fn ci_publish_fixture_only_calls_publish() {
         .iter()
         .find_map(|r| match &r.scope {
             perch_ir::Scope::Contract(c) => Some(c.address.clone()),
-            perch_ir::Scope::SelfAdmin(_) => None,
+            perch_ir::Scope::SelfAdmin(_) | perch_ir::Scope::AnyContract(_) => None,
         })
         .expect("fixture has a contract-scoped rule");
 

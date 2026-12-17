@@ -260,7 +260,7 @@
     },
     {
       "step": "every scenario's setup and every apply_doc that changes the rule set: the admin rules' records",
-      "cause": "The account keeps the account document's rules in one persistent entry, key RuleSet: one record per installed rule, the recovery rule last, each holding the rule's id, name and policies and the rule-eval rule that decides what it allows (perch-smart-account's RuleRecord). A rule's scope, signers and last ledger are its stored rule's contract, signers and valid_until, and it is the recovery rule when its id is the instance's RecoveryRule, so the account keeps no other record of the rule: it writes no InstalledRules entry. The constructor writes RuleSet with the admin rule, so each scenario's setup writes it; every accepted apply_doc whose records change writes it again, and one that leaves them unchanged (a re-apply, a rejected document) writes nothing. installed_rules, configuration and get_context_rule give the shapes they did; rule_set gives the stored rules as stored, their signers positions in rule_signers. Each of these steps' outcome, events, authorization failures and every other storage entry are unchanged, the entry's live_until included. The entry is the tuple of a signer table (each signer the rules name, once, in the order they first name it) and the records; each record and its stored rule is a tuple (snapshot 3), the stored rule naming its signers by position in the table and holding a void root for these unrestricted rules. Legacy canonical bytes and authorization outcomes are unchanged. The account reads only this layout.",
+      "cause": "The account keeps the account document's rules in one persistent entry, key RuleSet: one record per installed rule, the recovery rule last, each holding the rule's id, name and policies and the rule-eval rule that decides what it allows (perch-smart-account's RuleRecord). A rule's scope, signers and last ledger are its stored rule's contract, signers and valid_until, and it is the recovery rule when its id is the instance's RecoveryRule, so the account keeps no other record of the rule: it writes no InstalledRules entry. The constructor writes RuleSet with the admin rule, so each scenario's setup writes it; every accepted apply_doc whose records change writes it again, and one that leaves them unchanged (a re-apply, a rejected document) writes nothing. installed_rules, configuration and get_context_rule give the shapes they did; rule_set gives the stored rules as stored, their signers positions in rule_signers. Each of these steps' outcome, events, authorization failures and every other storage entry are unchanged, the entry's live_until included. The entry is the tuple of a signer table (each signer the rules name, once, in the order they first name it) and the records; each record and its stored rule is a tuple (snapshot 3), the stored rule naming its signers by position in the table and holding a void root for these unrestricted rules. Legacy canonical bytes and authorization outcomes are unchanged. The account reads only this layout. The constructor's admin rule is the any-contract admin rule: its context type is OZ's Default, and its stored rule names no contract (field 0 the all-zero contract id, perch_rule_eval::NO_CONTRACT) and holds StoredFunctions::AnyContract(no excluded contracts, the six excluded functions) (snapshot 4); the first accepted apply_doc of a self-admin document replaces it with the document's self-admin rule under the next id.",
       "fields": [
         {
           "path": "corpus.documents[0 \"setup\"].storage.set.account Persistent \"sym:InstalledRules\"",
@@ -324,10 +324,18 @@
                   "str:admin",
                   [],
                   [
-                    "addr:account",
+                    "addr:CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4",
                     [
-                      "sym:AnyExcept",
-                      []
+                      "sym:AnyContract",
+                      [],
+                      [
+                        "sym:submit_guardian",
+                        "sym:approve_change",
+                        "sym:mint",
+                        "sym:clawback",
+                        "sym:set_admin",
+                        "sym:set_authorized"
+                      ]
                     ],
                     [],
                     [
@@ -441,7 +449,7 @@
               ],
               [
                 [
-                  "u32:0",
+                  "u32:1",
                   "str:admin",
                   [],
                   [
@@ -462,7 +470,7 @@
                   ]
                 ],
                 [
-                  "u32:1",
+                  "u32:2",
                   "str:target",
                   [],
                   [
@@ -583,7 +591,7 @@
               ],
               [
                 [
-                  "u32:0",
+                  "u32:1",
                   "str:admin",
                   [],
                   [
@@ -604,7 +612,7 @@
                   ]
                 ],
                 [
-                  "u32:2",
+                  "u32:3",
                   "str:target2",
                   [],
                   [
@@ -691,10 +699,18 @@
                   "str:admin",
                   [],
                   [
-                    "addr:account",
+                    "addr:CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4",
                     [
-                      "sym:AnyExcept",
-                      []
+                      "sym:AnyContract",
+                      [],
+                      [
+                        "sym:submit_guardian",
+                        "sym:approve_change",
+                        "sym:mint",
+                        "sym:clawback",
+                        "sym:set_admin",
+                        "sym:set_authorized"
+                      ]
                     ],
                     [],
                     [
@@ -876,7 +892,7 @@
               ],
               [
                 [
-                  "u32:0",
+                  "u32:1",
                   "str:admin",
                   [],
                   [
@@ -897,7 +913,7 @@
                   ]
                 ],
                 [
-                  "u32:1",
+                  "u32:2",
                   "str:pay",
                   [],
                   [
@@ -937,7 +953,7 @@
                   ]
                 ],
                 [
-                  "u32:2",
+                  "u32:3",
                   "str:joint",
                   [],
                   [
@@ -1027,10 +1043,18 @@
                   "str:admin",
                   [],
                   [
-                    "addr:account",
+                    "addr:CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4",
                     [
-                      "sym:AnyExcept",
-                      []
+                      "sym:AnyContract",
+                      [],
+                      [
+                        "sym:submit_guardian",
+                        "sym:approve_change",
+                        "sym:mint",
+                        "sym:clawback",
+                        "sym:set_admin",
+                        "sym:set_authorized"
+                      ]
                     ],
                     [],
                     [
@@ -1188,7 +1212,7 @@
               ],
               [
                 [
-                  "u32:0",
+                  "u32:1",
                   "str:admin",
                   [],
                   [
@@ -1209,7 +1233,7 @@
                   ]
                 ],
                 [
-                  "u32:1",
+                  "u32:2",
                   "str:target",
                   [],
                   [
@@ -1230,7 +1254,7 @@
                   ]
                 ],
                 [
-                  "u32:2",
+                  "u32:3",
                   "str:recovery",
                   [
                     [
@@ -1406,7 +1430,7 @@
               ],
               [
                 [
-                  "u32:0",
+                  "u32:1",
                   "str:admin",
                   [],
                   [
@@ -1427,7 +1451,7 @@
                   ]
                 ],
                 [
-                  "u32:1",
+                  "u32:2",
                   "str:target",
                   [],
                   [
@@ -1448,7 +1472,7 @@
                   ]
                 ],
                 [
-                  "u32:2",
+                  "u32:3",
                   "str:recovery",
                   [
                     [
@@ -1546,10 +1570,18 @@
                   "str:admin",
                   [],
                   [
-                    "addr:account",
+                    "addr:CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4",
                     [
-                      "sym:AnyExcept",
-                      []
+                      "sym:AnyContract",
+                      [],
+                      [
+                        "sym:submit_guardian",
+                        "sym:approve_change",
+                        "sym:mint",
+                        "sym:clawback",
+                        "sym:set_admin",
+                        "sym:set_authorized"
+                      ]
                     ],
                     [],
                     [
@@ -1707,7 +1739,7 @@
               ],
               [
                 [
-                  "u32:0",
+                  "u32:1",
                   "str:admin",
                   [],
                   [
@@ -1728,7 +1760,7 @@
                   ]
                 ],
                 [
-                  "u32:1",
+                  "u32:2",
                   "str:target",
                   [],
                   [
@@ -1749,7 +1781,7 @@
                   ]
                 ],
                 [
-                  "u32:2",
+                  "u32:3",
                   "str:recovery",
                   [
                     [
@@ -1881,7 +1913,7 @@
               ],
               [
                 [
-                  "u32:0",
+                  "u32:1",
                   "str:admin",
                   [],
                   [
@@ -1902,7 +1934,7 @@
                   ]
                 ],
                 [
-                  "u32:1",
+                  "u32:2",
                   "str:target",
                   [],
                   [
@@ -2067,7 +2099,7 @@
               ],
               [
                 [
-                  "u32:0",
+                  "u32:1",
                   "str:admin",
                   [],
                   [
@@ -2088,7 +2120,7 @@
                   ]
                 ],
                 [
-                  "u32:1",
+                  "u32:2",
                   "str:target",
                   [],
                   [
@@ -2109,7 +2141,7 @@
                   ]
                 ],
                 [
-                  "u32:3",
+                  "u32:4",
                   "str:recovery",
                   [
                     [
@@ -2207,10 +2239,18 @@
                   "str:admin",
                   [],
                   [
-                    "addr:account",
+                    "addr:CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4",
                     [
-                      "sym:AnyExcept",
-                      []
+                      "sym:AnyContract",
+                      [],
+                      [
+                        "sym:submit_guardian",
+                        "sym:approve_change",
+                        "sym:mint",
+                        "sym:clawback",
+                        "sym:set_admin",
+                        "sym:set_authorized"
+                      ]
                     ],
                     [],
                     [
@@ -2324,7 +2364,7 @@
               ],
               [
                 [
-                  "u32:0",
+                  "u32:1",
                   "str:admin",
                   [],
                   [
@@ -2345,7 +2385,7 @@
                   ]
                 ],
                 [
-                  "u32:1",
+                  "u32:2",
                   "str:target",
                   [],
                   [
@@ -2432,10 +2472,18 @@
                   "str:admin",
                   [],
                   [
-                    "addr:account",
+                    "addr:CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4",
                     [
-                      "sym:AnyExcept",
-                      []
+                      "sym:AnyContract",
+                      [],
+                      [
+                        "sym:submit_guardian",
+                        "sym:approve_change",
+                        "sym:mint",
+                        "sym:clawback",
+                        "sym:set_admin",
+                        "sym:set_authorized"
+                      ]
                     ],
                     [],
                     [
@@ -2570,7 +2618,7 @@
               ],
               [
                 [
-                  "u32:0",
+                  "u32:1",
                   "str:admin",
                   [],
                   [
@@ -2591,7 +2639,7 @@
                   ]
                 ],
                 [
-                  "u32:1",
+                  "u32:2",
                   "str:spend",
                   [],
                   [
@@ -2634,10 +2682,9 @@
     },
     {
       "step": "spending-limit: every accepted spend through the capped rule",
-      "cause": "__check_auth runs rule-eval's authorize after OZ's do_check_auth, over the account's stored rule-eval rules, and keeps a spending record for each capped rule it charges in one new persistent entry per rule, key SpendRecords(rule id), written only when a charge changes it. Each accepted capped transfer (spend 6 of 10, spend 4 more, spend 5 in the next window) therefore writes the capped rule's SpendRecords entry beside OZ's spending-limit record, with the same history and total: the spends in the window, oldest first, the one before the window evicted. The refused spends write nothing, as before. No outcome, event, authorization failure or other storage entry differs in any step.",
+      "cause": "__check_auth runs rule-eval's authorize after OZ's do_check_auth, over the account's stored rule-eval rules, and keeps a spending record for each capped rule it charges in one new persistent entry per rule, key SpendRecords(rule id), written only when a charge changes it. Each accepted capped transfer (spend 6 of 10, spend 4 more, spend 5 in the next window) therefore writes the capped rule's SpendRecords entry beside OZ's spending-limit record, with the same history and total: the spends in the window, oldest first, the one before the window evicted. The refused spends write nothing, as before. No outcome, event, authorization failure or other storage entry differs in any step. The capped rule's id is 2, one higher than recorded, since the scenario's first apply_doc replaces the constructor's any-contract admin rule (see that group), so the entry is SpendRecords(2).",
       "fields": [
         {
-          "path": "corpus.spending-limit[2 \"spend 6 of 10\"].storage.set.account Persistent [\"sym:SpendRecords\",\"u32:1\"]",
           "now": {
             "live_until": 10000999,
             "val": [
@@ -2661,10 +2708,10 @@
                 "i128:6"
               ]
             ]
-          }
+          },
+          "path": "corpus.spending-limit[2 \"spend 6 of 10\"].storage.set.account Persistent [\"sym:SpendRecords\",\"u32:2\"]"
         },
         {
-          "path": "corpus.spending-limit[3 \"spend 4 more, reaching the cap\"].storage.set.account Persistent [\"sym:SpendRecords\",\"u32:1\"]",
           "now": {
             "live_until": 10000999,
             "val": [
@@ -2698,10 +2745,10 @@
                 "i128:10"
               ]
             ]
-          }
+          },
+          "path": "corpus.spending-limit[3 \"spend 4 more, reaching the cap\"].storage.set.account Persistent [\"sym:SpendRecords\",\"u32:2\"]"
         },
         {
-          "path": "corpus.spending-limit[6 \"spend 5 in the next window\"].storage.set.account Persistent [\"sym:SpendRecords\",\"u32:1\"]",
           "now": {
             "live_until": 10001099,
             "val": [
@@ -2725,7 +2772,8 @@
                 "i128:5"
               ]
             ]
-          }
+          },
+          "path": "corpus.spending-limit[6 \"spend 5 in the next window\"].storage.set.account Persistent [\"sym:SpendRecords\",\"u32:2\"]"
         }
       ]
     },
@@ -3284,7 +3332,7 @@
     },
     {
       "step": "every step that writes the account's instance: its rule-id counter",
-      "cause": "The account allocates rule ids from its own counter (perch-smart-account's rules::allocate), kept in its instance under NextRuleId, and gives the ids OZ's registry gave from NextId: one per rule added, none reused. Its instance storage therefore holds NextRuleId where the recorded build held OZ's Count, NextId and NextSignerId, and NextPolicyId where a step registered a policy; it keeps no rule count (get_context_rules_count counts its records). In the completion with the derived target the instance also holds GrantGeneration = 1: a completed recovery advances the grant generation (absent reads as 0), and no other step writes the key. Every other instance key and value is as recorded.",
+      "cause": "The account allocates rule ids from its own counter (perch-smart-account's rules::allocate), kept in its instance under NextRuleId, and gives the ids OZ's registry gave from NextId: one per rule added, none reused. Its instance storage therefore holds NextRuleId where the recorded build held OZ's Count, NextId and NextSignerId, and NextPolicyId where a step registered a policy; it keeps no rule count (get_context_rules_count counts its records). In the completion with the derived target the instance also holds GrantGeneration = 1: a completed recovery advances the grant generation (absent reads as 0), and no other step writes the key. Every other instance key and value is as recorded. Since the constructor's admin rule became any-contract, the first apply_doc of each scenario's self-admin document replaces it (a new id) rather than editing it in place, so NextRuleId is one higher from then on.",
       "fields": [
         {
           "path": "corpus.documents[0 \"setup\"].storage.set.account Persistent \"instance\".val.instance-storage",
@@ -3316,6 +3364,20 @@
           ]
         },
         {
+          "now": [
+            [
+              "sym:AppliedDoc",
+              "bytes:d45e5066737e70f8af27ba7a8f012792411c3e70099694e2c44dfb2d1b6d778f"
+            ],
+            [
+              "sym:NextRuleId",
+              "u32:3"
+            ],
+            [
+              "sym:Revision",
+              "u64:1"
+            ]
+          ],
           "path": "corpus.documents[2 \"owner applies the first document\"].storage.set.account Persistent \"instance\".val.instance-storage",
           "recorded": [
             [
@@ -3344,7 +3406,9 @@
               ],
               "u32:1"
             ]
-          ],
+          ]
+        },
+        {
           "now": [
             [
               "sym:AppliedDoc",
@@ -3352,15 +3416,13 @@
             ],
             [
               "sym:NextRuleId",
-              "u32:2"
+              "u32:3"
             ],
             [
               "sym:Revision",
-              "u64:1"
+              "u64:2"
             ]
-          ]
-        },
-        {
+          ],
           "path": "corpus.documents[3 \"owner re-applies the same document\"].storage.set.account Persistent \"instance\".val.instance-storage",
           "recorded": [
             [
@@ -3389,23 +3451,23 @@
               ],
               "u32:1"
             ]
-          ],
-          "now": [
-            [
-              "sym:AppliedDoc",
-              "bytes:d45e5066737e70f8af27ba7a8f012792411c3e70099694e2c44dfb2d1b6d778f"
-            ],
-            [
-              "sym:NextRuleId",
-              "u32:2"
-            ],
-            [
-              "sym:Revision",
-              "u64:2"
-            ]
           ]
         },
         {
+          "now": [
+            [
+              "sym:AppliedDoc",
+              "bytes:15f72aaa1d77664ff82ac28e54924851994fed6cf8740414a696cbf1752f5919"
+            ],
+            [
+              "sym:NextRuleId",
+              "u32:4"
+            ],
+            [
+              "sym:Revision",
+              "u64:3"
+            ]
+          ],
           "path": "corpus.documents[8 \"owner replaces the rule set and drops device\"].storage.set.account Persistent \"instance\".val.instance-storage",
           "recorded": [
             [
@@ -3433,20 +3495,6 @@
                 "sym:NextSignerId"
               ],
               "u32:1"
-            ]
-          ],
-          "now": [
-            [
-              "sym:AppliedDoc",
-              "bytes:15f72aaa1d77664ff82ac28e54924851994fed6cf8740414a696cbf1752f5919"
-            ],
-            [
-              "sym:NextRuleId",
-              "u32:3"
-            ],
-            [
-              "sym:Revision",
-              "u64:3"
             ]
           ]
         },
@@ -3480,6 +3528,20 @@
           ]
         },
         {
+          "now": [
+            [
+              "sym:AppliedDoc",
+              "bytes:2a2ec4e8ba952ba6a2b93fa9b2c5d3f7e3ca206b92907256d6d0eb566df2be19"
+            ],
+            [
+              "sym:NextRuleId",
+              "u32:4"
+            ],
+            [
+              "sym:Revision",
+              "u64:1"
+            ]
+          ],
           "path": "corpus.policies[1 \"owner applies\"].storage.set.account Persistent \"instance\".val.instance-storage",
           "recorded": [
             [
@@ -3514,20 +3576,6 @@
               ],
               "u32:2"
             ]
-          ],
-          "now": [
-            [
-              "sym:AppliedDoc",
-              "bytes:2a2ec4e8ba952ba6a2b93fa9b2c5d3f7e3ca206b92907256d6d0eb566df2be19"
-            ],
-            [
-              "sym:NextRuleId",
-              "u32:3"
-            ],
-            [
-              "sym:Revision",
-              "u64:1"
-            ]
           ]
         },
         {
@@ -3560,6 +3608,32 @@
           ]
         },
         {
+          "now": [
+            [
+              "sym:AppliedDoc",
+              "bytes:3f0e654d0794e953e7e2baa7ea95789451ed107628da76ef4908e81b6a1f2086"
+            ],
+            [
+              "sym:NextRuleId",
+              "u32:4"
+            ],
+            [
+              "sym:RecoveryController",
+              "addr:controller"
+            ],
+            [
+              "sym:RecoveryGeneration",
+              "u64:1"
+            ],
+            [
+              "sym:RecoveryRule",
+              "u32:3"
+            ],
+            [
+              "sym:Revision",
+              "u64:1"
+            ]
+          ],
           "path": "corpus.recovery[1 \"owner enrolls guardian recovery\"].storage.set.account Persistent \"instance\".val.instance-storage",
           "recorded": [
             [
@@ -3606,15 +3680,21 @@
               ],
               "u32:1"
             ]
-          ],
+          ]
+        },
+        {
           "now": [
             [
               "sym:AppliedDoc",
-              "bytes:3f0e654d0794e953e7e2baa7ea95789451ed107628da76ef4908e81b6a1f2086"
+              "bytes:95b54234360e04ff7be15e5d7428cbe9b918cc99804e55fef32081e0212d4b35"
+            ],
+            [
+              "sym:GrantGeneration",
+              "u64:1"
             ],
             [
               "sym:NextRuleId",
-              "u32:3"
+              "u32:4"
             ],
             [
               "sym:RecoveryController",
@@ -3622,19 +3702,17 @@
             ],
             [
               "sym:RecoveryGeneration",
-              "u64:1"
+              "u64:2"
             ],
             [
               "sym:RecoveryRule",
-              "u32:2"
+              "u32:3"
             ],
             [
               "sym:Revision",
-              "u64:1"
+              "u64:2"
             ]
-          ]
-        },
-        {
+          ],
           "path": "corpus.recovery[9 \"completion with the derived target\"].storage.set.account Persistent \"instance\".val.instance-storage",
           "recorded": [
             [
@@ -3681,36 +3759,6 @@
               ],
               "u32:2"
             ]
-          ],
-          "now": [
-            [
-              "sym:AppliedDoc",
-              "bytes:95b54234360e04ff7be15e5d7428cbe9b918cc99804e55fef32081e0212d4b35"
-            ],
-            [
-              "sym:GrantGeneration",
-              "u64:1"
-            ],
-            [
-              "sym:NextRuleId",
-              "u32:3"
-            ],
-            [
-              "sym:RecoveryController",
-              "addr:controller"
-            ],
-            [
-              "sym:RecoveryGeneration",
-              "u64:2"
-            ],
-            [
-              "sym:RecoveryRule",
-              "u32:2"
-            ],
-            [
-              "sym:Revision",
-              "u64:2"
-            ]
           ]
         },
         {
@@ -3743,6 +3791,32 @@
           ]
         },
         {
+          "now": [
+            [
+              "sym:AppliedDoc",
+              "bytes:3f0e654d0794e953e7e2baa7ea95789451ed107628da76ef4908e81b6a1f2086"
+            ],
+            [
+              "sym:NextRuleId",
+              "u32:4"
+            ],
+            [
+              "sym:RecoveryController",
+              "addr:controller"
+            ],
+            [
+              "sym:RecoveryGeneration",
+              "u64:1"
+            ],
+            [
+              "sym:RecoveryRule",
+              "u32:3"
+            ],
+            [
+              "sym:Revision",
+              "u64:1"
+            ]
+          ],
           "path": "corpus.recovery-removal[1 \"owner enrolls guardian recovery\"].storage.set.account Persistent \"instance\".val.instance-storage",
           "recorded": [
             [
@@ -3789,35 +3863,27 @@
               ],
               "u32:1"
             ]
-          ],
-          "now": [
-            [
-              "sym:AppliedDoc",
-              "bytes:3f0e654d0794e953e7e2baa7ea95789451ed107628da76ef4908e81b6a1f2086"
-            ],
-            [
-              "sym:NextRuleId",
-              "u32:3"
-            ],
-            [
-              "sym:RecoveryController",
-              "addr:controller"
-            ],
-            [
-              "sym:RecoveryGeneration",
-              "u64:1"
-            ],
-            [
-              "sym:RecoveryRule",
-              "u32:2"
-            ],
-            [
-              "sym:Revision",
-              "u64:1"
-            ]
           ]
         },
         {
+          "now": [
+            [
+              "sym:AppliedDoc",
+              "bytes:d45e5066737e70f8af27ba7a8f012792411c3e70099694e2c44dfb2d1b6d778f"
+            ],
+            [
+              "sym:NextRuleId",
+              "u32:4"
+            ],
+            [
+              "sym:RecoveryGeneration",
+              "u64:2"
+            ],
+            [
+              "sym:Revision",
+              "u64:2"
+            ]
+          ],
           "path": "corpus.recovery-removal[2 \"owner removes recovery\"].storage.set.account Persistent \"instance\".val.instance-storage",
           "recorded": [
             [
@@ -3856,27 +3922,35 @@
               ],
               "u32:1"
             ]
-          ],
-          "now": [
-            [
-              "sym:AppliedDoc",
-              "bytes:d45e5066737e70f8af27ba7a8f012792411c3e70099694e2c44dfb2d1b6d778f"
-            ],
-            [
-              "sym:NextRuleId",
-              "u32:3"
-            ],
-            [
-              "sym:RecoveryGeneration",
-              "u64:2"
-            ],
-            [
-              "sym:Revision",
-              "u64:2"
-            ]
           ]
         },
         {
+          "now": [
+            [
+              "sym:AppliedDoc",
+              "bytes:3f0e654d0794e953e7e2baa7ea95789451ed107628da76ef4908e81b6a1f2086"
+            ],
+            [
+              "sym:NextRuleId",
+              "u32:5"
+            ],
+            [
+              "sym:RecoveryController",
+              "addr:controller"
+            ],
+            [
+              "sym:RecoveryGeneration",
+              "u64:3"
+            ],
+            [
+              "sym:RecoveryRule",
+              "u32:4"
+            ],
+            [
+              "sym:Revision",
+              "u64:3"
+            ]
+          ],
           "path": "corpus.recovery-removal[3 \"owner re-enrolls guardian recovery\"].storage.set.account Persistent \"instance\".val.instance-storage",
           "recorded": [
             [
@@ -3923,32 +3997,6 @@
               ],
               "u32:1"
             ]
-          ],
-          "now": [
-            [
-              "sym:AppliedDoc",
-              "bytes:3f0e654d0794e953e7e2baa7ea95789451ed107628da76ef4908e81b6a1f2086"
-            ],
-            [
-              "sym:NextRuleId",
-              "u32:4"
-            ],
-            [
-              "sym:RecoveryController",
-              "addr:controller"
-            ],
-            [
-              "sym:RecoveryGeneration",
-              "u64:3"
-            ],
-            [
-              "sym:RecoveryRule",
-              "u32:3"
-            ],
-            [
-              "sym:Revision",
-              "u64:3"
-            ]
           ]
         },
         {
@@ -3981,6 +4029,20 @@
           ]
         },
         {
+          "now": [
+            [
+              "sym:AppliedDoc",
+              "bytes:d45e5066737e70f8af27ba7a8f012792411c3e70099694e2c44dfb2d1b6d778f"
+            ],
+            [
+              "sym:NextRuleId",
+              "u32:3"
+            ],
+            [
+              "sym:Revision",
+              "u64:1"
+            ]
+          ],
           "path": "corpus.rule-selection[1 \"owner applies\"].storage.set.account Persistent \"instance\".val.instance-storage",
           "recorded": [
             [
@@ -4008,20 +4070,6 @@
                 "sym:NextSignerId"
               ],
               "u32:1"
-            ]
-          ],
-          "now": [
-            [
-              "sym:AppliedDoc",
-              "bytes:d45e5066737e70f8af27ba7a8f012792411c3e70099694e2c44dfb2d1b6d778f"
-            ],
-            [
-              "sym:NextRuleId",
-              "u32:2"
-            ],
-            [
-              "sym:Revision",
-              "u64:1"
             ]
           ]
         },
@@ -4055,6 +4103,20 @@
           ]
         },
         {
+          "now": [
+            [
+              "sym:AppliedDoc",
+              "bytes:dd124b3550a688b2e86381c675521e90be42ccb43f3f38e2d760cdad10744bd3"
+            ],
+            [
+              "sym:NextRuleId",
+              "u32:3"
+            ],
+            [
+              "sym:Revision",
+              "u64:1"
+            ]
+          ],
           "path": "corpus.spending-limit[1 \"owner applies a capped rule\"].storage.set.account Persistent \"instance\".val.instance-storage",
           "recorded": [
             [
@@ -4088,20 +4150,6 @@
                 "sym:NextSignerId"
               ],
               "u32:1"
-            ]
-          ],
-          "now": [
-            [
-              "sym:AppliedDoc",
-              "bytes:dd124b3550a688b2e86381c675521e90be42ccb43f3f38e2d760cdad10744bd3"
-            ],
-            [
-              "sym:NextRuleId",
-              "u32:2"
-            ],
-            [
-              "sym:Revision",
-              "u64:1"
             ]
           ]
         }
@@ -5166,6 +5214,72 @@
               ]
             ]
           }
+        }
+      ]
+    },
+    {
+      "step": "every scenario's first apply_doc: the any-contract constructor admin",
+      "cause": "The constructor installs the any-contract admin rule (OZ context type Default: every contract but the account's recovery contracts, every function but the guardian approvals and token-admin functions), and the reconcile matches a document rule to an installed one by name and context type. Each scenario's first document has a self-admin `admin` rule (CallContract of the account), so its apply_doc replaces the constructor's rule instead of editing it in place: its doc_applied event counts one more rule added and one rule removed (rules_added, rules_removed). Every rule the document adds therefore takes an id one higher than recorded (see the spending-limit records). No outcome, authorization failure or other event or storage entry differs.",
+      "fields": [
+        {
+          "now": "u32:2",
+          "path": "corpus.documents[2 \"owner applies the first document\"].events[0].data[3][1]",
+          "recorded": "u32:1"
+        },
+        {
+          "now": "u32:1",
+          "path": "corpus.documents[2 \"owner applies the first document\"].events[0].data[5][1]",
+          "recorded": "u32:0"
+        },
+        {
+          "now": "u32:3",
+          "path": "corpus.policies[1 \"owner applies\"].events[0].data[3][1]",
+          "recorded": "u32:2"
+        },
+        {
+          "now": "u32:1",
+          "path": "corpus.policies[1 \"owner applies\"].events[0].data[5][1]",
+          "recorded": "u32:0"
+        },
+        {
+          "now": "u32:3",
+          "path": "corpus.recovery-removal[1 \"owner enrolls guardian recovery\"].events[1].data[3][1]",
+          "recorded": "u32:2"
+        },
+        {
+          "now": "u32:1",
+          "path": "corpus.recovery-removal[1 \"owner enrolls guardian recovery\"].events[1].data[5][1]",
+          "recorded": "u32:0"
+        },
+        {
+          "now": "u32:3",
+          "path": "corpus.recovery[1 \"owner enrolls guardian recovery\"].events[1].data[3][1]",
+          "recorded": "u32:2"
+        },
+        {
+          "now": "u32:1",
+          "path": "corpus.recovery[1 \"owner enrolls guardian recovery\"].events[1].data[5][1]",
+          "recorded": "u32:0"
+        },
+        {
+          "now": "u32:2",
+          "path": "corpus.rule-selection[1 \"owner applies\"].events[0].data[3][1]",
+          "recorded": "u32:1"
+        },
+        {
+          "now": "u32:1",
+          "path": "corpus.rule-selection[1 \"owner applies\"].events[0].data[5][1]",
+          "recorded": "u32:0"
+        },
+        {
+          "now": "u32:2",
+          "path": "corpus.spending-limit[1 \"owner applies a capped rule\"].events[0].data[3][1]",
+          "recorded": "u32:1"
+        },
+        {
+          "now": "u32:1",
+          "path": "corpus.spending-limit[1 \"owner applies a capped rule\"].events[0].data[5][1]",
+          "recorded": "u32:0"
         }
       ]
     }

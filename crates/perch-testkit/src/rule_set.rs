@@ -47,7 +47,7 @@
 //! model records and the recorded baseline (`rule_core_documents.rs`,
 //! `rule_eval_baseline.rs`).
 
-use crate::denote::{denote, Installed};
+use crate::denote::{denote, denote_any_contract, Installed};
 use crate::rpn::{self, Policies};
 use perch_account::PerchAccountClient;
 use perch_account_types::ContextRuleType;
@@ -122,9 +122,10 @@ fn lowering(e: &Env, account: &Address, me: &[u8]) -> Result<Vec<rule_eval::Rule
             return Err(format!("{} rules and no applied document", records.len()));
         }
         let admin = records.get_unchecked(0);
+        // The any-contract admin rule of a document with no recovery member.
         let rule = rule_eval::Rule {
-            contract: me.to_vec(),
-            functions: rule_eval::Functions::AnyExcept(Vec::new()),
+            target: rule_eval::Target::AnyExcept(Vec::new()),
+            functions: rule_eval::Functions::AnyExcept(rule_eval::any_contract_excluded_functions()),
             conds: Vec::new(),
             signers: signers(e, &admin.signers).ok_or("the admin's signers")?,
             threshold: admin.signers.len(),
@@ -197,9 +198,12 @@ pub fn check(e: &Env, account: &Address) -> Result<Checked, String> {
     };
 
     let lowered = lowered_mirrors(e, &lowering(e, account, &me)?, &table)?;
-    let attached = match client.applied_doc() {
-        Some(d) => Some(attached(e, &d)?),
-        None => None,
+    let (attached, recovery_contracts) = match client.applied_doc() {
+        Some(d) => (
+            Some(attached(e, &d)?),
+            rule_eval::recovery_contracts(&read_doc(e, &d)?.1),
+        ),
+        None => (None, Vec::new()),
     };
     compare(
         e,
@@ -208,6 +212,7 @@ pub fn check(e: &Env, account: &Address) -> Result<Checked, String> {
         &records,
         &lowered,
         attached.as_deref(),
+        &recovery_contracts,
         None,
         &mut checked,
     )?;
@@ -261,6 +266,7 @@ pub fn check_grant(e: &Env, account: &Address, grant: u32) -> Result<Checked, St
         &record.rules,
         &lowered,
         Some(&attached(e, &canonical)?),
+        &[],
         Some(record.gen),
         &mut checked,
     )?;
@@ -270,7 +276,9 @@ pub fn check_grant(e: &Env, account: &Address, grant: u32) -> Result<Checked, St
 /// `stored` against `lowered` and against the denotation of each of
 /// `records`, read back from its view with the program and cap `attached` (the
 /// RPN lowering of the applied document, `None` before any document) gives
-/// it, carrying `generation`.
+/// it, carrying `generation`. A record OZ's views give as `Default` denotes
+/// the any-contract admin rule, on every contract but `recovery_contracts`
+/// (the applied document's, which the view does not name).
 #[allow(clippy::too_many_arguments)]
 fn compare(
     e: &Env,
@@ -279,6 +287,7 @@ fn compare(
     records: &soroban_sdk::Vec<InstalledRule>,
     lowered: &[Mirror],
     attached: Option<&[Policies]>,
+    recovery_contracts: &[Vec<u8>],
     generation: Option<u64>,
     checked: &mut Checked,
 ) -> Result<(), String> {
@@ -338,6 +347,25 @@ fn compare(
             }
             checked.recovery = true;
             rule_eval::recovery_rule(&me)
+        } else if view.context_type == ContextRuleType::Default {
+            if !view.policies.is_empty() {
+                return Err(format!("rule {i}: a document rule carries a policy"));
+            }
+            if let Some(c) = installed.get(i) {
+                if soroban_sdk::String::from_str(e, &c.name) != record.name
+                    || c.valid_until != view.valid_until
+                    || c.install.is_some()
+                    || c.cap.is_some()
+                    || c.auth_root.is_some()
+                {
+                    return Err(format!("rule {i}: the document rule is another"));
+                }
+            }
+            let mut rule =
+                denote_any_contract(e, &view.signers, view.valid_until, recovery_contracts)
+                    .ok_or(format!("rule {i}: its signers"))?;
+            rule.generation = generation;
+            rule
         } else {
             let ContextRuleType::CallContract(contract) = view.context_type.clone() else {
                 return Err(format!("rule {i}: not a contract-call rule"));

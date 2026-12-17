@@ -10,12 +10,26 @@ documents and upgrades; where this page and the spec disagree, the spec wins.
 
 ## Constructor
 
-`__constructor(admin_signers)` installs rule 0, `admin`: a policy-free rule
-scoped to the account itself, for `admin_signers`. A rule scoped to the
-account authorizes every entry point that requires the account's own
-authorization: `apply_doc`, `execute` (arbitrary calls as the account), the
-upgrade entry points, and `cancel_recovery`. It is full owner authority, not
-`apply_doc` alone.
+`__constructor(admin_signers)` installs rule 0, `admin`: a policy-free
+any-contract admin rule for `admin_signers` (OZ context type `Default`).
+It authorizes a call to any contract except the account's recovery
+contracts (its controller, and its ZK factor's adapter and pool; none before
+a document enrolls recovery), the account itself included, and any function
+except the guardian approvals (`submit_guardian`, `approve_change`) and the
+token-admin functions (`mint`, `clawback`, `set_admin`, `set_authorized`).
+On the account it authorizes every entry point that requires the account's
+own authorization: `apply_doc`, `execute` (arbitrary calls as the account),
+the upgrade entry points, and `cancel_recovery`, since the account exposes
+none of the excluded functions (`perch-account`'s test
+`exposes_no_any_contract_excluded_function`). It is full owner authority,
+not `apply_doc` alone, and the admin signs a dapp call directly rather than
+through `execute`.
+
+A document's admin rule may keep this shape (`"scope": {"type":
+"any-contract"}`, an admin rule: `all` principals and nothing else) or be
+self-admin, scoped to the account alone. OZ's context type is fixed per
+rule, so applying a self-admin `admin` replaces the constructor's rule under
+a new id rather than editing it in place.
 
 The signers get the checks OZ's context-rule registry gave them, with its
 error codes: at least one (3004), at most 15 (3010), external keys of at
@@ -34,8 +48,8 @@ name.
 A rule a document installs gets the same limits; the compiler has already
 refused a non-canonical key and a key declared twice, so applies ask no
 verifier. The constructor emits `context_rule_added` for rule 0, as OZ's
-registry announces a rule: its id, name, contract, no last ledger, its
-signers' positions as their ids, and no policy.
+registry announces a rule: its id, name, context type (`Default`), no last
+ledger, its signers' positions as their ids, and no policy.
 
 ## Verifiers
 
@@ -61,8 +75,8 @@ alone (`perch_ir::verifier`):
   verifier only by applying a document.
 - **By contract id alone.** An *unverified* verifier, whose `verify`
   decides whatever the rules holding its signers allow. The compiler refuses
-  one in an account document, a document with a `self-admin` rule or a
-  `recovery` member (`Compiler_DocInvalid`): every document
+  one in an account document, a document with an admin rule (`self-admin`
+  or `any-contract`) or a `recovery` member (`Compiler_DocInvalid`): every document
   `apply_doc` applies has one, and every recovery target, so no admin rule
   and no recovery credential rests on one. A grant document may hold one,
   at most one signer per unverified verifier in a rule
@@ -110,8 +124,8 @@ rules that differ, and returns the canonical `doc_hash`.
 the owner chooses (one per app grant, say), and returns its `doc_hash`
 (spec §7.6). Owner authorization.
 
-- It refuses (`GrantEscalation`) a `recovery` member, a `self-admin` rule, a
-  rule scoped to the account, its recovery controller, or its ZK adapter or
+- It refuses (`GrantEscalation`) a `recovery` member, an admin rule
+  (`self-admin` or `any-contract`), a rule scoped to the account, its recovery controller, or its ZK adapter or
   pool, or a rule whose `functions` names a guardian approval or a
   token-admin function (`mint`, `clawback`, `set_admin`, `set_authorized`),
   so no grant document reaches the account document's rules, recovery,
@@ -303,7 +317,8 @@ recorded when a controller is adopted, and passed back as
     documents; since then `configuration` and `installed_rules` cover the
     account document only. Version 3 adds exact `auth-root` conditions.
     Version 4 adds the signer-table views `rule_signers` and
-    `grant_signers`.
+    `grant_signers`. Version 5 adds the any-contract admin rule: `apply_doc`
+    accepts an `any-contract` scope, and the constructor installs one.
   - `doc_identity` is `canon_v1`: the applied `doc_hash` is `sha256` of the
     CANON v1 canonical bytes.
   - `auth_digest` is `addr_oz_v1`: a signer signs OZ's
@@ -321,7 +336,10 @@ recorded when a controller is adopted, and passed back as
     `grant_rule_set` return. Version 2 adds explicit optional root metadata
     to every installed rule; a missing field is only valid in snapshot 1.
     Version 3 stores rules as `StoredRule` below; `AccountConfiguration` is
-    as in version 2.
+    as in version 2. Version 4 adds the any-contract admin rule: an
+    `InstalledRule`'s `context_type` may be `Default`, and an account
+    document's `StoredRule` may hold `StoredFunctions::AnyContract`; a
+    grant's stored rules never take either form.
 - **`StoredRule`** is the tuple of a rule's contract, functions, conditions,
   signers (positions in its document's signer table, `rule_signers` or the
   grant's `grant_signers`), threshold, cap (zero or one `StoredCap`, the
@@ -330,7 +348,12 @@ recorded when a controller is adopted, and passed back as
   condition keeps its values as plain strings (`ArgIn(u32, Vec<String>)`).
   Tuples, plain strings and one signer table per document keep a grant's
   record small: its entry is what bounds a grant document
-  (`docs/recovery/budgets.md`, "The stored bound"). `__check_auth` reads
+  (`docs/recovery/budgets.md`, "The stored bound"). An any-contract admin
+  rule's functions are `AnyContract(excluded contracts, excluded
+  functions)`, the contracts its recovery contracts, and its contract is
+  the all-zero contract id (`perch_rule_eval::NO_CONTRACT`), which names no
+  deployable contract; a reader takes that sentinel with that variant only.
+  Every other rule's bytes are as in version 3. `__check_auth` reads
   only this layout. No reader remains for the named-field map earlier
   builds stored, since no account storing it shipped; the testnet preview
   accounts are recreated rather than migrated.
@@ -363,18 +386,20 @@ recovery controller's (`Recovery_*`) in through `#[from_contract_client]`, so
 their docs land in the account's spec too.
 
 - **`AdminLockout`.** Applying a document that keeps no constraint-free,
-  never-expiring self-admin rule with a signer could lock the admin out, so
-  it is refused (anti-brick).
+  never-expiring admin rule (self-admin or any-contract) with a signer could
+  lock the admin out, so it is refused (anti-brick).
 - **`GrantEscalation`.** `apply_grant` was given a document a grant document
-  may not be: it has a `recovery` member, a `self-admin` rule, a rule scoped
+  may not be: it has a `recovery` member, an admin rule (`self-admin` or
+  `any-contract`), a rule scoped
   to the account itself, its recovery controller, or its ZK adapter or pool,
   or a rule whose `functions` names a guardian approval or a token-admin
   function (spec §7.6). `__check_auth` also refuses a grant rule selected
   for a guardian approval or a token-admin function on any contract, with
   `PerchAuthError::GrantEscalation`.
 - **`ModelInvalid`.** The compiled document carries no model, more than one,
-  a model soroban-facade cannot read, or one whose rules or recovery do not
-  match the compiled rules one for one.
+  a model soroban-facade cannot read, one whose rules or recovery do not
+  match the compiled rules one for one, or one with an any-contract rule
+  that is not an admin rule (the compiler refuses that document first).
 - **`UnguardedRule`.** A rule other than the recovery rule asks for no signer
   (INV-1), so an authorization with no signer at all would satisfy it.
 - **`NotNormalForm`.** `apply_grant` was given a document outside normal form

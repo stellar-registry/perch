@@ -367,16 +367,24 @@ fn nobody_else_can_open_an_entry_for_the_account() {
     let other = SoftPasskey::from_seed([8u8; 32]);
     assert!(!l.open(&other, &config));
 
-    // Even the account's own passkey, signing `open` directly rather than
-    // through `execute`: the admin rule is scoped to the account, so it
-    // authorizes only calls the account makes itself.
-    l.env.set_auths(&[l.signed(&l.passkey, open)]);
-    assert!(l.budgets().try_open(&config).is_err());
     l.env.set_auths(&[]);
-
     assert_eq!(l.budgets().count(&l.account), 0);
 
     // The same config, opened by the account itself, is accepted.
     assert!(l.open(&l.passkey, &config));
+    assert_eq!(l.budgets().count(&l.account), 1);
+}
+
+#[test]
+fn the_owner_opens_directly_under_the_any_contract_admin_rule() {
+    // The account's own passkey signing `open` on the budget contract
+    // directly, not through `execute`: the constructor's admin rule is
+    // any-contract, so it authorizes the call.
+    let l = Lab::new();
+    let config = l.config();
+    let open = l.invocation(&l.budgets, "open", std::vec![l.sc(config.clone())]);
+    l.env.set_auths(&[l.signed(&l.passkey, open)]);
+    assert!(l.budgets().try_open(&config).is_ok());
+    l.env.set_auths(&[]);
     assert_eq!(l.budgets().count(&l.account), 1);
 }

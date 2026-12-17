@@ -8,14 +8,16 @@
 //! records the document installs: the stored rule at index `i` is what the
 //! installed rule at index `i` enforces, the account document's recovery rule
 //! last when there is one. The constructor stores its admin rule the same
-//! way. `__check_auth` decides an authorization with `rule_eval::check_auth`
+//! way: the any-contract shape of the admin rule, as rule-eval lowers it for
+//! a document with no recovery member. `__check_auth` decides an authorization with `rule_eval::check_auth`
 //! over the rules its payload chooses (`gate`).
 
 use perch_account_types::Signer;
 use perch_doc_compiler::CompiledDoc;
-use perch_rule_eval::convert::Addresses;
+use perch_rule_eval::convert::{host_address, host_symbol, Addresses};
 use perch_rule_eval::{
-    admin_declared, admin_survives, doc_of_in, guarded, CompiledModel, StoredFunctions, StoredRule,
+    admin_declared, admin_survives, any_contract_admin, doc_of_in, guarded, CompiledModel,
+    StoredFunctions, StoredRule, NO_CONTRACT,
 };
 use soroban_sdk::{Address, Env, Vec};
 
@@ -94,13 +96,17 @@ fn stored(
 /// stored.
 ///
 /// Refuses with `ModelInvalid` when the compiled document carries no model
-/// (or more than one), a model soroban-facade cannot read, or one whose
-/// rules or recovery do not match the compiled document's one for one; with
+/// (or more than one), a model soroban-facade cannot read, one whose rules
+/// or recovery do not match the compiled document's one for one, one with an
+/// exact root on a rule that reaches the account, or one with an
+/// any-contract rule that is not an admin rule (it reaches the account, so
+/// it may only be the admin rule; the compiler's validation refuses it
+/// first, `AnyContractNotAdmin`); with
 /// `UnguardedRule` when a rule other than the recovery rule asks for no
 /// signer (INV-1); and with `AdminLockout` when no rule lets its signers
 /// manage the account unconditionally and for good, or the document
-/// declares no such rule as a constraint-free `all` rule (the compiled
-/// document's anti-brick check, `perch_doc_compiler::admin_survives`).
+/// declares no such rule as an admin rule, self-admin or any-contract (the
+/// compiled document's anti-brick check, `perch_doc_compiler::admin_survives`).
 pub(crate) fn lowered(e: &Env, compiled: &CompiledDoc) -> Result<Stored, PerchAccountError> {
     let model = model(compiled)?;
     // Every address a lowered rule holds is the account's or one the model
@@ -110,10 +116,13 @@ pub(crate) fn lowered(e: &Env, compiled: &CompiledDoc) -> Result<Stored, PerchAc
         .read(e, &e.current_contract_address())
         .ok_or(PerchAccountError::ModelInvalid)?;
     let doc = doc_of_in(e, &model, &mut known).ok_or(PerchAccountError::ModelInvalid)?;
+    if !any_contract_admin(&doc) {
+        return Err(PerchAccountError::ModelInvalid);
+    }
     let kept = kept(e, compiled, rule_eval::lower(&doc, &me))?;
     if kept
         .iter()
-        .any(|r| r.contract == me && r.auth_root.is_some())
+        .any(|r| rule_eval::target_match(&r.target, &me) && r.auth_root.is_some())
     {
         return Err(PerchAccountError::ModelInvalid);
     }
@@ -174,13 +183,20 @@ fn names_refused(d: &rule_eval::Doc) -> bool {
     })
 }
 
-/// The constructor's admin rule, as stored with `signers` as its table:
-/// every function of the account, no condition, no cap, no last ledger, and
-/// every signer required.
+/// The constructor's admin rule, as stored with `signers` as its table: the
+/// any-contract admin rule of a document with no recovery member, as
+/// rule-eval lowers it. Every contract, the account included; every function
+/// but `rule_eval::any_contract_excluded_functions`, which the account does
+/// not expose; no condition, no cap, no last ledger, and every signer
+/// required.
 pub(crate) fn admin(e: &Env, signers: &Vec<Signer>) -> StoredRule {
+    let mut excluded = Vec::new(e);
+    for name in rule_eval::any_contract_excluded_functions() {
+        excluded.push_back(host_symbol(e, &name).expect("an excluded function is a symbol"));
+    }
     StoredRule(
-        e.current_contract_address(),
-        StoredFunctions::AnyExcept(Vec::new(e)),
+        host_address(e, &NO_CONTRACT).expect("the all-zero contract id is an address"),
+        StoredFunctions::AnyContract(Vec::new(e), excluded),
         Vec::new(e),
         crate::rules::positions(e, signers.len()),
         signers.len(),

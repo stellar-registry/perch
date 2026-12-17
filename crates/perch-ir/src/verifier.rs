@@ -20,7 +20,7 @@
 //! checks only the name's spelling (`InvalidVerifierName`), so a document
 //! written either way is a well-formed document.
 
-use crate::doc::{PolicyDoc, Principals, Scope, SignerMethod};
+use crate::doc::{PolicyDoc, Principals, SignerMethod};
 use alloc::vec::Vec;
 
 /// The longest registry name a `verifier-name` may give.
@@ -53,17 +53,13 @@ pub fn parse_verifier_name(s: &str) -> Option<(&str, &str)> {
     (name_ok && version_ok && parts == 3).then_some((name, version))
 }
 
-/// Whether `doc` is an account document: it has a `self-admin` rule or a
-/// `recovery` member. Every document an account's `apply_doc` applies has
+/// Whether `doc` is an account document: it has an admin-rule scope
+/// (`self-admin` or `any-contract`) or a `recovery` member. Every document an account's `apply_doc` applies has
 /// one (it must keep an admin rule), and its `apply_grant` refuses both, so
 /// this is the document's role read from its text.
 #[must_use]
 pub fn is_account_document(doc: &PolicyDoc) -> bool {
-    doc.recovery.is_some()
-        || doc
-            .rules
-            .iter()
-            .any(|r| matches!(r.scope, Scope::SelfAdmin(_)))
+    doc.recovery.is_some() || doc.rules.iter().any(|r| r.scope.is_admin())
 }
 
 /// The address of every verifier `doc` names by contract id alone, once

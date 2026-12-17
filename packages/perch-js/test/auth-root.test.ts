@@ -48,7 +48,8 @@ describe('exact authorization root', () => {
     expect(() => checkDocumentCapabilities(fixture, legacy)).toThrow();
     expect(() => checkDocumentCapabilities(fixture, { ...legacy, interfaceVersion: 3, snapshotVersion: 2 })).not.toThrow();
     expect(() => checkDocumentCapabilities(fixture, { ...legacy, interfaceVersion: 4, snapshotVersion: 3 })).not.toThrow();
-    expect(() => checkDocumentCapabilities(fixture, { ...legacy, interfaceVersion: 4, snapshotVersion: 4 })).toThrow('snapshot format 4');
+    expect(() => checkDocumentCapabilities(fixture, { ...legacy, interfaceVersion: 5, snapshotVersion: 4 })).not.toThrow();
+    expect(() => checkDocumentCapabilities(fixture, { ...legacy, interfaceVersion: 5, snapshotVersion: 5 })).toThrow('snapshot format 5');
     for (const snapshotVersion of [Number.NaN, 2.5, 0]) {
       expect(() => checkDocumentCapabilities(fixture, { ...legacy, interfaceVersion: 4, snapshotVersion }))
         .toThrow(`snapshot format ${snapshotVersion}`);
@@ -81,7 +82,7 @@ describe('exact authorization root', () => {
   it('refuses a snapshot format past the one this reader knows', async () => {
     const sim = new SimAccount();
     sim.rules = sim.rules.map((r) => ({ ...r, authRoot: null }));
-    await expect(readSnapshot(reporting(sim, 5, 4))).rejects.toThrow('snapshot format 4');
+    await expect(readSnapshot(reporting(sim, 6, 5))).rejects.toThrow('snapshot format 5');
   });
 
   it('screens the supplied preorder as one entry and keeps a rule per context', () => {

@@ -42,7 +42,7 @@ use perch_rule_eval::convert::address;
 use perch_rule_eval::{doc_of, model_of, CompiledModel};
 use perch_smart_account::infra;
 use perch_testkit::delta::{strkey, DeltaWorld, DocModel};
-use perch_testkit::denote::{denote, Installed};
+use perch_testkit::denote::{denote, denote_any_contract, Installed};
 use perch_testkit::rpn::{self, Policies};
 use perch_testkit::{verifiers, AnyKeyVerifier, FIXTURE_NETWORK};
 use rule_eval::{Cond, Rule as ERule, Signer as ESigner, Val as EVal};
@@ -70,6 +70,7 @@ fn installed(me: &Address, r: &CompiledRule, p: &Policies) -> Installed {
         contract: match &r.scope {
             RuleScope::SelfAdmin => me.clone(),
             RuleScope::Contract(a) => a.clone(),
+            RuleScope::AnyContract => unreachable!("denoted by `denote_any_contract`"),
         },
         signers: r.signers.clone(),
         valid_until: r.valid_until,
@@ -110,14 +111,25 @@ fn check(
         return Err("the model's XDR round trip changed it".into());
     }
     let me_x = address(e, me).expect("the account's XDR");
-    let lowered = rule_eval::lower(&doc_of(e, &model).ok_or("doc_of refuses")?, &me_x);
+    let doc = doc_of(e, &model).ok_or("doc_of refuses")?;
+    let lowered = rule_eval::lower(&doc, &me_x);
 
     rpn::check_compiled(e, d, &compiled)?;
     let attached = rpn::batch_policies_of(e, d)?;
     let mut denoted = vec![];
     for (i, (r, p)) in compiled.rules.iter().zip(&attached).enumerate() {
-        let mut rule =
-            denote(e, me, &installed(me, &r, p)).ok_or(format!("denote refuses rule {i}"))?;
+        let mut rule = match r.scope {
+            // Its record says all of it but the contracts it leaves out,
+            // which are the document's recovery contracts.
+            RuleScope::AnyContract => denote_any_contract(
+                e,
+                &r.signers,
+                r.valid_until,
+                &rule_eval::recovery_contracts(&doc),
+            ),
+            _ => denote(e, me, &installed(me, &r, p)),
+        }
+        .ok_or(format!("denote refuses rule {i}"))?;
         rule.auth_root = rpn::root_of(e, &p.auth_root);
         denoted.push(rule);
     }
@@ -285,6 +297,7 @@ impl<'w> Names<'w> {
                 name: format!("r{i}"),
                 scope: match &r.scope {
                     JsonScope::SelfAdmin => Scope::self_admin(),
+                    JsonScope::AnyContract => Scope::any_contract(),
                     JsonScope::Contract(h) => Scope::contract(self.strkey(h)),
                 },
                 principals: match &r.principals {
@@ -385,7 +398,12 @@ impl<'w> Names<'w> {
             })
             .collect();
         ERule {
-            contract: self.xdr(&r.contract),
+            target: match r.target {
+                rule_eval::Target::Contract(c) => rule_eval::Target::Contract(self.xdr(&c)),
+                rule_eval::Target::AnyExcept(xs) => {
+                    rule_eval::Target::AnyExcept(xs.iter().map(|x| self.xdr(x)).collect())
+                }
+            },
             auth_root: r.auth_root.map(|root| rule_eval::AuthRoot {
                 contract: self.xdr(&root.contract),
                 function: root.function,

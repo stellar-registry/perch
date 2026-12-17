@@ -1558,7 +1558,7 @@ dependencies = [
 [[package]]
 name = "rule-eval"
 version = "0.1.0"
-source = "git+https://github.com/stellar-registry/soroban-rule-core?rev=a3c92ba074dcac4052727b7599e5fd8674af6c0a#a3c92ba074dcac4052727b7599e5fd8674af6c0a"
+source = "git+https://github.com/stellar-registry/soroban-rule-core?rev=3e181a537b4eaa7c164faec8a5f76f55746c1296#3e181a537b4eaa7c164faec8a5f76f55746c1296"
 
 [[package]]
 name = "rustc_version"
@@ -1868,7 +1868,7 @@ dependencies = [
 [[package]]
 name = "soroban-facade"
 version = "0.1.0"
-source = "git+https://github.com/stellar-registry/soroban-rule-core?rev=a3c92ba074dcac4052727b7599e5fd8674af6c0a#a3c92ba074dcac4052727b7599e5fd8674af6c0a"
+source = "git+https://github.com/stellar-registry/soroban-rule-core?rev=3e181a537b4eaa7c164faec8a5f76f55746c1296#3e181a537b4eaa7c164faec8a5f76f55746c1296"
 dependencies = [
  "rule-eval",
  "soroban-sdk",

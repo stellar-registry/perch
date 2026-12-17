@@ -76,9 +76,9 @@ stellar-accounts = { version = "0.7.1", git = "https://github.com/bitswell-hq/th
 # only). All three at one rev, so that rev is the only place the vectors are
 # pinned. soroban-facade pins soroban-sdk exactly (=29.0.1), so moving
 # Perch's SDK first needs a rule-core rev that moves it.
-rule-eval = { git = "https://github.com/stellar-registry/soroban-rule-core", rev = "a3c92ba074dcac4052727b7599e5fd8674af6c0a" }
-soroban-facade = { git = "https://github.com/stellar-registry/soroban-rule-core", rev = "a3c92ba074dcac4052727b7599e5fd8674af6c0a" }
-rule-eval-conformance = { git = "https://github.com/stellar-registry/soroban-rule-core", rev = "a3c92ba074dcac4052727b7599e5fd8674af6c0a" }
+rule-eval = { git = "https://github.com/stellar-registry/soroban-rule-core", rev = "3e181a537b4eaa7c164faec8a5f76f55746c1296" }
+soroban-facade = { git = "https://github.com/stellar-registry/soroban-rule-core", rev = "3e181a537b4eaa7c164faec8a5f76f55746c1296" }
+rule-eval-conformance = { git = "https://github.com/stellar-registry/soroban-rule-core", rev = "3e181a537b4eaa7c164faec8a5f76f55746c1296" }
 
 perch-ir = { version = "0.1.1", path = "crates/perch-ir" }
 perch-program = { version = "0.1.1", path = "crates/perch-program" }

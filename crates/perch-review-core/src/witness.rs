@@ -18,7 +18,7 @@ use alloc::vec::Vec;
 use rule_eval::{
     add_cap, add_cond, drop_rule, lengthen_cap_period, lower_cap_limit, lower_valid_until,
     raise_threshold, remove_functions, remove_signers, restrict_functions, val_eq,
-    AttenuationError, AuthRoot, Cap, Cond, Functions, Rule, Signer,
+    AttenuationError, AuthRoot, Cap, Cond, Functions, Rule, Signer, Target,
 };
 use soroban_facade::Val;
 
@@ -100,7 +100,7 @@ pub fn rules_eq(xs: &[Rule], ys: &[Rule]) -> bool {
 /// Structural equality of two rules ([`rules_eq`]).
 #[must_use]
 pub fn rule_eq(x: &Rule, y: &Rule) -> bool {
-    x.contract == y.contract
+    target_eq(&x.target, &y.target)
         && functions_eq(&x.functions, &y.functions)
         && x.conds.len() == y.conds.len()
         && x.conds.iter().zip(&y.conds).all(|(p, q)| cond_eq(p, q))
@@ -114,6 +114,14 @@ pub fn rule_eq(x: &Rule, y: &Rule) -> bool {
         && x.valid_until == y.valid_until
         && x.generation == y.generation
         && root_eq(x.auth_root.as_ref(), y.auth_root.as_ref())
+}
+
+fn target_eq(p: &Target, q: &Target) -> bool {
+    match (p, q) {
+        (Target::Contract(x), Target::Contract(y)) => x == y,
+        (Target::AnyExcept(x), Target::AnyExcept(y)) => x == y,
+        _ => false,
+    }
 }
 
 fn functions_eq(p: &Functions, q: &Functions) -> bool {

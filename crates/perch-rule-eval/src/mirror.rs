@@ -20,7 +20,7 @@
 
 use alloc::vec::Vec;
 
-use rule_eval::{AuthRoot, Cap, Cond, Functions, Rule, Signer, SpendEntry, SpendRecord};
+use rule_eval::{AuthRoot, Cap, Cond, Functions, Rule, Signer, SpendEntry, SpendRecord, Target};
 use soroban_sdk::{Env, Val};
 
 use crate::convert::host_xdr;
@@ -200,7 +200,13 @@ impl<'a> Xdr<'a> {
             return None;
         }
         let contract = self.address()?;
-        let functions = self.functions()?;
+        let (target, functions) = match self.functions()? {
+            (Some(excluded), functions) if contract == crate::NO_CONTRACT => {
+                (Target::AnyExcept(excluded), functions)
+            }
+            (Some(_), _) => return None,
+            (None, functions) => (Target::Contract(contract), functions),
+        };
         let mut conds = Vec::new();
         for _ in 0..self.len(SCV_VEC)? {
             conds.push(self.cond()?);
@@ -224,7 +230,7 @@ impl<'a> Xdr<'a> {
         let auth_root = self.auth_root()?;
         Some(Rule {
             auth_root,
-            contract,
+            target,
             functions,
             conds,
             signers,
@@ -297,16 +303,30 @@ impl<'a> Xdr<'a> {
         })
     }
 
-    /// A `StoredFunctions`.
-    fn functions(&mut self) -> Option<Functions> {
-        let (name, 1) = self.variant()? else {
-            return None;
-        };
-        let n = self.len(SCV_VEC)?;
-        let names = self.symbols(n)?;
-        match name {
-            b"AnyExcept" => Some(Functions::AnyExcept(names)),
-            b"Only" => Some(Functions::Only(names)),
+    /// A `StoredFunctions`: the functions, and for `AnyContract` the
+    /// contracts its rule's target leaves out.
+    fn functions(&mut self) -> Option<(Option<Vec<Vec<u8>>>, Functions)> {
+        let (name, fields) = self.variant()?;
+        match (name, fields) {
+            (b"AnyExcept" | b"Only", 1) => {
+                let n = self.len(SCV_VEC)?;
+                let names = self.symbols(n)?;
+                Some((
+                    None,
+                    match name {
+                        b"AnyExcept" => Functions::AnyExcept(names),
+                        _ => Functions::Only(names),
+                    },
+                ))
+            }
+            (b"AnyContract", 2) => {
+                let mut excluded = Vec::new();
+                for _ in 0..self.len(SCV_VEC)? {
+                    excluded.push(self.address()?);
+                }
+                let n = self.len(SCV_VEC)?;
+                Some((Some(excluded), Functions::AnyExcept(self.symbols(n)?)))
+            }
             _ => None,
         }
     }

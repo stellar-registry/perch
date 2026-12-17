@@ -35,7 +35,11 @@ const signerDecl = z.union([externalSignerDecl, delegatedSignerDecl]);
 
 const contractScope = z.object({ type: z.literal('contract'), address: z.string() }).strict();
 const selfAdminScope = z.object({ type: z.literal('self-admin') }).strict();
-const scope = z.discriminatedUnion('type', [contractScope, selfAdminScope]);
+// Every contract but the document's recovery contracts, the account
+// included: the any-contract shape of the admin rule (perch-ir's
+// `Scope::AnyContract`).
+const anyContractScope = z.object({ type: z.literal('any-contract') }).strict();
+const scope = z.discriminatedUnion('type', [contractScope, selfAdminScope, anyContractScope]);
 
 const allPrincipals = z
   .object({ type: z.literal('all'), signers: z.array(z.string()) })
@@ -107,6 +111,15 @@ const rule = z
   .strict()
   .refine((r) => r['auth-root'] === undefined || r.scope.type !== 'self-admin', {
     message: 'self-admin cannot carry auth-root', path: ['auth-root'],
+  })
+  // perch-ir's `AnyContractNotAdmin`: an any-contract rule reaches the
+  // account, so it must be an admin rule, asking its signers nothing else.
+  .refine((r) => r.scope.type !== 'any-contract' || (
+    r.principals.type === 'all' && r.functions === undefined && r.args === undefined &&
+    r['not-after-ledger'] === undefined && r.cap === undefined && r['auth-root'] === undefined
+  ), {
+    message: 'an any-contract rule must be an admin rule (all principals, no functions, args, not-after-ledger, cap or auth-root)',
+    path: ['scope'],
   });
 
 // Opt-in account-recovery enrollment, mirroring perch-ir's `RecoveryConfig`.

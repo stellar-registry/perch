@@ -219,8 +219,8 @@ pub fn policy_schema() -> Value {
                 "maxItems": max_signers(),
                 "description":
                     "Declared signers that rules reference by id. At most \
-                     MAX_DOC_SIGNERS in an account document (one with a self-admin \
-                     rule or a recovery member) and MAX_GRANT_SIGNERS in a grant \
+                     MAX_DOC_SIGNERS in an account document (one with an admin \
+                     rule, self-admin or any-contract, or a recovery member) and MAX_GRANT_SIGNERS in a grant \
                      document (the compiler's per-document signer caps). The \
                      canonical-byte budget is a separate aggregate bound the schema \
                      cannot express — see `docs/schema.md`.",
@@ -244,7 +244,7 @@ pub fn policy_schema() -> Value {
             },
         },
         // The caps of the document's kind: an account document's when it has
-        // a recovery member or a self-admin rule
+        // a recovery member or an admin rule, self-admin or any-contract
         // (`perch_ir::is_account_document`), a grant document's otherwise.
         "if": {
             "anyOf": [
@@ -260,7 +260,7 @@ pub fn policy_schema() -> Value {
                                     "scope": {
                                         "type": "object",
                                         "required": ["type"],
-                                        "properties": { "type": { "const": "self-admin" } },
+                                        "properties": { "type": { "enum": ["self-admin", "any-contract"] } },
                                     },
                                 },
                             },
@@ -370,6 +370,22 @@ fn policy_defs() -> Value {
             "allOf": [{
                 "if": { "properties": { "scope": { "properties": { "type": { "const": "self-admin" } } } } },
                 "then": { "not": { "required": ["auth-root"] } },
+            }, {
+                // perch-ir's `AnyContractNotAdmin`: an any-contract rule is an
+                // admin rule, `all` principals and no other limit.
+                "if": { "properties": { "scope": { "properties": { "type": { "const": "any-contract" } } } } },
+                "then": {
+                    "properties": { "principals": { "properties": { "type": { "const": "all" } } } },
+                    "not": {
+                        "anyOf": [
+                            { "required": ["functions"] },
+                            { "required": ["args"] },
+                            { "required": ["not-after-ledger"] },
+                            { "required": ["cap"] },
+                            { "required": ["auth-root"] },
+                        ],
+                    },
+                },
             }],
             "properties": {
                 "name": {
@@ -445,6 +461,16 @@ fn policy_defs() -> Value {
                         "type": { "const": "self-admin" },
                     },
                     "description": "Administrative operations on the smart account itself (signer/rule changes, upgrades).",
+                },
+                {
+                    "title": "Any-contract scope",
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["type"],
+                    "properties": {
+                        "type": { "const": "any-contract" },
+                    },
+                    "description": "Every contract except the document's recovery contracts (its controller, and its ZK factor's adapter and pool), the account itself included, and every function except the guardian approvals and token-admin functions: the any-contract shape of the account's admin rule. Only an admin rule may have it (`all` principals, no functions, args, not-after-ledger, cap or auth-root), and a grant document refuses it.",
                 },
             ],
         },

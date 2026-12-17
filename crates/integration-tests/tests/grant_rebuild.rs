@@ -168,6 +168,7 @@ fn stored_rule(r: &StoredRule) -> J {
     let (kind, names) = match functions {
         StoredFunctions::AnyExcept(fs) => ("anyExcept", fs),
         StoredFunctions::Only(fs) => ("only", fs),
+        StoredFunctions::AnyContract(..) => panic!("a grant stores no any-contract rule"),
     };
     let root = root.as_ref().map(|roots| {
         assert_eq!(roots.len(), 1);

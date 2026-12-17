@@ -15,13 +15,31 @@
 //! ([`StoredRule`], [`StoredCap`]), a `string-in`'s values as strings
 //! ([`StoredCond::ArgIn`]), and its signers as positions in a signer table
 //! the record holding the rule keeps once for all its rules.
+//!
+//! A stored rule's first field is the one contract it applies to, an
+//! `Address`, as in every record stored before rules had targets: a
+//! contract-target rule keeps that layout byte for byte. A rule that applies
+//! to every contract but a list (an any-contract admin rule) keeps its list
+//! with its functions instead, [`StoredFunctions::AnyContract`], and in its
+//! first field the contract whose id is all zeros ([`NO_CONTRACT`]), which
+//! names no one contract. An enum gaining a constructor reads every value it
+//! read before, so the account reads its earlier records with no migration.
 
 use perch_account_types::Signer;
 use soroban_sdk::{
     contracttype, Address, Bytes, Env, IntoVal, String, Symbol, TryFromVal, Val, Vec,
 };
 
-use crate::convert::{host_symbol, Decoded, HostForms};
+use crate::convert::{host_address, host_symbol, Decoded, HostForms};
+
+/// The `ScAddress` XDR of the contract whose id is all zeros: the first field
+/// of a stored rule on every contract but a list
+/// ([`StoredFunctions::AnyContract`]), which no reader takes for a contract.
+pub const NO_CONTRACT: [u8; 36] = {
+    let mut x = [0u8; 36];
+    x[3] = 1;
+    x
+};
 
 /// `rule_eval::Val`.
 #[contracttype]
@@ -38,12 +56,19 @@ pub enum StoredVal {
     Other(Bytes),
 }
 
-/// `rule_eval::Functions`.
+/// `rule_eval::Functions`, and for a rule whose target is every contract but
+/// a list, that list with them.
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum StoredFunctions {
     AnyExcept(Vec<Symbol>),
     Only(Vec<Symbol>),
+    /// `rule_eval::Target::AnyExcept` of the contracts, with
+    /// `rule_eval::Functions::AnyExcept` of the functions: every function but
+    /// these, on every contract but those. The one shape an any-contract
+    /// admin rule lowers to (`rule_eval::manages_account`); a rule with that
+    /// target and listed functions has no stored form.
+    AnyContract(Vec<Address>, Vec<Symbol>),
 }
 
 /// `rule_eval::Cond`. An `ArgIn` holds its values as strings, the one form
@@ -191,7 +216,8 @@ impl StoredRule {
     /// The mirror of `r`, its signers as positions in `signers`, the signer
     /// table of the record that will hold it, which gains any signer it
     /// lacks; or `None` when one of `r`'s addresses or symbols has no host
-    /// form, or an `ArgIn` holds a value other than a string.
+    /// form, an `ArgIn` holds a value other than a string, or its target is
+    /// every contract but a list and its functions a list.
     #[must_use]
     pub fn from_rule(
         e: &Env,
@@ -231,9 +257,25 @@ impl StoredRule {
             };
             positions.push_back(at);
         }
+        let (contract, functions) = match &r.target {
+            rule_eval::Target::Contract(c) => (
+                forms.address(e, c)?,
+                StoredFunctions::from_functions(e, &r.functions)?,
+            ),
+            rule_eval::Target::AnyExcept(xs) => match &r.functions {
+                rule_eval::Functions::AnyExcept(fs) => (
+                    host_address(e, &NO_CONTRACT)?,
+                    StoredFunctions::AnyContract(
+                        host_vec(e, xs, |x| forms.address(e, x))?,
+                        host_vec(e, fs, |f| host_symbol(e, f))?,
+                    ),
+                ),
+                rule_eval::Functions::Only(_) => return None,
+            },
+        };
         Some(StoredRule(
-            forms.address(e, &r.contract)?,
-            StoredFunctions::from_functions(e, &r.functions)?,
+            contract,
+            functions,
             host_vec(e, &r.conds, |c| StoredCond::from_cond_in(e, c, forms))?,
             positions,
             r.threshold,
@@ -263,10 +305,19 @@ impl StoredRule {
         crate::mirror::rule(e, self.clone().into_val(e), &table)
     }
 
-    /// The contract the rule authorizes calls to.
+    /// The contract the rule authorizes calls to; for a rule on every
+    /// contract but a list ([`Self::any_contract`]), [`NO_CONTRACT`].
     #[must_use]
     pub fn contract(&self) -> Address {
         self.0.clone()
+    }
+
+    /// Whether the rule applies to every contract but a list
+    /// ([`StoredFunctions::AnyContract`]) rather than to [`Self::contract`]
+    /// alone.
+    #[must_use]
+    pub fn any_contract(&self) -> bool {
+        matches!(self.1, StoredFunctions::AnyContract(..))
     }
 
     /// Its signers: positions in its record's signer table.

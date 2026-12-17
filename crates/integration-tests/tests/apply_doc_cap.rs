@@ -58,16 +58,18 @@ fn apply_doc_stores_the_cap_in_the_rule_eval_rule() {
 
     assert_eq!(client.get_context_rules_count(), 2);
 
-    // Rule 0: the policy-free admin survivor (INV-2), the constructor's
-    // admin rule edited in place by the delta apply.
-    let admin = client.get_context_rule(&0);
+    // The policy-free admin survivor (INV-2): the document's self-admin
+    // rule, which replaces the constructor's any-contract one (a scope
+    // change).
+    let installed = client.installed_rules();
+    let admin = client.get_context_rule(&installed.get_unchecked(0).id);
     assert_eq!(admin.name, SString::from_str(&w.env, "admin"));
     assert_eq!(admin.policies.len(), 0);
 
-    // Rule 1: the record holds the capped rule's contract and signers, no
-    // policy; its stored rule allows `transfer` alone, with argument 2 an `i128`,
-    // and carries the cap, metered from that argument.
-    let capped = client.get_context_rule(&1);
+    // The record holds the capped rule's contract and signers, no policy; its
+    // stored rule allows `transfer` alone, with argument 2 an `i128`, and
+    // carries the cap, metered from that argument.
+    let capped = client.get_context_rule(&installed.get_unchecked(1).id);
     assert_eq!(capped.name, SString::from_str(&w.env, "capped"));
     assert_eq!(capped.policies.len(), 0);
     let stored = client.rule_set().get_unchecked(1);

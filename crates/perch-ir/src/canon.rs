@@ -290,6 +290,7 @@ fn scope_to_cv(scope: &Scope) -> Cv<'_> {
             ("address", Cv::Str(&c.address)),
         ]),
         Scope::SelfAdmin(_) => Cv::Obj(vec![("type", Cv::Str("self-admin"))]),
+        Scope::AnyContract(_) => Cv::Obj(vec![("type", Cv::Str("any-contract"))]),
     }
 }
 

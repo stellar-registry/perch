@@ -52,11 +52,11 @@ use hifijson::value::{self, Value};
 use hifijson::SliceLexer;
 
 use crate::doc::{
-    AddressEqPred, AllPrincipals, ArgConstraint, ArgPred, AuthRoot, BaselineCommitment,
-    CapConstraint, ContractScope, GuardianSet, IsSelfPred, PolicyDoc, Principals, RecoveryConfig,
-    RecoveryMode, RecoveryProfile, Rule, Scope, SelfAdminScope, SelfAuthenticatingPrincipals,
-    SignerDecl, SignerMethod, StringInPred, StringPrefixPred, ThresholdPrincipals, U32EqPred,
-    ZkFactor,
+    AddressEqPred, AllPrincipals, AnyContractScope, ArgConstraint, ArgPred, AuthRoot,
+    BaselineCommitment, CapConstraint, ContractScope, GuardianSet, IsSelfPred, PolicyDoc,
+    Principals, RecoveryConfig, RecoveryMode, RecoveryProfile, Rule, Scope, SelfAdminScope,
+    SelfAuthenticatingPrincipals, SignerDecl, SignerMethod, StringInPred, StringPrefixPred,
+    ThresholdPrincipals, U32EqPred, ZkFactor,
 };
 
 /// Maximum JSON nesting depth accepted by [`from_json`]. A valid `PolicyDoc`
@@ -423,6 +423,10 @@ fn scope_from_value<N: AsRef<str>, S: AsRef<str>>(v: &Value<N, S>) -> Result<Sco
         "self-admin" => {
             deny_unknown(obj, &["type"])?;
             Ok(Scope::SelfAdmin(SelfAdminScope {}))
+        }
+        "any-contract" => {
+            deny_unknown(obj, &["type"])?;
+            Ok(Scope::AnyContract(AnyContractScope {}))
         }
         other => Err(json_err(format!(
             "unknown variant `{other}` for scope type"

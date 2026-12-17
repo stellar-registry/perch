@@ -28,8 +28,10 @@ pub struct PerchAccount;
 
 #[contractimpl]
 impl PerchAccount {
-    /// Install rule 0, `admin`: a self-admin rule for `admin_signers`, with
-    /// full owner authority.
+    /// Install rule 0, `admin`: the any-contract admin rule for
+    /// `admin_signers`, with full owner authority: every contract but the
+    /// account's recovery contracts, the account included, and every
+    /// function but the guardian approvals and token-admin functions.
     // docs/account-interface.md, "Constructor".
     pub fn __constructor(e: &Env, admin_signers: Vec<Signer>) {
         perch_smart_account::install_account_rules(e, &admin_signers);
@@ -37,3 +39,6 @@ impl PerchAccount {
 }
 
 perch_smart_account::impl_perch_smart_account!(PerchAccount);
+
+#[cfg(test)]
+mod test;

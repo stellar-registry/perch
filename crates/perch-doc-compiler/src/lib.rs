@@ -20,8 +20,8 @@
 //! resolves it on-chain, `deployer(perch/verifiers, fetch_hash(name,
 //! version))`, and refuses the document unless that is the signer's
 //! `verifier`. A verifier named by its contract id alone is *unverified*:
-//! refused in an account document (one with a self-admin rule or a recovery
-//! member, which covers every recovery target), and in a grant document
+//! refused in an account document (one with an admin rule, self-admin or
+//! any-contract, or a recovery member, which covers every recovery target), and in a grant document
 //! allowed at most once per rule and listed in [`CompiledDoc::unverified`]
 //! (`perch_ir::verifier`). Each refusal is `DocInvalid`, which keeps every
 //! other code where it was.
@@ -58,8 +58,8 @@ use soroban_sdk::{contract, contractimpl, IntoVal, Map, TryFromVal, Val};
 pub use stored::grant_stored_bytes;
 
 /// Account-document caps (`docs/recovery/spec.md` §7.5): the compiler
-/// refuses an account document (one with a self-admin rule or a recovery
-/// member, `perch_ir::is_account_document`) with more declared signers, more
+/// refuses an account document (one with an admin rule, self-admin or
+/// any-contract, or a recovery member, `perch_ir::is_account_document`) with more declared signers, more
 /// rules, or longer canonical bytes than these, on every `compile_doc` and
 /// `derive_target`. They bound the worst-case recovery completion (every
 /// removed credential revoked, every rule replaced or edited by
@@ -166,13 +166,14 @@ pub enum DocCompilerError {
     /// the enrolled id.
     // Missing for a ZK mode, present for a guardian-only mode.
     ZkEnrollmentMismatch,
-    /// `derive_target`: the target has no constraint-free self-admin rule
-    /// with a signer (the anti-brick check).
+    /// `derive_target`: the target has no constraint-free admin rule with a
+    /// signer (the anti-brick check).
     AdminLockout,
 }
 
-/// Where a compiled rule applies. `SelfAdmin` is account-agnostic: the
-/// applying account resolves it to its own address.
+/// Where a compiled rule applies. `SelfAdmin` and `AnyContract` are
+/// account-agnostic: the applying account resolves them against its own
+/// address.
 #[contracttype]
 #[derive(Clone, Debug, PartialEq)]
 pub enum RuleScope {
@@ -180,6 +181,10 @@ pub enum RuleScope {
     SelfAdmin,
     /// Calls to this contract.
     Contract(Address),
+    /// Calls to every contract except the document's recovery contracts,
+    /// the account itself included (OZ's `Default`): the any-contract shape
+    /// of the admin rule.
+    AnyContract,
 }
 
 /// One rule, compiled to the shapes OZ's `add_context_rule` takes: its
@@ -343,19 +348,21 @@ pub struct CompilerCapabilities {
 }
 
 /// Whether a compiled document keeps a constraint-free, never-expiring
-/// self-admin rule with at least one signer — the anti-brick check every
+/// admin rule with at least one signer — the anti-brick check every
 /// applied document and every recovery target must pass, so the admin path
-/// never depends on a constraint and never lapses. A constraint-free rule
-/// has `all` principals and no `functions`, `args`, `auth-root` or `cap`: it allows every
-/// function of the account to all of its signers. A `threshold` rule never
+/// never depends on a constraint and never lapses. An admin rule is
+/// self-admin or any-contract (rule-eval's `is_admin_rule`), and a
+/// constraint-free one has `all` principals and no `functions`, `args`,
+/// `auth-root` or `cap`: it allows every function of the account to all of
+/// its signers. A `threshold` rule never
 /// counts, even one asking all of its signers. A document whose model does
 /// not match its rules one for one keeps none.
 ///
-/// The surviving admin rule must have no `valid_until`: a self-admin rule
+/// The surviving admin rule must have no `valid_until`: an admin rule
 /// bounded by `not-after-ledger` is a latent brick — once its bound passes,
 /// `apply_doc` can no longer be authorized through it and the account can
 /// never be managed again (nor can a bounded rule even be reinstalled: OZ
-/// refuses a past `valid_until`). A bounded self-admin rule is therefore
+/// refuses a past `valid_until`). A bounded admin rule is therefore
 /// never a surviving admin rule, whether its bound is already past or still
 /// in the future. This keeps the "a document that compiles also installs"
 /// invariant sound alongside the install-time drop of dead bounded rules
@@ -371,7 +378,7 @@ pub fn admin_survives(compiled: &CompiledDoc) -> bool {
     }
     // Regression: integration-tests/tests/recovery_installability.rs.
     compiled.rules.iter().zip(model.rules.iter()).any(|(r, m)| {
-        matches!(r.scope, RuleScope::SelfAdmin)
+        matches!(r.scope, RuleScope::SelfAdmin | RuleScope::AnyContract)
             && r.valid_until.is_none()
             && !r.signers.is_empty()
             && matches!(m.principals, ModelPrincipals::All(_))
@@ -457,7 +464,8 @@ impl PerchDocCompiler {
     }
 
     /// The caps every `compile_doc` and `derive_target` enforces on an
-    /// account document: one with a self-admin rule or a recovery member,
+    /// account document: one with an admin rule (self-admin or any-contract)
+    /// or a recovery member,
     /// which is every document `apply_doc` applies and every recovery
     /// target.
     pub fn limits(_e: &Env) -> DocLimits {
@@ -465,7 +473,7 @@ impl PerchDocCompiler {
     }
 
     /// The caps `compile_doc` enforces on a grant document: one with no
-    /// self-admin rule and no recovery member, which is every document
+    /// admin rule (self-admin or any-contract) and no recovery member, which is every document
     /// `apply_grant` applies.
     pub fn grant_limits(_e: &Env) -> DocLimits {
         DocLimits::V1(grant_limits())
@@ -893,6 +901,7 @@ fn to_compiled(
     }
     let scope = match &rule.scope {
         perch_ir::Scope::SelfAdmin(_) => RuleScope::SelfAdmin,
+        perch_ir::Scope::AnyContract(_) => RuleScope::AnyContract,
         perch_ir::Scope::Contract(c) => RuleScope::Contract(Address::from_str(e, &c.address)),
     };
     let mut signers: Vec<Signer> = Vec::new(e);

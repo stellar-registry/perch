@@ -187,6 +187,14 @@ pub fn compose(env: &Env, doc_json: &str, account: &str) -> Result<ComposeOutput
                 }
                 genesis_rule = Some(rule_entry(env, 0, &doc, rule, &stored, account)?);
             }
+            // An account the factory now creates starts with an any-contract
+            // admin rule, which the expectations here (a self-admin rule 0,
+            // as the deployed accounts' constructor installed it) do not
+            // describe.
+            Scope::AnyContract(_) => bail!(
+                "rule '{}' is an any-contract rule, which compose does not model",
+                rule.name
+            ),
             Scope::Contract(c) => {
                 let id = apply.len() as u32 + 1;
                 apply.push(rule_entry(env, id, &doc, rule, &stored, &c.address)?);

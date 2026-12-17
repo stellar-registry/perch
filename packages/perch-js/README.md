@@ -58,7 +58,8 @@ refuses the document unless it is that address. `external(address, key)`
 names it by contract id alone: an *unverified* verifier, whose `verify`
 decides whatever the rules holding its signers allow.
 
-- An account document (one with a self-admin rule or a `recovery` member) may
+- An account document (one with an admin rule, `self-admin` or
+  `any-contract`, or a `recovery` member) may
   name no unverified verifier, and neither may a recovery target.
 - A grant document may, at most one signer per unverified verifier in a
   rule, and the compile result lists them. Show `unverifiedWarnings(doc)`

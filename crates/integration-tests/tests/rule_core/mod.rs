@@ -164,18 +164,26 @@ macro_rules! stand_ins {
 }
 
 stand_ins!(
+    add_signer,
     approve,
+    approve_change,
     anything_at_all,
     apply_doc,
     burn,
+    clawback,
     execute,
     f,
     g,
     guess,
     mint,
+    play,
     publish,
     send,
-    transfer
+    set_admin,
+    set_authorized,
+    submit_guardian,
+    transfer,
+    upgrade
 );
 
 #[contractimpl]
@@ -282,6 +290,13 @@ impl<'w> Lab<'w> {
         let mut note = |id: Vec<u8>, role: &'static str| -> Result<(), String> {
             if id == account_abs {
                 return Err(format!("{} is the account and a {role}", hex::encode(&id)));
+            }
+            // A trace may call a recovery contract (to show the any-contract
+            // admin rule refuses it): the call goes to that contract.
+            if role == "called contract"
+                && matches!(roles.get(&id), Some(&("controller" | "adapter" | "pool")))
+            {
+                return Ok(());
             }
             match roles.insert(id.clone(), role) {
                 Some(prev) if prev != role => Err(format!(
@@ -476,6 +491,7 @@ impl<'w> Lab<'w> {
         for (i, r) in d.rules.iter().enumerate() {
             let scope = match &r.scope {
                 JsonScope::SelfAdmin => Scope::self_admin(),
+                JsonScope::AnyContract => Scope::any_contract(),
                 JsonScope::Contract(h) => Scope::contract(self.strkey(&decode_hex(h)?)),
             };
             let principals = match &r.principals {
@@ -667,7 +683,7 @@ impl<'w> Lab<'w> {
         for r in &mut p.rules {
             let reachable = match &r.scope {
                 Scope::Contract(c) => !excluded.contains(&&Address::from_str(&w.env, &c.address)),
-                Scope::SelfAdmin(_) => false,
+                Scope::SelfAdmin(_) | Scope::AnyContract(_) => false,
             };
             if !reachable {
                 r.scope = Scope::contract(support::strkey(&w.target));
@@ -792,7 +808,7 @@ impl<'w> Lab<'w> {
             }
         });
         ERule {
-            contract,
+            target: rule_eval::Target::Contract(contract),
             functions,
             conds,
             signers,
@@ -1016,12 +1032,34 @@ pub fn run_with(t: &Trace, start: Start, observe: &mut dyn FnMut(Seen<'_>)) -> R
         },
     )
     .map_err(|x| format!("perch_compile::compile refuses: {x:?}"))?;
+    // An any-contract rule's recovery contracts, in rule-core's order: the
+    // controller, then the ZK adapter and pool.
+    let excluded: Vec<Vec<u8>> = t
+        .document
+        .recovery
+        .iter()
+        .flat_map(|r| {
+            std::iter::once(unhex(&r.controller)).chain(
+                r.zk.iter()
+                    .flat_map(|z| [unhex(&z.adapter), unhex(&z.pool)]),
+            )
+        })
+        .collect();
     let mut lowered: Vec<ERule> = plan
         .rules
         .iter()
         .zip(&doc.rules)
         .map(|(l, d)| {
             let mut rule = lab.denote(l);
+            // perch-compile lowers the local projection, where an
+            // any-contract rule is self-admin; the account stores it on
+            // every contract but the recovery contracts, every function but
+            // the excluded ones.
+            if matches!(d.scope, Scope::AnyContract(_)) {
+                rule.target = rule_eval::Target::AnyExcept(excluded.clone());
+                rule.functions =
+                    rule_eval::Functions::AnyExcept(rule_eval::any_contract_excluded_functions());
+            }
             rule.auth_root = d.auth_root.as_ref().map(|root| rule_eval::AuthRoot {
                 contract: lab.abs_of(&Address::from_str(&e, &root.contract)),
                 function: root.function.as_bytes().to_vec(),
@@ -1297,14 +1335,15 @@ pub fn run_with(t: &Trace, start: Start, observe: &mut dyn FnMut(Seen<'_>)) -> R
         delegates.sort();
         run.delegated += usize::from(!delegates.is_empty());
         run.external += usize::from(external);
+        let auth_payload = AuthPayload {
+            signers: signatures,
+            context_rule_ids: rule_ids,
+        };
         let credentials = SorobanAddressCredentials {
             address: w.account.clone().into(),
             nonce,
             signature_expiration_ledger: expiration,
-            signature: w.sc(AuthPayload {
-                signers: signatures,
-                context_rule_ids: rule_ids,
-            }),
+            signature: w.sc(auth_payload.clone()),
         };
         let credentials = if delegates.is_empty() {
             SorobanCredentials::Address(credentials)
@@ -1327,13 +1366,48 @@ pub fn run_with(t: &Trace, start: Start, observe: &mut dyn FnMut(Seen<'_>)) -> R
             credentials,
             root_invocation: root,
         };
+        let before = account_entries(&e, &w.account);
+        // A root on a recovery contract has no stand-in entry point to call:
+        // the world's controller, adapter and pool are the real contracts.
+        // The account's `__check_auth` is handed the entry's payload, its
+        // signature and the batch directly instead, a delegated signer's own
+        // authorization mocked, so only the account's decision can refuse.
+        if [&w.controller, &w.adapter, &w.pool].contains(&&first.contract) {
+            e.mock_all_auths_allowing_non_root_auth();
+            let outcome = e.try_invoke_contract_check_auth::<soroban_sdk::Error>(
+                &w.account,
+                &BytesN::from_array(&e, &payload),
+                auth_payload.into_val(&e),
+                &sdk_contexts,
+            );
+            e.set_auths(&[]);
+            observe(Seen {
+                world: &w,
+                entry: Some(&entry),
+                before,
+                ledger: a.now,
+                outcome: match &outcome {
+                    Ok(()) => Ok(()),
+                    Err(Ok(err)) => Err((*err).try_into().ok()),
+                    Err(Err(_)) => Err(None),
+                },
+            });
+            let got = match outcome {
+                Ok(()) => {
+                    hygiene(&w, i, &mut run);
+                    Got::Accepted(records(&w))
+                }
+                Err(_) => Got::Refused,
+            };
+            run.verdicts.push(got);
+            continue;
+        }
         e.set_auths(std::slice::from_ref(&entry));
         let mut call_args: SVec<Val> = SVec::new(&e);
         if first.contract != w.account {
             call_args.push_back(w.account.to_val());
         }
         call_args.push_back(first.args.to_val());
-        let before = account_entries(&e, &w.account);
         let outcome = e.try_invoke_contract::<(), soroban_sdk::Error>(
             &first.contract,
             &first.fn_name,

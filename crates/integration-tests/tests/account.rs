@@ -131,11 +131,38 @@ fn admin_authorizes_self_admin() {
 }
 
 #[test]
-fn admin_denied_on_registry_scope() {
-    // Rule 0 is CallContract(self), not Default: the admin key must NOT
-    // authorize registry calls.
+fn admin_authorizes_any_other_contract() {
+    // Rule 0 is the any-contract admin rule (OZ `Default`): the admin key
+    // authorizes calls on any contract, the registry included.
     let w = setup(false);
     let payload = signed_payload(&w, &w.admin_key, &w.admin_pub, 0);
+    assert!(check(
+        &w,
+        &payload,
+        registry_context(&w, "publish_hash", &w.account)
+    )
+    .is_ok());
+}
+
+#[test]
+fn admin_denied_the_excluded_functions_on_any_contract() {
+    // The any-contract admin rule excludes the guardian approvals and the
+    // token-admin functions wherever they are called.
+    for name in rule_eval::any_contract_excluded_functions() {
+        let w = setup(false);
+        let payload = signed_payload(&w, &w.admin_key, &w.admin_pub, 0);
+        let name = core::str::from_utf8(&name).unwrap();
+        assert!(
+            check(&w, &payload, registry_context(&w, name, &w.account)).is_err(),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn admin_signature_from_another_key_is_refused_on_any_contract() {
+    let w = setup(false);
+    let payload = signed_payload(&w, &w.ci_key, &w.ci_pub, 0);
     assert!(check(
         &w,
         &payload,

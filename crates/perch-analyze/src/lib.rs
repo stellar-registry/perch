@@ -17,7 +17,7 @@ use std::io::Write as _;
 use std::process::{Command, Stdio};
 
 use perch_ir::{PolicyDoc, Scope};
-use rule_eval::{Cond, Functions, Rule, Signer, Val};
+use rule_eval::{Cond, Functions, Rule, Signer, Target, Val};
 
 // --- z3 driver ----------------------------------------------------------------
 
@@ -83,7 +83,8 @@ const ACCOUNT: [u8; 0] = [];
 /// One document rule and the rule-eval rule it lowers to.
 pub struct LoweredRule {
     pub name: String,
-    /// The document rule's scope contract, `None` for a self-admin rule.
+    /// The document rule's scope contract, `None` for a self-admin or
+    /// any-contract rule.
     pub contract: Option<String>,
     pub rule: Rule,
 }
@@ -109,7 +110,7 @@ pub fn lowered(doc: &PolicyDoc) -> Vec<LoweredRule> {
             name: r.name.clone(),
             contract: match &r.scope {
                 Scope::Contract(c) => Some(c.address.clone()),
-                Scope::SelfAdmin(_) => None,
+                Scope::SelfAdmin(_) | Scope::AnyContract(_) => None,
             },
             rule,
         })
@@ -190,12 +191,22 @@ impl Encoder {
     }
 
     /// The SMT Bool term for `rule_eval::rule_allows(rule, ctx, signers)` on
-    /// the symbolic invocation: a contract call to the rule's contract, its
-    /// function matched, every condition holding on its arguments, and at
-    /// least the rule's threshold of its distinct signers authenticated.
+    /// the symbolic invocation: a contract call to a contract the rule's
+    /// target matches, its function matched, every condition holding on its
+    /// arguments, and at least the rule's threshold of its distinct signers
+    /// authenticated.
     pub fn rule_allows(&mut self, rule: &Rule) -> String {
-        let contract = self.addr_id(&rule.contract);
-        let mut conj = vec!["ctx_call".to_string(), format!("(= contract {contract})")];
+        let target = match &rule.target {
+            Target::Contract(c) => format!("(= contract {})", self.addr_id(c)),
+            Target::AnyExcept(xs) => {
+                let named: Vec<String> = xs
+                    .iter()
+                    .map(|x| format!("(= contract {})", self.addr_id(x)))
+                    .collect();
+                format!("(not {})", disj(&named))
+            }
+        };
+        let mut conj = vec!["ctx_call".to_string(), target];
         conj.push(match &rule.functions {
             Functions::AnyExcept(xs) => {
                 let named: Vec<String> = xs
@@ -372,6 +383,15 @@ fn conj_term(parts: &[String]) -> String {
     }
 }
 
+/// Whether two targets are the same contracts, written the same way.
+fn same_target(p: &Target, q: &Target) -> bool {
+    match (p, q) {
+        (Target::Contract(x), Target::Contract(y)) => x == y,
+        (Target::AnyExcept(x), Target::AnyExcept(y)) => x == y,
+        _ => false,
+    }
+}
+
 fn disj(parts: &[String]) -> String {
     match parts.len() {
         0 => "false".into(),
@@ -533,7 +553,7 @@ pub fn narrows(parent: &PolicyDoc, child: &PolicyDoc) -> Vec<WideningFinding> {
             findings.push(WideningFinding::AddedRule { rule: c.name });
             continue;
         };
-        if p.rule.contract != c.rule.contract {
+        if !same_target(&p.rule.target, &c.rule.target) {
             findings.push(WideningFinding::ScopeChanged { rule: c.name });
             continue;
         }

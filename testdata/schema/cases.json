@@ -14,6 +14,12 @@
       "doc": { "version": 1, "signers": [{ "id": "a", "verifier": "CD4IF75DNQJKCT35PAJAQDPW3K337EK6SJZDMQEVLXAH65K7ZVZMLXYN", "key": "ab" }], "rules": [{ "name": "r", "scope": { "type": "self-admin" }, "principals": { "type": "all", "signers": ["a"] } }] }
     },
     {
+      "name": "accept/any-contract-admin-rule",
+      "expect": "accept",
+      "category": "variant",
+      "doc": { "version": 1, "signers": [{ "id": "a", "verifier": "CD4IF75DNQJKCT35PAJAQDPW3K337EK6SJZDMQEVLXAH65K7ZVZMLXYN", "key": "ab" }], "rules": [{ "name": "admin", "scope": { "type": "any-contract" }, "principals": { "type": "all", "signers": ["a"] } }] }
+    },
+    {
       "name": "accept/delegated-signer",
       "expect": "accept",
       "category": "minimal",
@@ -94,6 +100,12 @@
       "expect": "reject-structural",
       "category": "variant-shape",
       "doc": { "version": 1, "signers": [{ "id": "a", "verifier": "CD4IF75DNQJKCT35PAJAQDPW3K337EK6SJZDMQEVLXAH65K7ZVZMLXYN", "key": "ab" }], "rules": [{ "name": "r", "scope": { "type": "self-admin", "address": "CCA7QAA6OD6LQJTU2MKN6EAS5I52QIFPAYMMQYSU7KHWTGT26AN6N2AL" }, "principals": { "type": "all", "signers": ["a"] } }] }
+    },
+    {
+      "name": "structural/any-contract-extra-field",
+      "expect": "reject-structural",
+      "category": "variant-shape",
+      "doc": { "version": 1, "signers": [{ "id": "a", "verifier": "CD4IF75DNQJKCT35PAJAQDPW3K337EK6SJZDMQEVLXAH65K7ZVZMLXYN", "key": "ab" }], "rules": [{ "name": "admin", "scope": { "type": "any-contract", "address": "CCA7QAA6OD6LQJTU2MKN6EAS5I52QIFPAYMMQYSU7KHWTGT26AN6N2AL" }, "principals": { "type": "all", "signers": ["a"] } }] }
     },
     {
       "name": "structural/threshold-missing-m",
@@ -193,6 +205,24 @@
       "category": "bad-range",
       "note": "limit has more significant digits than an i128 holds. The schema's pattern caps significant digits at i128::MAX's width; the validator rejects (i128 parse overflow).",
       "doc": { "version": 1, "signers": [{ "id": "a", "verifier": "CD4IF75DNQJKCT35PAJAQDPW3K337EK6SJZDMQEVLXAH65K7ZVZMLXYN", "key": "ab" }], "rules": [{ "name": "r", "scope": { "type": "contract", "address": "CCA7QAA6OD6LQJTU2MKN6EAS5I52QIFPAYMMQYSU7KHWTGT26AN6N2AL" }, "principals": { "type": "all", "signers": ["a"] }, "cap": { "limit": "123456789012345678901234567890123456789012345", "period-ledgers": 10 } }] }
+    },
+    {
+      "name": "constraint/any-contract-with-functions",
+      "expect": "reject-constraint",
+      "category": "admin-shape",
+      "doc": { "version": 1, "signers": [{ "id": "a", "verifier": "CD4IF75DNQJKCT35PAJAQDPW3K337EK6SJZDMQEVLXAH65K7ZVZMLXYN", "key": "ab" }], "rules": [{ "name": "admin", "scope": { "type": "any-contract" }, "principals": { "type": "all", "signers": ["a"] }, "functions": ["transfer"] }] }
+    },
+    {
+      "name": "constraint/any-contract-threshold",
+      "expect": "reject-constraint",
+      "category": "admin-shape",
+      "doc": { "version": 1, "signers": [{ "id": "a", "verifier": "CD4IF75DNQJKCT35PAJAQDPW3K337EK6SJZDMQEVLXAH65K7ZVZMLXYN", "key": "ab" }], "rules": [{ "name": "admin", "scope": { "type": "any-contract" }, "principals": { "type": "threshold", "signers": ["a"], "m": 1 } }] }
+    },
+    {
+      "name": "constraint/any-contract-not-after-ledger",
+      "expect": "reject-constraint",
+      "category": "admin-shape",
+      "doc": { "version": 1, "signers": [{ "id": "a", "verifier": "CD4IF75DNQJKCT35PAJAQDPW3K337EK6SJZDMQEVLXAH65K7ZVZMLXYN", "key": "ab" }], "rules": [{ "name": "admin", "scope": { "type": "any-contract" }, "principals": { "type": "all", "signers": ["a"] }, "not-after-ledger": 100 }] }
     },
     {
       "name": "accept/cap-limit-leading-zeros",

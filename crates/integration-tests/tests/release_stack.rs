@@ -5098,7 +5098,7 @@ fn exact_root_wasm_game_and_cap_costs() {
     let bytes = Bytes::from_slice(e, perch_ir::canonical_json(&doc).as_bytes());
     assert!(w.try_apply(&a, &a.owner, &bytes, 0));
     report("exact root: apply game grant", e);
-    assert_eq!(w.account(&a).capabilities().interface_version, 4);
+    assert_eq!(w.account(&a).capabilities().interface_version, 5);
     let ids = [w.rule_id(&a.address, "game"), w.rule_id(&a.address, "pay")];
     for win in [false, true] {
         let mut root = w.invocation(

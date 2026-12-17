@@ -7,14 +7,14 @@
 #   scripts/npm-release.sh paths <pkg>   the repository paths <pkg> ships
 #   scripts/npm-release.sh bump <pkg>    bump <pkg> from its conventional commits
 #
-# `bump` computes the next version with git-cliff (cliff.toml, tag pattern
-# <pkg>-v*, scoped to `paths`), sets it with `npm version` so
-# package-lock.json follows, and regenerates packages/<pkg>/CHANGELOG.md. It
-# prints "<current> <next>" when it bumped and nothing when nothing is
-# releasable. A package with no tag yet gets no bump (git-cliff has no release
-# to bump from); release.yml's detect-releases tags and publishes its manifest
+# `bump` computes the next version from the commits since <pkg>'s latest
+# <pkg>-v* tag, scoped to `paths` (scripts/release-bump.sh, which also adds
+# its section to packages/<pkg>/CHANGELOG.md), and sets it with `npm version`
+# so package-lock.json follows. It prints "<current> <next>" when it bumped
+# and nothing when nothing is releasable. A package with no tag yet gets no
+# bump; release.yml's detect-releases tags and publishes its manifest
 # version. Run from the repository root, with the full history and tags, and
-# git-cliff, jq, and npm on PATH.
+# git-cliff, jq, python3, and npm on PATH.
 set -euo pipefail
 
 paths_for() { case "$1" in
@@ -39,16 +39,10 @@ case "$cmd" in
     for d in $(paths_for "$p"); do
       if [ -d "$d" ]; then inc+=(--include-path "$d/**"); else inc+=(--include-path "$d"); fi
     done
-    cliff=(git cliff --config cliff.toml --tag-pattern "$p-v.*" "${inc[@]}")
-    next_tag=$("${cliff[@]}" --bumped-version 2>/dev/null) || true
-    next=${next_tag#"$p"-v}
     cur=$(jq -r .version "packages/$p/package.json")
-    [ -n "$next" ] && [ "$next" != "$cur" ] || exit 0
-    # Only a strict increase (guards the race where detect-releases has
-    # already tagged this version on the merge push).
-    [ "$(printf '%s\n%s\n' "$cur" "$next" | sort -V | tail -1)" = "$next" ] || exit 0
+    next=$("$(dirname "$0")/release-bump.sh" "$p" "$cur" "packages/$p/CHANGELOG.md" "${inc[@]}")
+    [ -n "$next" ] || exit 0
     npm version "$next" --no-git-tag-version --prefix "packages/$p" >/dev/null
-    "${cliff[@]}" --bump -o "packages/$p/CHANGELOG.md" 2>/dev/null
     echo "$cur $next"
     ;;
   *) usage ;;

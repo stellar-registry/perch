@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Tests for the release and build-provenance scripts: what a contract's
 release scope covers (scripts/release-deps.py, used by release.yml's
-release-pr job), that release.yml publishes every npm package under
+release-pr job), the next version and changelog section counted from a
+component's latest tag (scripts/release-bump.sh, used by release-pr and
+scripts/npm-release.sh), that release.yml publishes every npm package under
 packages/ with a manifest that installs from the registry, an npm package's
 scope and version bump (scripts/npm-release.sh, used by release-pr and by
 deploy-stack's perch-artifacts bump), the Nido dispatch plan
@@ -58,6 +60,7 @@ DEPLOYMENT_STATE = os.path.join(REPO, "scripts", "deployment-state.sh")
 CHECK_PINS = os.path.join(REPO, "scripts", "check-pins.sh")
 MANIFEST_REGISTRY = os.path.join(REPO, "scripts", "manifest-registry.sh")
 NPM_RELEASE = os.path.join(REPO, "scripts", "npm-release.sh")
+RELEASE_BUMP = os.path.join(REPO, "scripts", "release-bump.sh")
 NIDO_PLAN = os.path.join(REPO, "scripts", "nido-dispatch-plan.sh")
 DEPLOY_RECORD_BUMP = os.path.join(REPO, "scripts", "deploy-record-bump.sh")
 DERIVE_ID = os.path.join(REPO, "scripts", "derive-id.py")
@@ -382,6 +385,83 @@ class ReleaseDeps(unittest.TestCase):
         pins = shlex.split(re.search(r"^ *pins=\((.*)\)$", release_yml(), re.M).group(1))
         cliff = [GIT_CLIFF or "git-cliff", "--config", ".git/cliff.toml", "--tag-pattern", "contract-v.*", *scope]
         self.assertEqual(run([*cliff, *pins, "--bumped-version"], self.repo.dir).stdout.strip(), "contract-v0.1.1")
+
+
+@unittest.skipUnless(GIT_CLIFF or os.environ.get("PERCH_REQUIRE_GIT_CLIFF"), "git-cliff not on PATH")
+class ReleaseBump(unittest.TestCase):
+    """scripts/release-bump.sh, as release-pr runs it for every contract."""
+
+    SCOPE = ["--include-path", "crates/contract/**"]
+
+    def setUp(self):
+        self.repo = Repo()
+        shutil.copy(os.path.join(REPO, "cliff.toml"), os.path.join(self.repo.dir, "cliff.toml"))
+        run(["git", "branch", "-M", "main"], self.repo.dir)
+        self.repo.write("crates/contract/src/lib.rs", "// 1\n")
+        self.repo.commit("feat(contract): first release")
+        run(["git", "tag", "contract-v0.1.0"], self.repo.dir)
+        # The 0.2.0 release, tagged (as detect-releases tags the merge it
+        # runs on) on a merge commit whose own change is outside the scope.
+        self.repo.write("crates/contract/src/lib.rs", "// 2\n")
+        self.repo.commit("feat(contract)!: a breaking change")
+        run(["git", "checkout", "-q", "-b", "docs"], self.repo.dir)
+        self.repo.write("docs/notes.md", "notes\n")
+        self.repo.commit("docs: notes")
+        run(["git", "checkout", "-q", "main"], self.repo.dir)
+        run(["git", "merge", "-q", "--no-ff", "-m", "Merge pull request #1 from docs", "docs"], self.repo.dir)
+        run(["git", "tag", "contract-v0.2.0"], self.repo.dir)
+        self.changelog = os.path.join(self.repo.dir, "crates", "contract", "CHANGELOG.md")
+        run([GIT_CLIFF or "git-cliff", "--config", "cliff.toml", "--tag-pattern", "contract-v.*", "-o", self.changelog], self.repo.dir)
+        self.repo.commit("chore: changelog")
+
+    def tearDown(self):
+        self.repo.cleanup()
+
+    def bump(self, cur, *extra):
+        return run([RELEASE_BUMP, "contract", cur, self.changelog, *self.SCOPE, *extra], self.repo.dir)
+
+    def test_a_tag_on_a_merge_commit_outside_the_scope_is_counted_from(self):
+        self.repo.write("crates/contract/src/lib.rs", "// 3\n")
+        self.repo.commit("feat(contract)!: another breaking change")
+        # git-cliff left to find the tag itself never registers 0.2.0 (its
+        # commit is filtered out), so it counts from 0.1.0 and proposes the
+        # version already released.
+        cliff = [GIT_CLIFF or "git-cliff", "--config", "cliff.toml", "--tag-pattern", "contract-v.*", *self.SCOPE]
+        self.assertEqual(run([*cliff, "--bumped-version"], self.repo.dir).stdout.strip(), "contract-v0.2.0")
+        self.assertEqual(self.bump("0.2.0").stdout.strip(), "0.3.0")
+
+    def test_the_changelog_gains_one_section_and_keeps_the_rest(self):
+        with open(self.changelog) as f:
+            before = f.read()
+        self.assertIn("## [0.2.0]", before)
+        self.repo.write("crates/contract/src/lib.rs", "// 3\n")
+        self.repo.commit("fix(contract): a fix")
+        self.assertEqual(self.bump("0.2.0").stdout.strip(), "0.2.1")
+        with open(self.changelog) as f:
+            after = f.read()
+        head, rest = before.split("## [0.2.0]", 1)
+        self.assertTrue(after.startswith(head + "## [0.2.1]"), after)
+        self.assertTrue(after.endswith("## [0.2.0]" + rest), after)
+        section = after[len(head):-len("## [0.2.0]" + rest)]
+        self.assertIn("A fix", section)
+        self.assertNotIn("breaking change", section)
+        for line in ("A breaking change", "First release"):
+            self.assertEqual(after.count(line), 1, line)
+
+    def test_nothing_in_the_scope_is_no_bump(self):
+        self.repo.write("docs/more.md", "more\n")
+        self.repo.commit("feat: elsewhere")
+        out = self.bump("0.2.0")
+        self.assertEqual(out.stdout, "")
+        self.assertEqual(run(["git", "status", "--porcelain"], self.repo.dir).stdout, "")
+
+    def test_a_git_cliff_failure_is_no_silent_no_bump(self):
+        self.repo.write("crates/contract/src/lib.rs", "// 3\n")
+        self.repo.commit("fix(contract): a fix")
+        out = run([RELEASE_BUMP, "contract", "0.2.0", self.changelog, "--no-such-option"], self.repo.dir, check=False)
+        self.assertNotEqual(out.returncode, 0)
+        self.assertEqual(out.stdout, "")
+        self.assertIn("--no-such-option", out.stderr)
 
 
 def release_yml():

@@ -3,7 +3,8 @@
 # package). Each release-tracked component is changelogged/versioned independently
 # by running git-cliff scoped to its tree via --include-path + --tag-pattern
 # (a per-component tag like `perch-interpreter-v0.2.0`, or `perch-js-v0.2.0` for
-# the npm package). See .github/workflows/release.yml. This is a COMPLETE config
+# the npm package), over the commits since its latest tag. See
+# scripts/release-bump.sh and .github/workflows/release.yml. This is a COMPLETE config
 # (not a partial override) so git-cliff doesn't merge its built-in defaults back in.
 
 [changelog]

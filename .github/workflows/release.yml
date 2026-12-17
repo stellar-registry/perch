@@ -299,8 +299,9 @@ jobs:
   # Version bumps + changelogs — git-cliff driven, NO cargo package. Companion to
   # detect-releases (which tags on merge): once CI passes on main, this computes
   # each contract's next version from its conventional commits (scoped to its
-  # crate tree + the intra-workspace libs it embeds), bumps the manifest,
-  # regenerates crates/<c>/CHANGELOG.md, and opens/updates one "chore: release"
+  # crate tree + the intra-workspace libs it embeds) since its latest tag,
+  # bumps the manifest, adds the new version's section to
+  # crates/<c>/CHANGELOG.md (scripts/release-bump.sh), and opens/updates one "chore: release"
   # PR. Merging that PR bumps the versions on main, which detect-releases then
   # tags + publishes: release-plz's flow (auto semver bump + changelog +
   # release PR) from git history alone.
@@ -390,18 +391,14 @@ jobs:
             deps_out=$(python3 scripts/release-deps.py cliff-args "$c") || { echo "::error::scripts/release-deps.py failed for $c"; exit 1; }
             deps=()
             [ -z "$deps_out" ] || mapfile -t deps <<<"$deps_out"
-            # feat -> minor, fix -> patch; pre-1.0 breaking stays minor (cliff.toml).
-            # Returns the crate's current version when nothing is releasable.
-            next_tag=$(git cliff --config cliff.toml --tag-pattern "$c-v.*" "${inc[@]}" "${pins[@]}" "${deps[@]}" --bumped-version 2>/dev/null) || true
-            next_ver=${next_tag#"$c"-v}
+            # feat -> minor, fix -> patch; pre-1.0 breaking stays minor
+            # (cliff.toml), counted from the contract's latest tag. Prints
+            # nothing when nothing is releasable; writes the changelog section
+            # when it prints a version.
             cur=$(grep -m1 '^version = "' "crates/$c/Cargo.toml" | sed 's/^version = "\(.*\)"/\1/')
+            next_ver=$(scripts/release-bump.sh "$c" "$cur" "crates/$c/CHANGELOG.md" "${inc[@]}" "${pins[@]}" "${deps[@]}") || { echo "::error::scripts/release-bump.sh failed for $c"; exit 1; }
             [ -n "$next_ver" ] || continue
-            [ "$next_ver" != "$cur" ] || continue
-            # Only a strict increase (guards the race where detect-releases has
-            # already tagged this version on the release-PR merge push).
-            [ "$(printf '%s\n%s\n' "$cur" "$next_ver" | sort -V | tail -1)" = "$next_ver" ] || continue
             sed -i "s|^version = \"[^\"]*\"|version = \"$next_ver\"|" "crates/$c/Cargo.toml"
-            git cliff --config cliff.toml --tag-pattern "$c-v.*" "${inc[@]}" "${pins[@]}" "${deps[@]}" --bump -o "crates/$c/CHANGELOG.md" 2>/dev/null
             summary="${summary}- \`$c\`: $cur -> $next_ver"$'\n'
             echo "bump $c: $cur -> $next_ver"
             bumped="${bumped}$c=$next_ver"$'\n'

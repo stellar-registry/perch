@@ -4,6 +4,12 @@ All notable changes to this component are documented here. Contract versions
 are the on-chain wasm publishes and `perch-js` versions are the npm releases of
 `@stellar-registry/perch`; the format follows [Keep a Changelog](https://keepachangelog.com).
 
+## [0.4.1] - 2026-12-17
+
+### 💼 Other
+
+- *(testnet)* Recovery stack @ d06f36baa686660ea65631aab38d6de6f07d94d8
+
 ## [0.4.0] - 2026-12-16
 
 ### 🚀 Features

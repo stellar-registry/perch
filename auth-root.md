@@ -38,7 +38,7 @@ There is no caller-supplied root argument to `perch_smart_account::check_auth` o
 `auth-root` is omitted for an unrestricted rule. Explicit null, missing or
 unknown members, duplicate JSON keys, non-contract addresses, and empty or
 invalid function symbols fail closed. Functions are 1–32 ASCII letters,
-digits or underscores; there are no wildcards. Self-admin input and ordinary
+digits or underscores; there are no wildcards. Self-admin and any-contract input and ordinary
 account-target aliases with this condition are refused. Constructor admin and
 generated recovery rules remain unrestricted; existing freeze, completion,
 reserved-function, generation and anti-escalation checks still apply.
@@ -67,7 +67,7 @@ cap history, including when an unrelated rule is removed.
 | Contract ABI | Entrypoint arguments and auth digest unchanged; returned structs gain a field. Regenerate bindings from the new build. |
 | Stored data | The account reads only the snapshot-3 tuple layout; the earlier maps are refused, not read as unrestricted. New layout must not be downgraded into code that ignores its root. |
 | Views | Roots arrived with interface version 3 and snapshot version 2; interface 4 and snapshot 3 (the compact stored layout) keep them. Rules of snapshot 2 and later always expose root metadata, null when unrestricted. |
-| TypeScript | New reader accepts snapshots 1 to 3 when supplied with matching ABI bindings. Snapshot 2 or later with missing root metadata is refused; root-bearing apply requires interface >=3 and snapshot >=2. Stored rules (`readGrantDoc`) are read in the snapshot-3 layout only. |
+| TypeScript | New reader accepts snapshots 1 to 4 when supplied with matching ABI bindings. Snapshot 2 or later with missing root metadata is refused; root-bearing apply requires interface >=3 and snapshot >=2. Stored rules (`readGrantDoc`) are read in the snapshot-3 layout only. |
 | Events | Existing event names/codes unchanged. The legacy context-rule event/view does not describe every condition; consumers must read `installed_rules`/`rule_set` or the grant equivalents. |
 | Deployed accounts | Existing compiler/account addresses remain pinned. Publishing source does not enable roots on deployed accounts. A new compiler/account build and a deliberate delayed account upgrade or new account are required. |
 | Proofs | New root semantics live in rule-core; Perch's canonical model includes the optional member. Old per-invocation interpreter proofs do not cover root enforcement. |

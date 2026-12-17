@@ -116,7 +116,7 @@ evidence does not.
 | Stellar CLI | deployment build: stellar 28.0.0-aha.0 (the `theahaco/stellar-cli` fork) and scaffold 0.0.27, SHA-256-checked by `release.yml`'s `deploy-stack` (manifest `toolchain`); infra release build (`release.yml`'s `constructorless-build`, stellar-registry/actions `contract-release.yml` at v2.3.0 (`1f99fcb`)): scaffold 0.0.27 and stellar-cli 26.0.0, and for `perch-mldsa-verifier` `stellar contract build` from stellar-cli 30.0.1, whose archive alone is SHA-256-checked there (`docs/deploy/README.md`, "Follow-up: reusable-workflow integrity inputs"); CI: stellar-cli 27.1.0, and 30.0.1 for `perch-mldsa-verifier`'s build only, both SHA-256-checked | `.github/workflows/release.yml`, `.github/actions/setup-stellar`, `.github/workflows/ci.yml` |
 | ZK proving | nargo 1.0.0-beta.9, bb 0.87.0, every download SHA-256-pinned per platform; proofs are `UltraKeccakZKFlavor` | `scripts/zk-toolchain.sh`, `circuits/manifest.json` |
 | ZK proving (JS) | `@noir-lang/noir_js` 1.0.0-beta.9, `@aztec/bb.js` 0.87.0, exact versions | `packages/perch-zk/package.json` |
-| rule-core | `rule-eval`, `soroban-facade`, and `rule-eval-conformance` (tests only) at stellar-registry/soroban-rule-core `a3c92ba074dcac4052727b7599e5fd8674af6c0a`, one rev for all three; `soroban-facade` pins `soroban-sdk` `=29.0.1` | `Cargo.toml`, `Cargo.lock` |
+| rule-core | `rule-eval`, `soroban-facade`, and `rule-eval-conformance` (tests only) at stellar-registry/soroban-rule-core `3e181a537b4eaa7c164faec8a5f76f55746c1296`, one rev for all three; `soroban-facade` pins `soroban-sdk` `=29.0.1` | `Cargo.toml`, `Cargo.lock` |
 | UltraHonk verifier base | NethermindEth/rs-soroban-ultrahonk `c2160987260284c656ffbdad8344210fc162b177` | `vendor/ultrahonk-soroban-verifier/NOTICE`, `UPSTREAM.sha256` |
 | Lean | `leanprover/lean4:v4.33.0` | `formal/lean-toolchain` |
 
@@ -157,7 +157,7 @@ backend needs no integration review with the core paths it touches
 
 | Item | Identity | Assigned to |
 | --- | --- | --- |
-| rule-core: `rule-eval` and `soroban-facade` | stellar-registry/soroban-rule-core `a3c92ba0` | Explicit dependency review |
+| rule-core: `rule-eval` and `soroban-facade` | stellar-registry/soroban-rule-core `3e181a53` | Explicit dependency review |
 | OZ fork PR [#3](https://github.com/theahaco/stellar-contracts-OZ/pull/3): CAP-0071 delegated auth | in theahaco/stellar-contracts-OZ `33726766` | Explicit dependency review |
 | OZ fork PR [#4](https://github.com/theahaco/stellar-contracts-OZ/pull/4): `_no_events` variants | in `33726766` | Explicit dependency review |
 | OZ fork PR [#5](https://github.com/theahaco/stellar-contracts-OZ/pull/5): `reconcile_signers` | head `33726766` | Explicit dependency review |
@@ -209,7 +209,8 @@ The account links no `stellar-accounts` code. Its own records are its rule
 registry: every rule is one record, in `RuleSet` for the account document
 and in its grant's record for a grant document, under an id the account
 allocates and never reuses. Each record holds the stored rule-eval rule
-(`StoredRule`, snapshot 3) that `__check_auth` evaluates. The ids, the
+(`StoredRule`, [`account-interface.md`](account-interface.md#types))
+that `__check_auth` evaluates. The ids, the
 signer and payload wire types, and the `get_context_rule` views keep OZ's
 shapes, so wallets select the same ids
 ([`account-interface.md`](account-interface.md)).
@@ -278,7 +279,7 @@ Merging the pull requests is
 ### rule-core
 
 `rule-eval` and `soroban-facade` come from stellar-registry/soroban-rule-core at
-`a3c92ba074dcac4052727b7599e5fd8674af6c0a`, a git dependency, not vendored.
+`3e181a537b4eaa7c164faec8a5f76f55746c1296`, a git dependency, not vendored.
 `rule-eval` is the rule-set evaluator and document lowering, proven against
 rule-core's Lean model; `soroban-facade` reads Soroban values and
 authorization contexts for it. `rule-eval-conformance`, at the same rev, runs

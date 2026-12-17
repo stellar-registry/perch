@@ -4,6 +4,16 @@ All notable changes to this component are documented here. Contract versions
 are the on-chain wasm publishes and `perch-js` versions are the npm releases of
 `@stellar-registry/perch`; the format follows [Keep a Changelog](https://keepachangelog.com).
 
+## [0.5.0] - 2026-12-17
+
+### 🚀 Features
+
+- *(perch-smart-account)* [**breaking**] Adopt rule-core's any-contract admin rule
+
+### 💼 Other
+
+- *(review)* Wire any-contract admin through perch-deploy
+
 ## [0.4.0] - 2026-11-20
 
 ### 🚀 Features

@@ -1705,7 +1705,7 @@ checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
 
 [[package]]
 name = "perch-account"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "perch-recovery-interface",
  "perch-smart-account",
@@ -1715,7 +1715,7 @@ dependencies = [
 
 [[package]]
 name = "perch-account-factory"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "perch-account",
  "perch-account-types",
@@ -1785,7 +1785,7 @@ dependencies = [
 
 [[package]]
 name = "perch-constructorless-registry"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "admin-sep",
  "registry-traits",
@@ -1825,7 +1825,7 @@ dependencies = [
 
 [[package]]
 name = "perch-doc-compiler"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "hex",
  "perch-account-types",
@@ -1847,7 +1847,7 @@ dependencies = [
 
 [[package]]
 name = "perch-fee-budget"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "perch-fee-budget-core",
  "soroban-sdk 29.0.1",
@@ -1950,7 +1950,7 @@ dependencies = [
 
 [[package]]
 name = "perch-recovery"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "perch-doc-compiler",
  "perch-recovery-interface",
@@ -2109,7 +2109,7 @@ dependencies = [
 
 [[package]]
 name = "perch-zk-adapter"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "perch-recovery-interface",
  "perch-zk-pool",
@@ -2122,7 +2122,7 @@ dependencies = [
 
 [[package]]
 name = "perch-zk-pool"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "perch-recovery-interface",
  "perch-zk-primitives",

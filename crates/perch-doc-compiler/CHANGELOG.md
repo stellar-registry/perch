@@ -4,6 +4,23 @@ All notable changes to this component are documented here. Contract versions
 are the on-chain wasm publishes and `perch-js` versions are the npm releases of
 `@stellar-registry/perch`; the format follows [Keep a Changelog](https://keepachangelog.com).
 
+## [0.5.0] - 2026-12-17
+
+### 🚀 Features
+
+- *(perch-smart-account)* [**breaking**] Adopt rule-core's any-contract admin rule
+
+### 🐛 Bug Fixes
+
+- *(deps)* Rule-eval 0.1.0 (git a3c92ba074dc) -> 0.1.0 (git 3e181a537b4e)
+- *(deps)* Soroban-facade 0.1.0 (git a3c92ba074dc) -> 0.1.0 (git 3e181a537b4e)
+- *(deps)* Soroban-sdk-tools 0.1.4 (git 87748d5fc133) -> 0.1.5
+- *(deps)* Soroban-sdk-tools-macro 0.1.4 (git 87748d5fc133) -> 0.1.5
+
+### 💼 Other
+
+- *(review)* Wire any-contract admin through perch-deploy
+
 ## [0.4.0] - 2026-11-20
 
 ### 🚀 Features

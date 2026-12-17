@@ -26,6 +26,9 @@ Usage:
   release-deps.py changes <crate> <base-rev> [<head-rev>]
       One line per input that differs, nothing if none (head defaults to
       HEAD). <crate> is a directory under crates/.
+  release-deps.py latest-tag <name>
+      The highest `<name>-v<version>` tag, nothing if none: the tag
+      scripts/release-bump.sh counts a release from.
   release-deps.py cliff-args <crate>
       `--with-commit "fix(deps): <change>"` arguments for git-cliff, one
       argument per line, for every change since the crate's latest
@@ -262,7 +265,9 @@ def latest_tag(crate):
 
 
 def main(argv):
-    if len(argv) == 2 and argv[0] == "cliff-args":
+    if len(argv) == 2 and argv[0] == "latest-tag":
+        print(latest_tag(argv[1]) or "")
+    elif len(argv) == 2 and argv[0] == "cliff-args":
         tag = latest_tag(argv[1])
         for line in changes(argv[1], tag, "HEAD") if tag else []:
             print("--with-commit")

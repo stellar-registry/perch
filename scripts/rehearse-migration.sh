@@ -225,7 +225,7 @@ asset_of() { echo "$rel/dist/$1_v$(released "$1").wasm"; }
 
 # The versions release.yml's release-pr would bump, from the scratch clone:
 # its paths_for() scopes, its pins exclusions, scripts/release-deps.py, and
-# git-cliff --bumped-version. Prints "<contract> <current> <next>".
+# scripts/release-bump.sh. Prints "<contract> <current> <next>".
 release_versions() {
     local fn contracts c d next cur deps deps_out inc pins=()
     fn="$(awk '/paths_for\(\) \{ case/,/esac; \}/' "$RELEASE_YML")"
@@ -242,12 +242,10 @@ release_versions() {
             || die "release: scripts/release-deps.py failed for $c"
         deps=()
         while IFS= read -r d; do [ -z "$d" ] || deps+=("$d"); done <<<"$deps_out"
-        next="$(cd "$src" && git cliff --config cliff.toml --tag-pattern "$c-v.*" "${inc[@]}" "${pins[@]}" \
-            ${deps[@]+"${deps[@]}"} --bumped-version 2>/dev/null)" || true
-        next="${next#"$c"-v}"
         cur="$(sed -n 's/^version = "\(.*\)"$/\1/p' "$src/crates/$c/Cargo.toml" | head -n 1)"
-        [ -n "$next" ] && [ "$next" != "$cur" ] || continue
-        [ "$(printf '%s\n%s\n' "$cur" "$next" | sort -V | tail -n 1)" = "$next" ] || continue
+        next="$(cd "$src" && scripts/release-bump.sh "$c" "$cur" "" "${inc[@]}" "${pins[@]}" ${deps[@]+"${deps[@]}"})" \
+            || die "release: scripts/release-bump.sh failed for $c"
+        [ -n "$next" ] || continue
         echo "$c $cur $next"
     done
 }

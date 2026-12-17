@@ -12,7 +12,7 @@
 # Usage: scripts/deploy-record-bump.sh <manifest> <commit message>
 # Prints "<current> <next>" when it bumped, and nothing when the manifest is
 # unchanged or nothing is releasable (the next release PR then proposes the
-# bump). Needs git-cliff, jq, and npm on PATH, the full history and tags, and
+# bump). Needs git-cliff, jq, python3, and npm on PATH, the full history and tags, and
 # a clean index.
 set -euo pipefail
 

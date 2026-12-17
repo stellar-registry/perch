@@ -24,7 +24,7 @@
 use anyhow::{bail, Context, Result};
 use stellar_xdr::{Limits, ReadXdr, ScMap, ScVal};
 
-use crate::compose::{parse_hash32, ComposeOutput, RuleEntry};
+use crate::compose::{parse_hash32, ComposeOutput, ContextTypeJson, RuleEntry};
 use crate::rpc::Rpc;
 use crate::tx::{simulate_read, ReadOutcome};
 use crate::{auth, scv};
@@ -62,13 +62,26 @@ impl Verdict {
     }
 }
 
-struct Row {
+/// One check of a compose output against the account.
+pub struct Row {
     /// Actual on-chain rule id, if the rule was found.
-    rule_id: Option<u32>,
-    name: String,
-    check: &'static str,
+    pub rule_id: Option<u32>,
+    pub name: String,
+    pub check: &'static str,
     /// `None` = OK; `Some(reason)` = mismatch.
-    mismatch: Option<String>,
+    pub mismatch: Option<String>,
+}
+
+/// What `run` reads from the account to reconcile a compose output with,
+/// besides its revision.
+pub struct Reads {
+    /// The installed rules of `configuration()`, with their OZ ids.
+    pub rules: Vec<(u32, ScMap)>,
+    /// `applied_doc_hash()`.
+    pub applied_doc_hash: ReadOutcome,
+    /// `rule_set()` and `rule_signers()`; `None` on an account built before
+    /// those views.
+    pub stored: Option<(Vec<ScVal>, ReadOutcome)>,
 }
 
 fn fmt_id(id: Option<u32>) -> String {
@@ -79,10 +92,17 @@ fn fmt_id(id: Option<u32>) -> String {
 /// and every installed rule with its OZ id, read at one ledger. Rules are
 /// found by name in it, never by probing ids.
 pub(crate) fn read_configuration(rpc: &Rpc, account: &str) -> Result<(u64, Vec<(u32, ScMap)>)> {
-    let m = match simulate_read(rpc, account, "configuration", vec![])? {
-        ReadOutcome::Value(ScVal::Map(Some(m))) => m,
-        ReadOutcome::Value(other) => bail!("configuration returned {other:?}"),
+    match simulate_read(rpc, account, "configuration", vec![])? {
+        ReadOutcome::Value(v) => configuration_of(v),
         ReadOutcome::ContractError { message, .. } => bail!("configuration trapped: {message}"),
+    }
+}
+
+/// The revision and installed rules, with their OZ ids, of a
+/// `configuration()` value.
+pub fn configuration_of(configuration: ScVal) -> Result<(u64, Vec<(u32, ScMap)>)> {
+    let ScVal::Map(Some(m)) = configuration else {
+        bail!("configuration returned {configuration:?}");
     };
     let Some(ScVal::U64(revision)) = scv::map_get(&m, "revision") else {
         bail!("configuration has no revision");
@@ -114,11 +134,11 @@ fn read_revision(rpc: &Rpc, account: &str) -> Result<u64> {
 
 /// The applied document hash stored by `apply_doc` (`Option<BytesN<32>>`:
 /// `None` encodes as Void).
-fn check_applied_hash(rpc: &Rpc, account: &str, doc_hash_hex: &str) -> Result<Row> {
+fn check_applied_hash(read: &ReadOutcome, doc_hash_hex: &str) -> Result<Row> {
     let want = scv::bytes(&parse_hash32(doc_hash_hex).context("compose doc_hash")?)?;
-    let mismatch = match simulate_read(rpc, account, "applied_doc_hash", vec![])? {
+    let mismatch = match read {
         ReadOutcome::Value(ScVal::Void) => Some("no document applied".to_string()),
-        ReadOutcome::Value(v) if v == want => None,
+        ReadOutcome::Value(v) if *v == want => None,
         ReadOutcome::Value(other) => Some(format!("applied hash differs: {other:?}")),
         ReadOutcome::ContractError { message, .. } => {
             Some(format!("applied_doc_hash trapped: {message}"))
@@ -187,11 +207,11 @@ fn check_stored(stored: &[ScVal], expected: &RuleEntry, index: usize, rule_id: u
 
 /// The account's signer table, which its stored rules name signers in by
 /// position, must be exactly the composed one.
-fn check_signer_table(read: Result<ReadOutcome>, compose: &ComposeOutput) -> Result<Row> {
+fn check_signer_table(read: &ReadOutcome, compose: &ComposeOutput) -> Result<Row> {
     let want = ScVal::from_xdr_base64(&compose.signer_table.scval_base64, Limits::none())
         .context("compose signer table")?;
-    let mismatch = match read? {
-        ReadOutcome::Value(found) if found == want => None,
+    let mismatch = match read {
+        ReadOutcome::Value(found) if *found == want => None,
         ReadOutcome::Value(_) => Some("signer table differs".to_string()),
         ReadOutcome::ContractError { message, .. } => {
             Some(format!("rule_signers trapped: {message}"))
@@ -212,7 +232,10 @@ fn check_rule(
     expected: &RuleEntry,
 ) -> Result<(Row, Option<(usize, u32)>)> {
     let want_name = scv::string(&expected.name)?;
-    let want_ctx = auth::call_contract_context(&expected.context_type.call_contract)?;
+    let want_ctx = match &expected.context_type {
+        ContextTypeJson::CallContract(addr) => auth::call_contract_context(addr)?,
+        ContextTypeJson::Default => auth::default_context()?,
+    };
     let found = onchain
         .iter()
         .enumerate()
@@ -259,23 +282,63 @@ pub fn run(
 
     // Every read below must belong to the snapshot's revision: it is
     // checked again once they are done.
-    let (revision, onchain) = read_configuration(rpc, account)?;
+    let (revision, rules) = read_configuration(rpc, account)?;
     let stored = rule_set_from(
         simulate_read(rpc, account, "rule_set", vec![]),
         legacy_no_rule_set,
     )?;
-    let mut rows = vec![check_applied_hash(rpc, account, &compose.doc_hash)?];
-    if stored.is_some() {
-        rows.push(check_signer_table(
-            simulate_read(rpc, account, "rule_signers", vec![]),
-            &compose,
-        )?);
+    let applied_doc_hash = simulate_read(rpc, account, "applied_doc_hash", vec![])?;
+    let stored = match stored {
+        Some(stored) => Some((stored, simulate_read(rpc, account, "rule_signers", vec![])?)),
+        None => None,
+    };
+    let reads = Reads {
+        rules,
+        applied_doc_hash,
+        stored,
+    };
+    let rows = reconcile(&compose, &reads)?;
+
+    let after = read_revision(rpc, account)?;
+    if after != revision {
+        bail!("the account changed while it was read (revision {revision} -> {after}); rerun");
+    }
+
+    println!("revision {revision}");
+    println!("{:<6} {:<24} {:<14} status", "rule", "name", "check");
+    for row in &rows {
+        println!(
+            "{:<6} {:<24} {:<14} {}",
+            fmt_id(row.rule_id),
+            row.name,
+            row.check,
+            row.mismatch.as_deref().unwrap_or("OK")
+        );
+    }
+
+    let verdict = verdict(&rows, reads.stored.is_some())?;
+    println!("{}", verdict.summary());
+    Ok(verdict)
+}
+
+/// Every check of `compose` against `reads`, in the order `run` reports
+/// them: the applied hash, the signer table, each composed rule by name with
+/// its context type and stored rule, and the rule counts.
+pub fn reconcile(compose: &ComposeOutput, reads: &Reads) -> Result<Vec<Row>> {
+    let onchain = &reads.rules;
+    let stored = reads.stored.as_ref().map(|(stored, _)| stored);
+    let mut rows = vec![check_applied_hash(
+        &reads.applied_doc_hash,
+        &compose.doc_hash,
+    )?];
+    if let Some((_, signers)) = &reads.stored {
+        rows.push(check_signer_table(signers, compose)?);
     }
 
     for expected in compose.genesis_rule.iter().chain(compose.apply.iter()) {
-        let (row, at) = check_rule(&onchain, expected)?;
+        let (row, at) = check_rule(onchain, expected)?;
         rows.push(row);
-        let Some(stored) = &stored else { continue };
+        let Some(stored) = stored else { continue };
         rows.push(match at {
             Some((index, id)) => check_stored(stored, expected, index, id)?,
             None => Row {
@@ -301,7 +364,7 @@ pub fn run(
     // The stored set is aligned with the installed rules; an account with
     // none is one OZ's policies still decide, which the reviewed rules do
     // not describe.
-    if let Some(stored) = &stored {
+    if let Some(stored) = stored {
         rows.push(Row {
             rule_id: None,
             name: "(rule set)".to_string(),
@@ -315,27 +378,7 @@ pub fn run(
             }),
         });
     }
-
-    let after = read_revision(rpc, account)?;
-    if after != revision {
-        bail!("the account changed while it was read (revision {revision} -> {after}); rerun");
-    }
-
-    println!("revision {revision}");
-    println!("{:<6} {:<24} {:<14} status", "rule", "name", "check");
-    for row in &rows {
-        println!(
-            "{:<6} {:<24} {:<14} {}",
-            fmt_id(row.rule_id),
-            row.name,
-            row.check,
-            row.mismatch.as_deref().unwrap_or("OK")
-        );
-    }
-
-    let verdict = verdict(&rows, stored.is_some())?;
-    println!("{}", verdict.summary());
-    Ok(verdict)
+    Ok(rows)
 }
 
 #[cfg(test)]

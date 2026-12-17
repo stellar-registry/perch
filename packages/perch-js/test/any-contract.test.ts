@@ -37,8 +37,10 @@ describe('any-contract scope', () => {
       { 'not-after-ledger': 100 },
       { principals: { type: 'threshold', signers: ['o'], m: 1 } },
       { 'auth-root': { contract: ACCOUNT, function: 'guess' } },
+      { args: [{ index: 0, pred: { type: 'is-self' } }] },
+      { cap: { token: ACCOUNT, limit: '100', 'period-ledgers': 10 } },
     ]) {
-      expect(() => parsePolicyDoc(doc({ ...admin, ...extra }))).toThrow();
+      expect(() => parsePolicyDoc(doc({ ...admin, ...extra }))).toThrow('an any-contract rule must be an admin rule');
     }
     expect(() => parsePolicyDoc(doc({ ...admin, scope: { type: 'any-contract', address: ACCOUNT } }))).toThrow();
   });

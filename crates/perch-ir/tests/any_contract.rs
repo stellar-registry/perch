@@ -4,8 +4,8 @@ mod common;
 
 use common::{assert_accepts, assert_rejects, base_doc, REGISTRY};
 use perch_ir::{
-    canonical_json, from_json, is_account_document, validate, CapConstraint, Principals, Scope,
-    ThresholdPrincipals, ValidationError,
+    canonical_json, from_json, is_account_document, validate, ArgConstraint, ArgPred, AuthRoot,
+    CapConstraint, Principals, Scope, ThresholdPrincipals, ValidationError,
 };
 
 fn admin_doc() -> perch_ir::PolicyDoc {
@@ -57,7 +57,21 @@ fn an_any_contract_rule_must_be_an_admin_rule() {
         limit: "1".into(),
         period_ledgers: 1,
     });
-    assert!(validate(&doc).is_err());
+    refused(&doc);
+
+    let mut doc = admin_doc();
+    doc.rules[0].args = Some(vec![ArgConstraint {
+        index: 0,
+        pred: ArgPred::is_self(),
+    }]);
+    refused(&doc);
+
+    let mut doc = admin_doc();
+    doc.rules[0].auth_root = Some(AuthRoot {
+        contract: REGISTRY.into(),
+        function: "publish".into(),
+    });
+    refused(&doc);
 }
 
 #[test]

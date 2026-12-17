@@ -202,7 +202,6 @@ pub(crate) fn cap(v: &Val) -> Option<Cap> {
     })
 }
 
-/// A `StoredFunctions`.
 /// A `StoredFunctions`: the functions, and for `AnyContract` the contracts
 /// its rule's target leaves out (`mirror::rule`).
 fn functions(v: &Val) -> Option<(Option<Vec<Vec<u8>>>, Functions)> {

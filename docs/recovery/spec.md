@@ -1620,7 +1620,7 @@ the deployed contract (`apply_doc.rs::piecemeal_mutation_entry_points_do_not_exi
 
 | Contract | Entry point | Authorization |
 | --- | --- | --- |
-| Account | `__constructor(admin_signers)` | Deploy time only. Installs rule 0, `admin`, scoped to the account, with the given signers. |
+| Account | `__constructor(admin_signers)` | Deploy time only. Installs rule 0, `admin`, with the given signers: the any-contract admin rule (OZ `Default`), on every contract but the recovery contracts and every function but the six excluded ones (`submit_guardian`, `approve_change`, `mint`, `clawback`, `set_admin`, `set_authorized`). An account built before that rule has the self-admin rule there, scoped to the account. |
 | Account | `__check_auth` | Reserved names (rule 1), then the freeze (§9), then OZ `do_check_auth`. The order does not matter for security: each step only refuses. |
 | Account | `apply_doc(doc_json, approval_valid_until, expected_revision)` | Owner authorization, or the recovery rule (completion only); refused with `StaleRevision` when `expected_revision` is set and the account is at another configuration revision. Then, in order: compile (`Compiler(..)` errors), `AdminLockout`, `RevokedCredential`, `ZkFactorChangedInPlace`, `EnrollmentReused`, the controller's `rcv_sync` (`Recovery(..)` errors), rule reconciliation, leaf insertion, completion effects. Emits `DocApplied`. |
 | Account | `execute(target, fn, args)` | Owner authorization; reserved names refused |

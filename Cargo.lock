@@ -1803,6 +1803,7 @@ dependencies = [
  "perch-ed25519-verifier",
  "perch-ir",
  "perch-rule-eval",
+ "perch-testkit",
  "rule-eval",
  "serde",
  "serde_json",

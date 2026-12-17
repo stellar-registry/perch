@@ -225,6 +225,24 @@
       "doc": { "version": 1, "signers": [{ "id": "a", "verifier": "CD4IF75DNQJKCT35PAJAQDPW3K337EK6SJZDMQEVLXAH65K7ZVZMLXYN", "key": "ab" }], "rules": [{ "name": "admin", "scope": { "type": "any-contract" }, "principals": { "type": "all", "signers": ["a"] }, "not-after-ledger": 100 }] }
     },
     {
+      "name": "constraint/any-contract-with-args",
+      "expect": "reject-constraint",
+      "category": "admin-shape",
+      "doc": { "version": 1, "signers": [{ "id": "a", "verifier": "CD4IF75DNQJKCT35PAJAQDPW3K337EK6SJZDMQEVLXAH65K7ZVZMLXYN", "key": "ab" }], "rules": [{ "name": "admin", "scope": { "type": "any-contract" }, "principals": { "type": "all", "signers": ["a"] }, "args": [{ "index": 0, "pred": { "type": "is-self" } }] }] }
+    },
+    {
+      "name": "constraint/any-contract-with-cap",
+      "expect": "reject-constraint",
+      "category": "admin-shape",
+      "doc": { "version": 1, "signers": [{ "id": "a", "verifier": "CD4IF75DNQJKCT35PAJAQDPW3K337EK6SJZDMQEVLXAH65K7ZVZMLXYN", "key": "ab" }], "rules": [{ "name": "admin", "scope": { "type": "any-contract" }, "principals": { "type": "all", "signers": ["a"] }, "cap": { "token": "CCA7QAA6OD6LQJTU2MKN6EAS5I52QIFPAYMMQYSU7KHWTGT26AN6N2AL", "limit": "100", "period-ledgers": 10 } }] }
+    },
+    {
+      "name": "constraint/any-contract-with-auth-root",
+      "expect": "reject-constraint",
+      "category": "admin-shape",
+      "doc": { "version": 1, "signers": [{ "id": "a", "verifier": "CD4IF75DNQJKCT35PAJAQDPW3K337EK6SJZDMQEVLXAH65K7ZVZMLXYN", "key": "ab" }], "rules": [{ "name": "admin", "scope": { "type": "any-contract" }, "principals": { "type": "all", "signers": ["a"] }, "auth-root": { "contract": "CCA7QAA6OD6LQJTU2MKN6EAS5I52QIFPAYMMQYSU7KHWTGT26AN6N2AL", "function": "publish" } }] }
+    },
+    {
       "name": "accept/cap-limit-leading-zeros",
       "expect": "accept",
       "category": "variant",

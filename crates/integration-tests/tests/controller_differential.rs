@@ -1,11 +1,12 @@
-//! The recovery controller against the build it replaces. That controller, the account that calls it and the doc compiler both
-//! call are loaded from `PERCH_PREV_CONTROLLER_WASM`,
-//! `PERCH_PREV_ACCOUNT_WASM` and `PERCH_PREV_COMPILER_WASM`, built from
-//! the commit before the change; the account with `stellar contract build
-//! --package perch-account`, so it pins the same committed infra hashes.
-//! This source's account, controller and compiler run natively. The earlier
-//! builds pass each other the replacement set in their own layout, which
-//! this source's contracts refuse (`spec.md` §16), so each stack is one
+//! The recovery controller against the build it replaces. That controller,
+//! the account that calls it and the doc compiler both call are loaded from
+//! `PERCH_PREV_CONTROLLER_WASM`, `PERCH_PREV_ACCOUNT_WASM` and
+//! `PERCH_PREV_COMPILER_WASM`, built from the commit before the change; the
+//! account with `stellar contract build --package perch-account`, so it pins
+//! the same committed infra hashes. This source's account, controller and
+//! compiler run natively. The earlier compiler requires the replacement set
+//! in the earlier layout, which this source's controller does not send, and
+//! mixed generations are not supported (`spec.md` §16), so each stack is one
 //! generation throughout.
 //!
 //! - **Flows.** Each recovery flow runs on both stacks, at fixed addresses

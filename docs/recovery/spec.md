@@ -1387,17 +1387,16 @@ controller       account ──pins──▶ doc compiler, interpreter, spending
   records, and refuses it unless its `sha256` is the manifest's hash and the
   address is `deployer(registry, sha256(wasm))`.
 
-**Contracts built before and after the ZK retirement do not interoperate.**
-The replacement set the controller passes to the account's compiler
-(`derive_target`) lost its ZK enrollment member, and the host refuses a
-struct whose member count differs. Between the two generations every
-`begin_lost_key` and `begin_compromise` therefore fails with
-`InvalidReplacements`, while enrollment, which calls no compiler, still
-succeeds. Two states are unsupported, because in both an account enrolls
-but no recovery attempt can begin:
-
-- an account on the earlier Wasm that names the new controller;
-- an account on the new Wasm that still names its earlier controller.
+**Contracts built before and after the ZK retirement are not supported
+together.** The earlier compiler cannot decode the replacement set the new
+controller passes it (`derive_target`), which lacks the earlier ZK
+enrollment member. Under an earlier account Wasm that names the new
+controller, every `begin_lost_key` and `begin_compromise` therefore fails
+with `InvalidReplacements`, while enrollment, which calls no compiler,
+succeeds. The reverse pairing, the new account Wasm under its earlier
+controller, is not tested, and an account enrolled in a ZK mode cannot run
+under the new Wasm at all: its applied document no longer parses. Neither
+pairing is supported.
 
 An account must not adopt the new controller before it runs the new
 account Wasm. An account built before the retirement migrates in this
@@ -1413,5 +1412,5 @@ order, each step an owner action:
    earlier approvals.
 4. Apply a document that names the new controller.
 
-Steps 2 to 4 should run back to back: between them no recovery attempt can
-begin.
+Steps 2 to 4 should run back to back: recovery between them is not
+supported.

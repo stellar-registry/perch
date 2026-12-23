@@ -82,7 +82,7 @@ are public by design.
 | Funds | The `perch-account` | Theft. |
 | Admin credentials (the signers of the account document's admin rule, `self-admin` or `any-contract`) | The owner's passkey, ed25519 or ML-DSA key, or a delegated G-account (CAP-0071) | Full owner authority under `Loss`; ordinary activity, including granting and spending, under `Protected` (adversary 1). An any-contract admin rule (the constructor's, or one a document keeps) also authorizes their signature on any contract but the account's recovery controller directly, not only through `execute`, and never a guardian approval or token-admin function: no authority `execute` did not already give. |
 | Grant credentials (session keys, CI keys, dApp keys) | Wherever the grantee keeps them: a browser, a CI secret, a server | Exactly what the grant's rules allow, within their caps and expiries, until the owner removes the grant or a recovery completion wipes it (adversary 2). |
-| Recovery factors | Guardians' own accounts | A guardian quorum is the owner as far as recovery can tell (§2; adversary 3). |
+| Recovery factors | Guardians' own accounts, and key guardians' keys (recovery spec D17) | A guardian quorum is the owner as far as recovery can tell (§2; adversary 3). |
 | Spending records and grant records | The account's own storage (`SpendRecords`, `Grants`, `GrantTags`, `RuleSet`) | A cap is only as good as its record: lost or reset history is unspent budget (L3, adversary 11). |
 | `perch/constructorless` and `perch/verifiers` registry keys | The registries' admin and manager: one human-held key, backed up in 1Password ([DEFERRED](./DEFERRED.md#contract-admin-governance-behind-a-multisig-and-timelock)) | Which verifiers count as verified, which names resolve, the registry's own code, and, on a network where a pinned address is still empty, what lands there (adversary 6). |
 | Build-time pins | `crates/*/wasm/*.sha256`, `registry.path`, `verifiers.path`, baked into the account and factory | Which compiler, verifier, and account bytes every account built from this source trusts (adversary 7). |
@@ -160,7 +160,10 @@ are public by design.
    replays approvals. Opening an attempt is permissionless and blocks
    nothing until its condition is met (D2). Guardian approvals bind one
    statement: network, account, controller, epoch, action, and attempt
-   (D13); epoch bumps kill older evidence (D10).
+   (D13); epoch bumps kill older evidence (D10). A key guardian's
+   signature, which anyone may submit, binds the same statement and counts
+   once per key and domain whatever its bytes, so resubmitting or
+   re-randomizing it is refused.
    `perch-relay` admits an approval only after an enforcing simulation of
    the whole controller call, so forged entries cannot displace a guardian's
    slot.
@@ -188,6 +191,11 @@ are public by design.
      (CAP-0087); its 0.1 releases, still published in
      `perch/constructorless`, rest on the `fips204` crate, which is
      unaudited.
+   - **Key guardians.** A key guardian names its verifier the same way
+     (`verifier-name`, resolved in `perch/verifiers` and bound by
+     `config_hash`), and the recovery controller counts its approval when
+     that verifier's `verify` accepts. A verifier that accepts anything
+     hands that key guardian's quorum slot to anyone.
    - "Verified" means "the `perch/verifiers` registry deployed it", which is
      a statement about adversary 6, not about the verifier's code.
 6. **Malicious or compromised registry admin or manager.** One human-held

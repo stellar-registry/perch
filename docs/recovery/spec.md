@@ -51,16 +51,16 @@ Other documents cite these requirements by ID.
 | D9 | Nullifiers | Retired with ZK recovery: no recovery mode has a nullifier. | §11 |
 | D10 | Stale state | Every configuration change and every completion bumps the per-account epoch, and evidence or attempts from an older epoch are dead. | §3 |
 | D11 | Upgrades | Owner authorization (plus, under `Protected`, condition evidence over an `Upgrade` statement binding the Wasm hash and the epoch). Executable after 120 960 ledgers. An account-owned **recovery generation** invalidates the request whenever recovery configuration changes, including across unenrolled → enrolled → unenrolled. Executing an upgrade advances it. Blocked during an authorized attempt. | §12 |
-| D12 | Invoker-only hooks | The account never authorizes a reserved hook name (`install`, `uninstall`, `enforce`, `rcv_sync`, `rcv_cancel`, `rcv_upgrade`, `rcv_insert`, `rcv_gate`) through `__check_auth`, and never calls one through `execute`. Controller and policy hooks are reachable only from the account's own controlled flows. That name guard, not a ban on rules scoped to the controller, is what protects the controller: a document may scope rules to its own controller so the account can act as a guardian there. Guardian evidence is always submitted through non-reserved entry points and recorded; hooks only read the records. | §2, §5, §15 |
-| D13 | Statement | One `RecoveryStatement`, encoded at fixed width and hashed with SHA-256. Guardians authorize the digest. | §4 |
+| D12 | Invoker-only hooks | The account never authorizes a reserved hook name (`install`, `uninstall`, `enforce`, `rcv_sync`, `rcv_cancel`, `rcv_upgrade`, `rcv_insert`, `rcv_gate`) through `__check_auth`, and never calls one through `execute`. Controller and policy hooks are reachable only from the account's own controlled flows. That name guard, not a ban on rules scoped to the controller, is what protects the controller: a document may scope rules to its own controller so the account can act as a guardian there. Guardian and key-guardian evidence is always submitted through non-reserved entry points and recorded; hooks only read the records. | §2, §5, §15 |
+| D13 | Statement | One `RecoveryStatement`, encoded at fixed width and hashed with SHA-256. Address guardians authorize the digest; key guardians sign it. | §4 |
 | D14 | ZK boundary | Retired: no recovery mode calls a ZK adapter. | §13 |
 | D15 | Pool | Retired: no recovery mode inserts into or reads a membership pool. | §14 |
 | D16 | No re-entry | Soroban refuses to re-enter a contract already on the call stack. No hook calls back into the account; the account passes what hooks need. The `Protected` freeze is a mirror in the account's own storage, set by the controller through the account's invoker-only `rcv_gate`, never a cross-contract read from `__check_auth`. | §9, §15 |
-| D17 | Key guardians | A guardian may be a key: a verifier published in `perch/verifiers` and that verifier's canonical key data (for ML-DSA-65, `sha256` of the public key). It counts toward the same quorum as address guardians, and is never also a signer of the same document. Its evidence is a signature over `digest(S)` that its verifier accepts. This controller does not collect that evidence yet, so it refuses a configuration with key guardians (`InvalidConfiguration`). | §3.1 |
+| D17 | Key guardians | A guardian may be a key: a verifier published in `perch/verifiers` and that verifier's canonical key data (for ML-DSA-65, `sha256` of the public key). Its evidence is a signature over `digest(S)` that its verifier accepts, submitted by anyone. It counts toward the same quorum as address guardians, at most once per attempt and domain or per change digest. Its key is never also a signer's key in the same document. | §3.1, §4, §5, §6.3 |
 
 ## 1. Scope and vocabulary
 
-In scope: guardian recovery for perch smart accounts under the `Loss` and
+In scope: guardian recovery (address and key guardians) for perch smart accounts under the `Loss` and
 `Protected` profiles; recovery reconfiguration; account upgrades on
 recovery-enrolled accounts.
 
@@ -90,7 +90,7 @@ account built without recovery support cannot enroll in place.
 | Party | Holds | Trusted for |
 | --- | --- | --- |
 | Owner | The admin signers of the applied document | `Loss`: everything, including vetoing recovery. `Protected`: ordinary activity outside an authorized window. Not trusted to change recovery configuration or upgrade the account without the condition. |
-| Guardians | Their own Stellar addresses (`G...` or `C...`) | Approving exactly the statements they sign. Guardians must check out of band that the replacement credentials they approve belong to the person recovering. The chain cannot check that. |
+| Guardians | Their own Stellar addresses (`G...` or `C...`), or for a key guardian its key | Approving exactly the statements they sign. Guardians must check out of band that the replacement credentials they approve belong to the person recovering. The chain cannot check that. |
 | Anyone | Nothing | Opening attempts, submitting evidence others produced, completing an attempt whose evidence and timelock are satisfied, publishing a baseline whose hash is enrolled, renewing storage. None of these needs authority. |
 | Controller, doc compiler | Code at a content-addressed address | Behaving as their published source says, forever. They have no admin and cannot be upgraded in place (§16). |
 | Indexer, relayer | Off-chain copies of public data | Availability only. Nothing an indexer returns is trusted without on-chain checks. |
@@ -160,7 +160,7 @@ key-guardian: { verifier-name: "<name>@<version>", verifier: C-address, key: hex
 | `profile` | `loss` or `protected` (§2). Independent of `mode`: every mode pairs with either profile. |
 | `mode` | A tagged variant. `guardian-only` is the one mode; the `zk-only` and `combined` modes of earlier revisions are refused (`DocCompilerError::DocParse`). |
 | `guardians`, `key-guardians`, `quorum` | At least one guardian in total. `guardians`: distinct `G...` or `C...` addresses; the account may not list itself (§15). `key-guardians`: distinct by `key`, so one key under two verifiers is one guardian and is refused. `1 ≤ quorum ≤ |guardians| + |key-guardians|`. Each list is omitted when empty, and a present list is non-empty (`DocParse` otherwise), so a document without key guardians keeps its canonical bytes and its `config_hash`. |
-| `key-guardian` | A guardian that is a key, not an account (D17). `verifier-name` and `verifier` name a verifier published in `perch/verifiers`, resolved exactly as for a named external signer ([`account-interface.md`](../account-interface.md), "By name"); the name is required. `key` is that verifier's canonical key data, byte for byte: the compiler refuses a key its verifier's `batch_canonicalize_key` would change (`KeyNotCanonicalizable`). For `perch-mldsa-verifier` it is `sha256` of the 1,952-byte ML-DSA-65 public key. A key guardian whose `(verifier, key)` is also an external signer of the same document is refused (`DocInvalid`). |
+| `key-guardian` | A guardian that is a key, not an account (D17). `verifier-name` and `verifier` name a verifier published in `perch/verifiers`, resolved exactly as for a named external signer ([`account-interface.md`](../account-interface.md), "By name"); the name is required. `key` is that verifier's canonical key data, byte for byte: the compiler refuses a key its verifier's `batch_canonicalize_key` would change (`KeyNotCanonicalizable`). For `perch-mldsa-verifier` it is `sha256` of the 1,952-byte ML-DSA-65 public key. A key guardian whose key is also an external signer's key in the same document, under any verifier, is refused (`DocInvalid`): as with distinct key guardians, one key under two verifiers is one key. |
 | `controller` | The adopted recovery controller, a `C...` address. |
 | `baseline` | Optional. The canonical hash of the baseline document compromise recovery restores (§3.5). Without it only lost-key recovery is available. |
 | `replaceable` | Non-empty, distinct ids of declared signers a recovery may replace. The compiled form keeps signer ids, not credential fingerprints, so rotating a key is not a reconfiguration (§3.2). Revocation fingerprints credentials separately (§8). |
@@ -173,8 +173,8 @@ refuses a document that breaks these constraints
 account applies it, so only the controller refuses a self-listing account.
 The controller re-checks the timing terms and the quorum range in
 `rcv_sync` as well (`RecoveryError::InvalidConfiguration`), because any
-contract can call `rcv_sync` for itself. It also refuses a configuration
-with key guardians, whose evidence it does not collect (D17).
+contract can call `rcv_sync` for itself, and that key guardians are
+distinct by key.
 
 A key guardian's `key` is public: it is in the applied document. The
 public key itself appears on chain only when the guardian first submits
@@ -298,6 +298,10 @@ points extend existing entries without changing their meaning:
 | Account | Installed-rule records (§7.5) | Not by `renew`; extended when written |
 | Account (OZ storage) | Context-rule, signer, and policy entries | Not by `renew`. OZ extends an entry it reads to 30 days when fewer than 29 remain; nothing else extends them. |
 
+An attempt record lists the key guardians counted on it, by key and
+domain; a change approval lists them beside its address guardians. Neither
+is a new entry.
+
 Collecting attempts may live in temporary storage with a TTL of at least
 their evidence window. Losing one to expiry is equivalent to its evidence
 window ending. The controller stores a collecting attempt persistently when
@@ -353,6 +357,24 @@ This placement matters. A guardian's `__check_auth` sees the function its
 approval is collected in, and a guardian that is itself a perch account
 refuses every reserved name (§15; `cap-0071.md` C7).
 
+**Key guardians** sign `digest(S)` (32 bytes) with their key. Anyone
+submits the signature: to `submit_key_guardian` for attempts, or to
+`approve_change_key` for reconfiguration and upgrades. The controller
+passes `(digest(S), key, sig_data)` to the key guardian's verifier
+(`verify`, the entry point an account calls for an external signer). The
+approval counts only when the verifier returns `true`; a `false` or a trap
+is `KeyEvidenceRejected`, and nothing is recorded. No Soroban auth entry is
+involved, so there is no nonce, and the statement's `valid_until_ledger` is
+the signature's only expiry.
+
+For `perch-mldsa-verifier` the FIPS 204 context is that verifier's fixed
+`nido-mldsa-v1`, the same context its account signatures use. The two uses
+are separated by their messages: an evidence signature is over
+`sha256("perch/recovery/statement" || …)`, an account signature over
+`sha256(sha256("perch/account/auth-addr-v1" || account || payload) || rule ids)`.
+In addition, a key guardian's key is never a signer's key in the same
+document (§3.1).
+
 **Freshness.** Evidence for statement `S` is accepted at ledger `L` only if
 `L ≤ S.valid_until_ledger` (`RecoveryStatement::check_fresh`). Who sets the
 bound depends on the action:
@@ -384,13 +406,14 @@ configuration, action, and subject. The places replay is stopped:
 
 | Statement | What stops replay |
 | --- | --- |
-| Lost-key/compromise approval | The attempt id (never reused), and each guardian counted at most once per attempt and domain |
+| Lost-key/compromise approval | The attempt id (never reused), and each guardian, address or key, counted at most once per attempt and domain, whatever its signature bytes (a fresh randomized signature by a key already counted is refused) |
 | Cancellation | The attempt id plus that attempt's statement digest; each guardian counted once per attempt |
 | Reconfiguration | The epoch, which the applied change bumps |
 | Upgrade | The request id, consumed by execution or cancellation, and the epoch |
 
 Soroban auth-entry nonces stop the same signed entry from being submitted
-twice.
+twice. Key-guardian evidence has no nonce; resubmitting it is refused by the
+per-attempt, per-domain or per-digest count.
 
 ## 5. Evidence requirements
 
@@ -398,7 +421,7 @@ twice.
 
 | Mode | Satisfied when |
 | --- | --- |
-| `GuardianOnly` | At least `quorum` distinct enrolled guardians have authorized `digest(S)`. |
+| `GuardianOnly` | At least `quorum` distinct enrolled guardians have approved `digest(S)`: an address guardian by authorizing it, a key guardian by a signature over it that its verifier accepts. |
 
 | Transition | Owner authorization | Condition | Statement |
 | --- | --- | --- | --- |
@@ -415,8 +438,9 @@ twice.
 | Execute or cancel an upgrade | Required | — (approval checked at scheduling; staleness at execution) | — |
 
 Attempt evidence (initiation and cancellation) may accumulate across
-transactions. Each guardian calls the controller's evidence entry point with
-its own authorization.
+transactions. Each address guardian calls the controller's evidence entry
+point with its own authorization; anyone submits a key guardian's
+signature.
 
 Reconfiguration and upgrade evidence is recorded before it is used:
 `approve_change(account, subject, valid_until, guardian)` records one
@@ -426,13 +450,18 @@ or `Upgrade` (`InvalidStatement`), a guardian already recorded for that
 digest
 (`AlreadyCounted`), and any submission while an attempt is authorized and
 live (`AttemptAuthorized`, §9).
+`approve_change_key(account, subject, valid_until, key, sig_data)` records
+one key guardian's approval in the same record, with `approve_change`'s
+refusals (`NotAGuardian` when no enrolled key guardian has `key`) plus
+`KeyEvidenceRejected`.
 
 Records are keyed by the statement digest, so they die with the epoch or
 the freshness bound. The consuming `rcv_sync` or `rcv_upgrade` rebuilds the
 digest from the change being applied and the account's
 `approval_valid_until`, then counts the recorded approvals. Only distinct,
 enrolled guardians are counted. Records that do not satisfy the condition
-are refused with `RecoveryError::ConditionNotMet`.
+are refused with `RecoveryError::ConditionNotMet`. Address and key
+guardians count together toward the one `quorum`.
 
 This keeps the cost of collecting evidence out of the transaction that
 compiles and installs a document, whose own worst case the document caps
@@ -573,6 +602,17 @@ domain. Refuses if any of the following hold:
 - the statement is not fresh (`EvidenceExpired`).
 
 Records the approval, then attempts promotion (T4) or cancellation (T6).
+
+**T2k Key-guardian evidence** — `submit_key_guardian(account, attempt_id,
+domain, key, sig_data)`. Permissionless: the signature is the evidence.
+Refuses as T2 does (`NotAGuardian` when no enrolled key guardian has
+`key`; `AttemptNotLive`, `NoSuchAttempt`; `AttemptNotCollecting` for
+`Initiate`; `AlreadyCounted` once `key` counted in this domain;
+`EvidenceExpired`). Then the key guardian's verifier must accept
+`sig_data` as `key`'s signature over the attempt's statement digest in that
+domain (`KeyEvidenceRejected`). Records `key`, then attempts T4 or T6. The
+condition T4 and T6 check counts the address guardians and the key
+guardians recorded in the domain together.
 
 **T3 ZK evidence (retired)** — the retired ZK modes' `submit_zk`. The
 controller has no such entry point; T3 keeps its number so that citations
@@ -987,6 +1027,10 @@ Two rules bound that cost:
   independent co-signer. The credential-id a wallet needs to select a passkey
   is client-side metadata; it is not part of the on-chain key.
 
+Key guardians are not credentials of the account. They are not
+fingerprinted, a completion does not revoke them, and they leave only by
+reconfiguration.
+
 ## 9. Activity and policy restrictions
 
 | Operation | No live attempt | Only collecting attempts | Authorized, `Loss` | Authorized, `Protected` |
@@ -1343,6 +1387,7 @@ the deployed contract (`apply_doc.rs::piecemeal_mutation_entry_points_do_not_exi
 | Controller | `rcv_sync`, `rcv_cancel`, `rcv_upgrade` (`controller::RecoveryHooksClient`), `install`, `uninstall`, `enforce` | Invoker-only: `account.require_auth()` reachable only from the account's own flows |
 | Controller | `begin_lost_key`, `begin_compromise`, `publish_baseline`, `renew` | Permissionless |
 | Controller | `submit_guardian`, `approve_change` | The guardian's `require_auth_for_args((digest,))` (non-reserved names, so guardians that are perch accounts can sign) |
+| Controller | `submit_key_guardian`, `approve_change_key` | Permissionless: the signature, checked by the key guardian's verifier, is the evidence |
 | Controller | `config`, `epoch`, `next_attempt_id`, `attempt`, `attempt_live`, `activity_gate`, `statement(account, attempt_id, domain)`, `change_statement(account, subject, valid_until)`, `change_evidence`, `baseline` | None (read-only; evidence providers fetch the exact statement to sign) |
 | Doc compiler | `compile_doc`, `derive_target`, `limits`, `capabilities` | None (pure) |
 
@@ -1381,6 +1426,10 @@ controller       account ──pins──▶ doc compiler, interpreter, spending
   spending-limit policy (`registry_contract!`, each address derived from
   the build-time wasm hash); a new version of any of them reaches an
   account only through an account upgrade (§12).
+- **Key guardians name their verifier.** The controller calls the verifier
+  a key guardian names. Verifiers are immutable and content-addressed, so a
+  configuration moves to another verifier, parameter set, or version only by
+  reconfiguration.
 - **Derivation uses the account's compiler.** The controller calls
   `derive_target` and `publish_baseline` through the compiler the account
   reports (`doc_compiler` view), so derived targets and applied documents

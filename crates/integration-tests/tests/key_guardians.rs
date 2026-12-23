@@ -2,22 +2,20 @@
 //! `verifier-name` is resolved in `perch/verifiers` like a named external
 //! signer's, its key must already be the verifier's canonical form, it is
 //! never also a signer of the same document, and it is bound by
-//! `config_hash`. This controller collects no key-guardian evidence yet, so
-//! it refuses a configuration that has any (`InvalidConfiguration`).
+//! `config_hash`. `key_guardian_evidence.rs` covers what the controller
+//! does with them.
 
 mod support;
 
 use ed25519_dalek::SigningKey;
-use perch_account::PerchAccountError;
 use perch_doc_compiler::{CompiledKeyGuardian, CompiledRecoveryMode, DocCompilerError};
 use perch_ed25519_verifier::PerchEd25519Verifier;
-use perch_recovery::RecoveryError;
 use perch_testkit::verifiers;
 use sha2::{Digest, Sha256};
 use soroban_sdk::{contract, contractimpl, Bytes, BytesN, Env, Vec};
 use std::collections::BTreeSet;
 use std::format;
-use std::string::{String, ToString};
+use std::string::String;
 use support::*;
 
 const ED: &str = "perch-ed25519-verifier@1.0.0";
@@ -60,36 +58,20 @@ fn ed_key(seed: u8) -> [u8; 32] {
         .to_bytes()
 }
 
-/// A key guardian's document spelling.
-fn key_guardian(name: &str, verifier: &soroban_sdk::Address, key: &[u8; 32]) -> String {
-    format!(
-        r#"{{"verifier-name":"{name}","verifier":"{}","key":"{}"}}"#,
-        strkey(verifier),
-        hex::encode(key)
-    )
+fn key_guardian(name: &str, verifier: &soroban_sdk::Address, key: &[u8; 32]) -> KeyGuardianDecl {
+    KeyGuardianDecl {
+        name: name.into(),
+        verifier: verifier.clone(),
+        key: *key,
+    }
 }
 
 /// The world's default document with `recovery`, its mode carrying
 /// `key_guardians` beside (or, with `guardians: Some(vec![])`, instead of)
 /// the address guardians.
-fn doc_with(w: &World, mut r: Recovery, key_guardians: &[String]) -> String {
-    let address_guardians = r.guardians.clone().unwrap_or_else(|| w.guardians.clone());
-    r.guardians = Some(address_guardians.clone());
-    let mut json = w.doc(Some(r)).json(w);
-    if address_guardians.is_empty() {
-        json = json.replacen(r#""guardians":[],"#, "", 1);
-    }
-    if !key_guardians.is_empty() {
-        json = json.replacen(
-            r#"{"type":"guardian-only","#,
-            &format!(
-                r#"{{"type":"guardian-only","key-guardians":[{}],"#,
-                key_guardians.join(",")
-            ),
-            1,
-        );
-    }
-    json
+fn doc_with(w: &World, mut r: Recovery, key_guardians: &[KeyGuardianDecl]) -> String {
+    r.key_guardians = key_guardians.to_vec();
+    w.doc(Some(r)).json(w)
 }
 
 fn compile(w: &World, json: &str) -> Result<perch_doc_compiler::CompiledDoc, DocCompilerError> {
@@ -289,7 +271,7 @@ fn every_key_guardian_field_is_bound_by_the_configuration_hash() {
     cleared[31] = 0;
 
     let base = [key_guardian(ED, &ed, &ed_key(7))];
-    let cases: [(&str, std::vec::Vec<String>); 5] = [
+    let cases: [(&str, std::vec::Vec<KeyGuardianDecl>); 5] = [
         ("the key guardian", base.to_vec()),
         ("its key", std::vec![key_guardian(ED, &ed, &ed_key(8))]),
         (
@@ -324,23 +306,4 @@ fn every_key_guardian_field_is_bound_by_the_configuration_hash() {
         );
         assert!(seen.insert(hash), "{label}: config_hash did not change");
     }
-}
-
-#[test]
-fn this_controller_refuses_a_configuration_with_key_guardians() {
-    let w = world();
-    let ed = verifiers::deploy_named(&w.env, PerchEd25519Verifier, ED);
-    let with_key = doc_with(
-        &w,
-        w.recovery("loss", Mode::Guardian),
-        &[key_guardian(ED, &ed, &ed_key(7))],
-    );
-    assert!(compile(&w, &with_key).is_ok());
-    assert_eq!(
-        err(w.apply_bytes(&w.json(with_key.to_string()), 0)),
-        PerchAccountError::Recovery(RecoveryError::InvalidConfiguration)
-    );
-    // The same configuration without the key guardian enrolls.
-    let without = doc_with(&w, w.recovery("loss", Mode::Guardian), &[]);
-    assert!(w.apply_bytes(&w.json(without), 0).is_ok());
 }

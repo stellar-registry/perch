@@ -154,6 +154,10 @@ pub fn is_reserved_invoker_only(e: &Env, fn_name: &Symbol) -> bool {
 /// - `submit_guardian`: guardian evidence for a recovery attempt (T2).
 /// - `approve_change`: a guardian's approval of a reconfiguration or an
 ///   upgrade.
+///
+/// Key guardians' `submit_key_guardian` and `approve_change_key` are not
+/// listed: they collect no account's authorization, so no account rule can
+/// cast them.
 pub const GUARDIAN_APPROVAL_FNS: [&str; 2] = ["submit_guardian", "approve_change"];
 
 /// Whether `fn_name` is in [`GUARDIAN_APPROVAL_FNS`].

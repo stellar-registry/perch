@@ -25,10 +25,13 @@
 use crate::storage::RecoveryStorage;
 use crate::types::{
     ActivityGate, Attempt, AttemptState, ChangeApproval, CompletionMarker, EvidenceDomain,
+    KeyApproval,
 };
 use perch_doc_compiler::{admin_survives, DocCompilerClient};
 use perch_recovery_interface::account::RecoveryAccountClient;
-use perch_recovery_interface::config::{CompiledRecoveryConfig, RecoveryProfile};
+use perch_recovery_interface::config::{
+    CompiledKeyGuardian, CompiledRecoveryConfig, RecoveryProfile,
+};
 use perch_recovery_interface::controller::{
     Completion, RecoveryError, RecoveryRule, SyncOutcome, UpgradeStep,
 };
@@ -39,9 +42,17 @@ use perch_recovery_interface::{
 };
 use soroban_sdk::auth::{Context, ContractContext};
 use soroban_sdk::{
-    contract, contractevent, contractimpl, Address, Bytes, BytesN, Env, IntoVal, Symbol,
-    TryFromVal, Vec,
+    contract, contractclient, contractevent, contractimpl, Address, Bytes, BytesN, Env, IntoVal,
+    Symbol, TryFromVal, Val, Vec,
 };
+
+/// A key guardian's verifier, as the controller calls it: the signature
+/// verifier interface an account calls for an external signer.
+#[allow(unused)]
+#[contractclient(name = "KeyVerifierClient")]
+trait KeyVerifier {
+    fn verify(e: &Env, hash: Bytes, key_data: Val, sig_data: Val) -> bool;
+}
 
 /// T1: an attempt was opened.
 #[contractevent]
@@ -364,6 +375,38 @@ impl PerchRecovery {
         after_evidence(e, &account, &config, &mut attempt, domain)
     }
 
+    /// T2k: one key guardian's signature over an attempt's statement in
+    /// `domain`. Permissionless: the signature, which the key guardian's
+    /// verifier must accept for `key`, is the evidence.
+    pub fn submit_key_guardian(
+        e: &Env,
+        account: Address,
+        attempt_id: u64,
+        domain: EvidenceDomain,
+        key: BytesN<32>,
+        sig_data: Bytes,
+    ) -> Result<(), RecoveryError> {
+        let config = require_config(e, &account)?;
+        let guardian = config
+            .guardians()
+            .key_guardian(&key)
+            .ok_or(RecoveryError::NotAGuardian)?;
+        let mut attempt = load_live(e, &account, attempt_id)?;
+        if domain == EvidenceDomain::Initiate && attempt.state != AttemptState::Collecting {
+            return Err(RecoveryError::AttemptNotCollecting);
+        }
+        if attempt.key_counted(domain, &key) {
+            return Err(RecoveryError::AlreadyCounted);
+        }
+        attempt.keys.push_back(KeyApproval { domain, key });
+
+        let statement = attempt_statement(e, &account, &config, &attempt, domain)?;
+        check_fresh(e, &statement)?;
+        verify_key(e, &guardian, &digest(e, &statement)?, &sig_data)?;
+
+        after_evidence(e, &account, &config, &mut attempt, domain)
+    }
+
     // ----------------------------------------------------------------------
     // Reconfiguration and upgrade evidence (spec §5)
     // ----------------------------------------------------------------------
@@ -393,6 +436,38 @@ impl PerchRecovery {
         }
         guardian.require_auth_for_args(Vec::from_array(e, [digest.into_val(e)]));
         record.guardians.push_back(guardian);
+        store_approval(e, &account, &digest, &record, valid_until);
+        Ok(())
+    }
+
+    /// One key guardian's signature over a `Reconfigure` or `Upgrade`
+    /// statement, fresh until `valid_until`. Permissionless: the signature,
+    /// which the key guardian's verifier must accept for `key`, is the
+    /// evidence. Recorded by digest beside address guardians' approvals.
+    pub fn approve_change_key(
+        e: &Env,
+        account: Address,
+        subject: StatementSubject,
+        valid_until: u32,
+        key: BytesN<32>,
+        sig_data: Bytes,
+    ) -> Result<(), RecoveryError> {
+        let config = require_config(e, &account)?;
+        let guardian = config
+            .guardians()
+            .key_guardian(&key)
+            .ok_or(RecoveryError::NotAGuardian)?;
+        refuse_in_window(e, &account)?;
+        let statement = change_statement_for(e, &account, &config, subject, valid_until)?;
+        check_fresh(e, &statement)?;
+        let digest = digest(e, &statement)?;
+        let mut record = RecoveryStorage::get_approval(e, &(account.clone(), digest.clone()))
+            .unwrap_or_else(|| ChangeApproval::empty(e));
+        if record.keys.contains(&key) {
+            return Err(RecoveryError::AlreadyCounted);
+        }
+        verify_key(e, &guardian, &digest, &sig_data)?;
+        record.keys.push_back(key);
         store_approval(e, &account, &digest, &record, valid_until);
         Ok(())
     }
@@ -634,6 +709,7 @@ fn begin(
         state: AttemptState::Collecting,
         guardians: Vec::new(e),
         cancel_guardians: Vec::new(e),
+        keys: Vec::new(e),
     };
     save(e, &account, &attempt);
     AttemptBegun {
@@ -843,11 +919,17 @@ fn complete(
 // --------------------------------------------------------------------------
 
 fn initiation_met(config: &CompiledRecoveryConfig, a: &Attempt) -> bool {
-    a.guardians.len() >= config.guardians().quorum
+    a.guardians
+        .len()
+        .saturating_add(a.key_count(EvidenceDomain::Initiate))
+        >= config.guardians().quorum
 }
 
 fn cancellation_met(config: &CompiledRecoveryConfig, a: &Attempt) -> bool {
-    a.cancel_guardians.len() >= config.guardians().quorum
+    a.cancel_guardians
+        .len()
+        .saturating_add(a.key_count(EvidenceDomain::Cancel))
+        >= config.guardians().quorum
 }
 
 /// The recorded evidence for `subject` must satisfy the enrolled condition
@@ -866,11 +948,17 @@ fn require_condition(
     let record = RecoveryStorage::get_approval(e, &(account.clone(), digest))
         .ok_or(RecoveryError::ConditionNotMet)?;
     let set = config.guardians();
-    let counted = record
+    let addresses = record
         .guardians
         .iter()
         .filter(|g| set.guardians.contains(g))
-        .count() as u32;
+        .count();
+    let keys = record
+        .keys
+        .iter()
+        .filter(|k| set.key_guardian(k).is_some())
+        .count();
+    let counted = u32::try_from(addresses.saturating_add(keys)).unwrap_or(u32::MAX);
     if counted < set.quorum {
         return Err(RecoveryError::ConditionNotMet);
     }
@@ -993,22 +1081,44 @@ fn statement_error(err: StatementError) -> RecoveryError {
 /// itself out of approving its own recovery), the quorum is reachable, and
 /// the timing terms are non-zero. The doc compiler already validates all of
 /// this; the controller checks again because any contract can call
-/// `rcv_sync` for itself. Key guardians are refused: this controller
-/// collects no key-guardian evidence, so a quorum counting them could never
-/// be met.
+/// `rcv_sync` for itself. Key guardians must be distinct by key, as the
+/// compiler requires: approvals count by key, so a repeated key would hold
+/// a quorum slot no approval can fill.
 fn check_config(account: &Address, config: &CompiledRecoveryConfig) -> Result<(), RecoveryError> {
     if config.delay_ledgers == 0 || config.expiry_ledgers == 0 || config.max_cancels == 0 {
         return Err(RecoveryError::InvalidConfiguration);
     }
     let set = config.guardians();
-    if !set.keys.is_empty()
-        || set.guardians.contains(account)
-        || set.quorum == 0
-        || set.quorum > set.guardians.len()
-    {
+    if set.guardians.contains(account) || set.quorum == 0 || set.quorum > set.size() {
         return Err(RecoveryError::InvalidConfiguration);
     }
+    for (i, k) in set.keys.iter().enumerate() {
+        if set.keys.iter().skip(i + 1).any(|other| other.key == k.key) {
+            return Err(RecoveryError::InvalidConfiguration);
+        }
+    }
     Ok(())
+}
+
+/// `guardian`'s verifier must accept `sig_data` as `guardian.key`'s
+/// signature over `digest`. A verifier answers `false` for a key the
+/// signature data does not match and traps on a signature that does not
+/// verify; both are `KeyEvidenceRejected`.
+fn verify_key(
+    e: &Env,
+    guardian: &CompiledKeyGuardian,
+    digest: &BytesN<32>,
+    sig_data: &Bytes,
+) -> Result<(), RecoveryError> {
+    let key: Bytes = guardian.key.clone().into();
+    match KeyVerifierClient::new(e, &guardian.verifier).try_verify(
+        &digest.clone().into(),
+        &key.into_val(e),
+        &sig_data.into_val(e),
+    ) {
+        Ok(Ok(true)) => Ok(()),
+        _ => Err(RecoveryError::KeyEvidenceRejected),
+    }
 }
 
 // --------------------------------------------------------------------------

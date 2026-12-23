@@ -58,6 +58,7 @@ use soroban_sdk::{vec, Address, Bytes, BytesN, Env, IntoVal, Map, Symbol, TryFro
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::path::PathBuf;
+use support::mldsa::MlDsaGuardian;
 use support::{strkey, Key, TargetClient};
 
 // ---------------------------------------------------------------------------
@@ -297,6 +298,10 @@ struct World {
     /// `verifier-name` a document names it by.
     webauthn: Address,
     webauthn_name: String,
+    /// perch-mldsa-verifier 0.1.1 as released, published and
+    /// `deploy_stateless`'d through `perch/verifiers` like the WebAuthn
+    /// verifier: what an ML-DSA key guardian names.
+    mldsa: Address,
     compiler: Address,
     controller: Address,
     target: Address,
@@ -389,6 +394,17 @@ fn world() -> World {
         reg.publish_hash(&name, &manager, &hash, &version);
         reg.deploy_stateless(&name, &Some(version), &None)
     };
+    let mldsa = {
+        let name = soroban_sdk::String::from_str(&env, support::mldsa::VERIFIER_PACKAGE);
+        let version = soroban_sdk::String::from_str(&env, support::mldsa::VERIFIER_VERSION);
+        let hash = env
+            .deployer()
+            .upload_contract_wasm(support::mldsa::VERIFIER);
+        let reg =
+            perch_constructorless_registry::ConstructorlessRegistryClient::new(&env, &verifiers);
+        reg.publish_hash(&name, &manager, &hash, &version);
+        reg.deploy_stateless(&name, &Some(version), &None)
+    };
     let controller = content("perch-recovery");
     let factory = content("perch-account-factory");
     env.deployer()
@@ -403,6 +419,7 @@ fn world() -> World {
         factory,
         webauthn,
         webauthn_name: format!("perch-webauthn-verifier@{webauthn_version}"),
+        mldsa,
         compiler,
         controller,
         target,
@@ -875,6 +892,71 @@ impl World {
             .approve_change(&a.address, subject, &valid_until, &g);
         self.env.set_auths(&[]);
     }
+
+    /// [`World::doc`] with the guardian set replaced by `keys` as key
+    /// guardians under the ML-DSA verifier, quorum 2.
+    fn doc_key_guardians(&self, owner: &SoftPasskey, r: &Rec, keys: &[MlDsaGuardian]) -> Bytes {
+        let json = std::string::String::from_utf8(self.doc(owner, Some(r)).to_alloc_vec()).unwrap();
+        let guardians: std::vec::Vec<String> = self
+            .guardians
+            .iter()
+            .map(|g| format!(r#""{}""#, strkey(g)))
+            .collect();
+        let address_mode = format!(
+            r#"{{"type":"guardian-only","guardians":[{}],"quorum":2}}"#,
+            guardians.join(",")
+        );
+        let keys: std::vec::Vec<String> = keys
+            .iter()
+            .map(|k| k.decl(&self.env, &self.mldsa).json())
+            .collect();
+        let key_mode = format!(
+            r#"{{"type":"guardian-only","key-guardians":[{}],"quorum":2}}"#,
+            keys.join(",")
+        );
+        assert_eq!(json.matches(&address_mode).count(), 1);
+        Bytes::from_slice(
+            &self.env,
+            json.replacen(&address_mode, &key_mode, 1).as_bytes(),
+        )
+    }
+
+    /// `key` signs the attempt's statement in `domain`; anyone submits it.
+    fn key_guardian(&self, key: &MlDsaGuardian, a: &Acct, attempt: u64, domain: EvidenceDomain) {
+        let digest = self
+            .statement(a, attempt, domain)
+            .digest(&self.env)
+            .unwrap();
+        self.ctl().submit_key_guardian(
+            &a.address,
+            &attempt,
+            &domain,
+            &key.key(&self.env),
+            &key.sign(&self.env, &digest, 0),
+        );
+    }
+
+    /// `key` signs a change statement; anyone submits it.
+    fn approve_change_key(
+        &self,
+        key: &MlDsaGuardian,
+        a: &Acct,
+        subject: &StatementSubject,
+        valid_until: u32,
+    ) {
+        let digest = self
+            .ctl()
+            .change_statement(&a.address, subject, &valid_until)
+            .digest(&self.env)
+            .unwrap();
+        self.ctl().approve_change_key(
+            &a.address,
+            subject,
+            &valid_until,
+            &key.key(&self.env),
+            &key.sign(&self.env, &digest, 0),
+        );
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1217,6 +1299,76 @@ fn protected_guardian_freeze_and_cancellation() {
     report("approve_change (Reconfigure, one guardian)", &w.env);
     assert!(w.try_apply(&a, &a.owner, &next_doc, valid_until));
     report("Protected reconfiguration apply_doc", &w.env);
+}
+
+/// Key guardians under `Protected`, the same flow as
+/// [`protected_guardian_freeze_and_cancellation`]: three ML-DSA-65 key
+/// guardians, quorum 2, whose signatures anyone submits and the released
+/// perch-mldsa-verifier 0.1.1 checks in guest wasm (the costliest published
+/// ML-DSA verifier; 0.2.0's host-function verification is cheaper).
+#[test]
+#[ignore = "needs the built stack"]
+fn protected_key_guardian_freeze_and_cancellation() {
+    let w = world();
+    let a = w.new_account(canonical_passkey([23; 32]));
+    let keys = [
+        MlDsaGuardian::new(1),
+        MlDsaGuardian::new(2),
+        MlDsaGuardian::new(3),
+    ];
+    let rec = Rec {
+        profile: "protected",
+        delay: DELAY,
+        baseline: None,
+    };
+    let doc = w.doc_key_guardians(&a.owner, &rec, &keys);
+    assert!(w.try_apply(&a, &a.owner, &doc, 0));
+    report(
+        "enroll GuardianOnly, three key guardians (Protected) through apply_doc",
+        &w.env,
+    );
+
+    let thief_key = canonical_passkey([24; 32]);
+    let attempt = w
+        .ctl()
+        .begin_lost_key(&a.address, &w.replacements(&thief_key));
+    w.key_guardian(&keys[0], &a, attempt, EvidenceDomain::Initiate);
+    report("submit_key_guardian (not promoting)", &w.env);
+    assert!(w.activity(&a, &a.owner), "one key short of the quorum");
+    w.key_guardian(&keys[1], &a, attempt, EvidenceDomain::Initiate);
+    report(
+        "submit_key_guardian (promoting, Protected, sets the freeze)",
+        &w.env,
+    );
+    assert!(!w.activity(&a, &a.owner), "frozen");
+
+    w.key_guardian(&keys[0], &a, attempt, EvidenceDomain::Cancel);
+    w.key_guardian(&keys[2], &a, attempt, EvidenceDomain::Cancel);
+    report(
+        "cancellation (key guardian quorum, clears the freeze)",
+        &w.env,
+    );
+    assert!(!w.ctl().attempt_live(&a.address, &attempt));
+    assert!(w.activity(&a, &a.owner), "the freeze is lifted");
+
+    let next = Rec {
+        delay: DELAY * 2,
+        ..rec.clone()
+    };
+    let next_doc = w.doc_key_guardians(&a.owner, &next, &keys);
+    let valid_until = w.ledger() + EXPIRY;
+    let subject = StatementSubject::Reconfigure(ConfigChange::Set(w.config_hash(&next_doc)));
+    w.approve_change_key(&keys[0], &a, &subject, valid_until);
+    assert!(
+        !w.try_apply(&a, &a.owner, &next_doc, valid_until),
+        "one approval short of the quorum"
+    );
+    w.approve_change_key(&keys[1], &a, &subject, valid_until);
+    report(
+        "approve_change_key (Reconfigure, the quorum's second)",
+        &w.env,
+    );
+    assert!(w.try_apply(&a, &a.owner, &next_doc, valid_until));
 }
 
 /// `GuardianOnly` under `Protected`: reconfiguration and an upgrade each

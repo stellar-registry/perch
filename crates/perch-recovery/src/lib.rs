@@ -22,4 +22,4 @@ pub use contract::{
     PerchRecovery, PerchRecoveryClient, RecoveryCompleted,
 };
 pub use perch_recovery_interface::controller::{RecoveryError, SyncOutcome, UpgradeStep};
-pub use types::{ActivityGate, Attempt, AttemptState, ChangeApproval, EvidenceDomain};
+pub use types::{ActivityGate, Attempt, AttemptState, ChangeApproval, EvidenceDomain, KeyApproval};

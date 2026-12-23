@@ -5399,7 +5399,7 @@
     },
     {
       "step": "recovery: the attempts a lost-key and a compromise recovery open",
-      "cause": "Recovery is guardian-only: an attempt record carries no ZK nullifier (zk_nullifier) or ZK cancellation flag (cancel_zk). Every other field is as recorded.",
+      "cause": "Recovery is guardian-only: an attempt record carries no ZK nullifier (zk_nullifier) or ZK cancellation flag (cancel_zk). It carries the key guardians counted on it (keys, spec D17), an empty list in this corpus, which enrolls address guardians only. Every other field is as recorded.",
       "fields": [
         {
           "now": [
@@ -5446,6 +5446,10 @@
             [
               "sym:id",
               "u64:0"
+            ],
+            [
+              "sym:keys",
+              []
             ],
             [
               "sym:replaced",
@@ -5621,6 +5625,10 @@
             [
               "sym:id",
               "u64:0"
+            ],
+            [
+              "sym:keys",
+              []
             ],
             [
               "sym:replaced",
@@ -5801,6 +5809,10 @@
               "u64:0"
             ],
             [
+              "sym:keys",
+              []
+            ],
+            [
               "sym:replaced",
               [
                 [
@@ -5978,6 +5990,10 @@
             [
               "sym:id",
               "u64:0"
+            ],
+            [
+              "sym:keys",
+              []
             ],
             [
               "sym:replaced",

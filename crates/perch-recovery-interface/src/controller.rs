@@ -21,9 +21,12 @@ use soroban_sdk_tools::scerr;
 /// Everything a recovery controller can refuse. Codes are sequential from 1
 /// in declaration order and are wire format: append new variants at the
 /// end, never reorder or remove. A retired variant stays as a placeholder
-/// (codes 10-13, 21, 25 and 26 were the retired ZK modes' refusals); a
+/// (codes 10, 11, 13, 21, 25 and 26 were the retired ZK modes' refusals); a
 /// wrapping enum (`#[from_contract_client]`) sizes its range by the variant
-/// count, so the codes must stay contiguous.
+/// count, so the codes must stay contiguous. Code 12, the ZK adapter's
+/// refusal of a proof, is a key guardian's verifier refusing its signature:
+/// the same refusal for another kind of evidence, taken in place so that no
+/// account error code moves.
 #[scerr]
 pub enum RecoveryError {
     /// No configuration is enrolled for this account at this controller.
@@ -54,9 +57,11 @@ pub enum RecoveryError {
     /// Retired: never returned. Holds code 11 so later codes keep their
     /// numbers.
     Retired11,
-    /// Retired: never returned. Holds code 12 so later codes keep their
-    /// numbers.
-    Retired12,
+    /// A key guardian's verifier did not accept its signature over the
+    /// statement digest.
+    // The verifier returned false (the key does not match) or trapped (a bad
+    // signature or malformed signature data).
+    KeyEvidenceRejected,
     /// Retired: never returned. Holds code 13 so later codes keep their
     /// numbers.
     Retired13,
@@ -246,12 +251,16 @@ mod test {
         assert_eq!(RecoveryError::NotEnrolled as u32, 1);
         assert_eq!(RecoveryError::AlreadyCounted as u32, 9);
         assert_eq!(RecoveryError::Retired10 as u32, 10);
+        assert_eq!(RecoveryError::Retired11 as u32, 11);
+        // Taken in place of the ZK adapter's refusal, so no later code moves.
+        assert_eq!(RecoveryError::KeyEvidenceRejected as u32, 12);
         assert_eq!(RecoveryError::Retired13 as u32, 13);
         assert_eq!(RecoveryError::EvidenceExpired as u32, 14);
         assert_eq!(RecoveryError::CredentialRevoked as u32, 20);
         assert_eq!(RecoveryError::Retired21 as u32, 21);
         assert_eq!(RecoveryError::NoBaseline as u32, 22);
         assert_eq!(RecoveryError::BaselineMismatch as u32, 24);
+        assert_eq!(RecoveryError::Retired25 as u32, 25);
         assert_eq!(RecoveryError::Retired26 as u32, 26);
         assert_eq!(RecoveryError::InvalidConfiguration as u32, 27);
         assert_eq!(RecoveryError::ReplacedCredentialRetained as u32, 31);

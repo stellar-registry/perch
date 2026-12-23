@@ -105,6 +105,18 @@ pub struct CompiledRecoveryConfig {
     pub max_cancels: u32,
 }
 
+impl CompiledGuardianSet {
+    /// The enrolled key guardian with `key`, if any.
+    pub fn key_guardian(&self, key: &BytesN<32>) -> Option<CompiledKeyGuardian> {
+        self.keys.iter().find(|k| &k.key == key)
+    }
+
+    /// The number of guardians, address and key: the quorum's upper bound.
+    pub fn size(&self) -> u32 {
+        self.guardians.len().saturating_add(self.keys.len())
+    }
+}
+
 impl CompiledRecoveryConfig {
     /// The guardian set evidence must satisfy.
     pub fn guardians(&self) -> &CompiledGuardianSet {

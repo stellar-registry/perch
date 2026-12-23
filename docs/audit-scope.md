@@ -120,10 +120,10 @@ evidence does not.
 | Rust | rustc 1.99.1, target `wasm32v1-none`: the version both manifests record for the current deployments | `rust-toolchain.toml`; `toolchain:` in `.github/workflows/` |
 | Release profile | `opt-level = "z"`, `overflow-checks = true`, `panic = "abort"`, `lto = true`, `codegen-units = 1` | `Cargo.toml` `[profile.release]` |
 | Wasm stack | 64 KiB per contract (an overflow traps) | `crates/*/build.rs` |
-| Soroban | `soroban-sdk` 29.0.1, `soroban-env-host` 29.0.1 (test host); `perch-mldsa-verifier` alone is on `soroban-sdk` 30.0.0 (`crates/perch-mldsa-verifier/Cargo.toml`) | `Cargo.toml`, `Cargo.lock` |
-| OpenZeppelin accounts | `stellar-accounts` 0.7.1 at bitswell-hq/theahaco__stellar-contracts-OZ `42089fc90684fdab33a85eac3e8311259b69a61b` (theahaco's fork at `33726766`, moved to soroban-sdk 29.0.1) | `Cargo.toml`, `Cargo.lock` |
-| Stellar CLI | deployment build: stellar 28.0.0-aha.0 (the `theahaco/stellar-cli` fork) and scaffold 0.0.27, SHA-256-checked by `release.yml`'s `deploy-stack` (manifest `toolchain`); infra release build (`release.yml`'s `constructorless-build`, stellar-registry/actions `contract-release.yml` at v2.3.0 (`1f99fcb`)): scaffold 0.0.27 and stellar-cli 26.0.0, and for `perch-mldsa-verifier` `stellar contract build` from stellar-cli 30.0.1, whose archive alone is SHA-256-checked there (`docs/deploy/README.md`, "Follow-up: reusable-workflow integrity inputs"); CI: stellar-cli 27.1.0, and 30.0.1 for `perch-mldsa-verifier`'s build only, both SHA-256-checked | `.github/workflows/release.yml`, `.github/actions/setup-stellar`, `.github/workflows/ci.yml` |
-| rule-core | `rule-eval`, `soroban-facade`, and `rule-eval-conformance` (tests only) at stellar-registry/soroban-rule-core `3e181a537b4eaa7c164faec8a5f76f55746c1296`, one rev for all three; `soroban-facade` pins `soroban-sdk` `=29.0.1` | `Cargo.toml`, `Cargo.lock` |
+| Soroban | `soroban-sdk` 30.1.0, `soroban-env-host` 30.0.1 (test host), protocol 30 | `Cargo.toml`, `Cargo.lock` |
+| OpenZeppelin accounts | `stellar-accounts` 0.8.0 at upstream OpenZeppelin/stellar-contracts `main`, `bb10b0a51dd331e6cacb6adf7bf87b706e413a12` (soroban-sdk 30) | `Cargo.toml`, `Cargo.lock` |
+| Stellar CLI | deployment build: stellar 28.0.0-aha.0 (the `theahaco/stellar-cli` fork) and scaffold 0.0.27, SHA-256-checked by `release.yml`'s `deploy-stack` (manifest `toolchain`); infra release build (`release.yml`'s `constructorless-build`, stellar-registry/actions `contract-release.yml` at v2.3.0 (`1f99fcb`)): scaffold 0.0.27 and stellar-cli 26.0.0, and for `perch-mldsa-verifier` `stellar contract build` from stellar-cli 30.0.1, whose archive alone is SHA-256-checked there (`docs/deploy/README.md`, "Follow-up: reusable-workflow integrity inputs"); CI: stellar-cli 30.0.1, SHA-256-checked (`.github/actions/setup-stellar`) | `.github/workflows/release.yml`, `.github/actions/setup-stellar`, `.github/workflows/ci.yml` |
+| rule-core | `rule-eval`, `soroban-facade`, and `rule-eval-conformance` (tests only) at stellar-registry/soroban-rule-core `1f9fe7468776558e71bb7f383d3cb3568f2d7f08`, one rev for all three; `soroban-facade` pins `soroban-sdk` `=30.1.0` | `Cargo.toml`, `Cargo.lock` |
 | Lean | `leanprover/lean4:v4.33.0` | `formal/lean-toolchain` |
 
 The retired ZK recovery's own inputs (nargo and bb, the JS prover
@@ -157,7 +157,7 @@ published to crates.io; contract releases are on-chain Wasm publishes.
 | --- | --- | --- |
 | **Perch core** | Backend-independent: the recovery controller's state machine, the statement, revocation, the freeze, upgrades, the document compiler and CANON, the interpreter, the verifiers, the factory | This audit |
 | **Perch rule storage** | How a compiled document becomes the account's own rule records: the delta reconcile, the install paths, the stored rule layout, the account- and grant-document caps, and the legacy policy contracts that still link `stellar-accounts` | This audit |
-| **Explicit dependency review** | Code Perch does not own line by line but every contract or consumer relies on: rule-core's evaluator, the three OZ fork deltas, the consumed JS packages, and artifact selection | This audit, as named dependency deltas |
+| **Explicit dependency review** | Code Perch does not own line by line but every contract or consumer relies on: rule-core's evaluator, the OpenZeppelin modules the verifiers and legacy policies link, the consumed JS packages, and artifact selection | This audit, as named dependency deltas |
 | **Nido integration and browser review** | How Nido deploys and calls this stack: its factory, wallet, and browser code | Nido's own audit manifest (`nidohq/nido`, `docs/AUDIT_SCOPE.md`) |
 
 The split between the two Perch units is a review boundary: a later backend
@@ -169,11 +169,8 @@ backend needs no integration review with the core paths it touches
 
 | Item | Identity | Assigned to |
 | --- | --- | --- |
-| rule-core: `rule-eval` and `soroban-facade` | stellar-registry/soroban-rule-core `3e181a53` | Explicit dependency review |
-| OZ fork PR [#3](https://github.com/theahaco/stellar-contracts-OZ/pull/3): CAP-0071 delegated auth | in theahaco/stellar-contracts-OZ `33726766` | Explicit dependency review |
-| OZ fork PR [#4](https://github.com/theahaco/stellar-contracts-OZ/pull/4): `_no_events` variants | in `33726766` | Explicit dependency review |
-| OZ fork PR [#5](https://github.com/theahaco/stellar-contracts-OZ/pull/5): `reconcile_signers` | head `33726766` | Explicit dependency review |
-| soroban-sdk 29 port of the OZ fork | bitswell-hq/theahaco__stellar-contracts-OZ PR #1, head `42089fc9` | Explicit dependency review |
+| rule-core: `rule-eval` and `soroban-facade` | stellar-registry/soroban-rule-core `1f9fe746` | Explicit dependency review |
+| OpenZeppelin `stellar-accounts`: `verifiers::{ed25519, webauthn}`, `policies::spending_limit`, the `Policy` and `Verifier` traits | OpenZeppelin/stellar-contracts `bb10b0a5` | Explicit dependency review |
 | `@stellar-registry/perch` | `packages/perch-js` | Explicit dependency review |
 | Retired ZK recovery | the ZK crates and circuits, `vendor/ultrahonk-soroban-verifier`, `packages/perch-zk` | Named exclusion (see [Outside the review units](#outside-the-review-units)) |
 | Artifact selection | `scripts/fetch-infra-wasm.sh`, `scripts/build-stack.sh`, `scripts/verify-deployment.sh`, `scripts/manifest-view.py`, `.github/actions/fetch-infra-wasm`, `testnet_pins` | Explicit dependency review |
@@ -230,7 +227,7 @@ shapes, so wallets select the same ids
 | `crates/perch-account-types/**` | The account's signer, `__check_auth` payload, context-rule, and error types, XDR- and spec-identical to OZ's (`tests/openzeppelin.rs` checks each against its OZ twin) |
 | `crates/perch-doc-compiler/src/lib.rs`: the caps | Account documents: `MAX_DOC_SIGNERS` = 8, `MAX_DOC_RULES` = 10, `MAX_DOC_CANONICAL_BYTES` = 8,192. Grant documents: `MAX_GRANT_SIGNERS` = 15, `MAX_GRANT_RULES` = 50, `MAX_GRANT_CANONICAL_BYTES` = 8,192, `MAX_GRANT_STORED_BYTES` = 49,152. Both: `MAX_RULE_NAME_BYTES` (OZ's `MAX_NAME_SIZE`, 20) and the `DocTooLarge` refusal |
 | `crates/perch-spending-limit/**`, `crates/perch-interpreter/**` | Legacy policy contracts, which current accounts attach to no rule: the deployable wrapper of OZ `spending_limit` and the interpreter policy. The account still pins both. With the WebAuthn and ed25519 verifiers, they are the deployed contracts that link `stellar-accounts` |
-| `Cargo.toml`: `stellar-accounts` | The fork pin, for the contracts that still link it: the WebAuthn and ed25519 verifiers, the interpreter, and the spending limit |
+| `Cargo.toml`: `stellar-accounts` | The upstream pin, for the contracts that still link it: the WebAuthn and ed25519 verifiers, the interpreter, and the spending limit |
 
 **Evidence:** `crates/integration-tests/tests/{apply_delta,apply_grant_delta,delta_security,doc_caps,grant_docs,grant_stored_size,rule_set}.rs`;
 the full-replace oracle `crates/perch-testkit/src/delta.rs` and the fuzz
@@ -252,23 +249,13 @@ the caps.
 
 ## Explicit dependency review
 
-### The OZ fork
+### OpenZeppelin `stellar-accounts`
 
-`stellar-accounts` is pinned to bitswell-hq/theahaco__stellar-contracts-OZ
-at `42089fc90684fdab33a85eac3e8311259b69a61b`, a fork of theahaco's fork.
-theahaco/stellar-contracts-OZ `33726766a1fd5e7e3d2977d79f64ee29e1ea3ca9` is
-upstream OpenZeppelin `fbfde38` (the fork's `main`) plus three commits, one
-for each of three open, stacked fork pull requests; `42089fc9` adds one
-more, moving it to soroban-sdk 29.0.1 (the bitswell-hq fork's PR #1, branch
-`fm/oz-quiet-events-x1-reconcile`). Review the changes as the diff from
-`fbfde38` to `42089fc9`.
-
-| Fork PR | What its commit changes |
-| --- | --- |
-| [#3](https://github.com/theahaco/stellar-contracts-OZ/pull/3) | `Signer::Delegated` authenticates through `delegate_account_auth` (CAP-0071): one `AddressWithDelegates` auth entry instead of a separate `require_auth_for_args` entry per delegate |
-| [#4](https://github.com/theahaco/stellar-contracts-OZ/pull/4) | `_no_events` variants of every context-rule, signer, and policy mutation, and of `spending_limit`'s install and uninstall |
-| [#5](https://github.com/theahaco/stellar-contracts-OZ/pull/5) | `reconcile_signers[_no_events]`: one validated, atomic signer-set update |
-| bitswell-hq PR #1 | The move to soroban-sdk 29.0.1 |
+`stellar-accounts` 0.8.0 is pinned to upstream OpenZeppelin/stellar-contracts
+at `bb10b0a51dd331e6cacb6adf7bf87b706e413a12`, a commit on `main` that moved
+it to soroban-sdk 30 (#1021); no release is on soroban-sdk 30 yet
+([deferred](DEFERRED.md#openzeppelin-stellar-accounts-release-pin)).
+Perch carries no changes to it.
 
 None of this code is in the Perch repository. The account, the recovery
 controller, the doc compiler, and the factory link none of it: the account owns its authorization types
@@ -276,16 +263,15 @@ controller, the doc compiler, and the factory link none of it: the account owns 
 through the host's CAP-0071 `delegate_auth`. It is in scope because the
 WebAuthn and ed25519 verifiers (OZ's `Verifier` trait, `webauthn::verify`
 and `ed25519`) and the legacy
-interpreter and spending-limit policies link it, and the account still
-pins the latter two. The host and OZ behaviour the recovery design
-relies on is pinned by tests in [`recovery/cap-0071.md`](recovery/cap-0071.md).
-Merging the pull requests is
-[deferred](DEFERRED.md#oz-quiet-events-fork-pull-requests).
+interpreter and spending-limit policies (OZ's `Policy` trait and
+`spending_limit`) link it, and the account still pins the latter two. The
+host behaviour the recovery design relies on is pinned by tests in
+[`recovery/cap-0071.md`](recovery/cap-0071.md).
 
 ### rule-core
 
 `rule-eval` and `soroban-facade` come from stellar-registry/soroban-rule-core at
-`3e181a537b4eaa7c164faec8a5f76f55746c1296`, a git dependency, not vendored.
+`1f9fe7468776558e71bb7f383d3cb3568f2d7f08`, a git dependency, not vendored.
 `rule-eval` is the rule-set evaluator and document lowering, proven against
 rule-core's Lean model; `soroban-facade` reads Soroban values and
 authorization contexts for it. `rule-eval-conformance`, at the same rev, runs
@@ -450,8 +436,8 @@ for an earlier deployment, not part of the reading order.
 identity, canonical value spellings, the PolicyDoc JSON Schema's strict
 profile and out-of-schema checks, a versioned policy backend and larger
 limits, revision-bound ordinary signatures, stable numeric rule ids,
-persistent spending budgets, additional formal models, the OZ fork pull
-requests, completion input-byte binding, and contract-admin governance
+persistent spending budgets, additional formal models, the
+`stellar-accounts` release pin, completion input-byte binding, and contract-admin governance
 behind a multisig and timelock.
 
 [Completion input-byte binding](DEFERRED.md#completion-input-byte-binding)

@@ -87,8 +87,8 @@ What the spec leaves to the implementation, or what only its tests show.
   is left over.
 - **Configuration revision.** A `u64` in the account's instance storage,
   advanced at the end of every successful `apply` and in every executed
-  upgrade. It is not `doc_hash`, which A -> B -> A restores while OZ gives
-  every re-added rule a new id, and not the recovery generation, which
+  upgrade. It is not `doc_hash`, which A -> B -> A restores while the
+  account gives every re-added rule a new id, and not the recovery generation, which
   ordinary document changes leave alone. Advancing on every apply keeps
   "did anything change" logic out of the account; a re-apply costs
   consumers a spurious stale-revision result, which is safe.
@@ -100,7 +100,7 @@ What the spec leaves to the implementation, or what only its tests show.
   entry, so the account's `renew` takes the fingerprints to extend; it also
   extends the instance, the applied
   document, and its fingerprints. It does not extend the installed-rule
-  records or OZ's context-rule, signer, and policy entries (spec §3.6).
+  records (spec §3.6).
 - **`execute`** returns the called function's value.
 
 ## Delta apply (spec §7.5)
@@ -108,95 +108,62 @@ What the spec leaves to the implementation, or what only its tests show.
 `apply_doc`, completions included, changes only the rules that differ from
 what is installed (`crates/perch-smart-account/src/rules.rs`).
 
-**Records.** The account keeps one `InstalledRule` record per installed
-rule: OZ id, the recovery flag, name, context type, `valid_until`, signers,
-and each policy with `sha256` of its install parameters' XDR. The records
-are one persistent entry. `apply_doc` reconciles the compiled document
-(`rules::desired`) against these records alone. It never scans the ids of
-rules removed earlier, so applying a document, and completing a recovery,
-costs the same however many documents came before.
+**Records.** The account's own records are its rule registry: one
+`RuleRecord` per installed rule, holding its id, name, policies (each with
+`sha256` of its install parameters' XDR), and the stored rule-eval rule that
+decides what it allows, which carries its scope, signers, and `valid_until`.
+The account document's records are one persistent entry (`rule_set`). Ids
+come from the account's counter and are never reused (`rules::allocate`).
+`apply_doc` reconciles the compiled document (`rules::desired`) against
+these records alone. It never scans the ids of rules removed earlier, so
+applying a document, and completing a recovery, costs the same however many
+documents came before.
 
-**Matching and order.** Rules are matched by slot: the recovery rule by its
-flag, a document rule by name and context type (its scope). A changed scope
-is a different slot, so that rule is removed and added. Records whose slot
-the document lacks are removed first, so their signers and policies leave
-OZ's registries before anything is added. Then, in document order, a rule
-whose slot is not installed is added; a rule identical to its record (same
-signers, same policies with the same parameters, same `valid_until`) is
-not touched (no OZ call, no write keyed by it, no event); and any other
-rule is reconciled one of two ways:
+**Matching.** Rules are matched by slot: the recovery rule by its role, a
+document rule by name and context type (its scope). A changed scope is a
+different slot, so that rule is removed and added. Records whose slot the
+document lacks are removed; a document rule whose slot is not installed is
+added under a new id; a rule identical to its record (same signers in the
+same order, same policies with the same parameters, same `valid_until`) is
+not touched (no write keyed by it, no event). Any other rule is **edited in
+place** under its id (`rules::edit`): its record is rewritten with the new
+signers, policies, and expiry. The one exception is a recovery rule that
+keeps its controller under a new configuration: it is installed again under
+a new id (`rules::keeps_id`), the id OpenZeppelin's context-rule registry
+gave the same documents, so the ids wallets select are unchanged. Every rule
+added or edited is held to OpenZeppelin's install-time limits
+(`rules::check`: `MAX_SIGNERS` 15, `MAX_POLICIES` 5, key and name sizes,
+at least one signer or policy), which a compiled document always meets. A
+recovery rule's controller is told of it when it is installed
+(`rcv_install`).
 
-- **Edited in place** under its id (`rules::edit`). When the target has
-  signers, one `reconcile_signers_no_events` call replaces the signer set
-  (OZ checks the final set as a whole: size, key sizes, canonical
-  duplicates; retained signers keep their registry ids; the rule is written
-  once), then policies change, removals first, so their count never
-  exceeds OZ's per-rule limit. When the target has no signers but the
-  current rule has signers or a surviving policy, the policies change first
-  and the signers go last. When neither side has signers and no policy
-  survives, policies under new addresses are added first (only if there
-  are any and the peak stays within OZ's `MAX_POLICIES`, 5), then the old
-  ones removed, then changed policies re-added. A changed `valid_until` is updated. A policy
-  whose install parameters change is removed and re-added.
-- **Replaced whole** under a new id: the rule is removed and the target
-  rule added. This is the only way when no in-place order keeps the rule
-  non-empty within OZ's limits, for example the recovery rule (no signers,
-  one policy) when its policy's parameters change.
-
-**The choice.** `rules::Cost { events, writes }` prices each way, compared
-in that order, the in-place edit on a tie. Every OZ mutation runs through
-its `_no_events` variant (`add_context_rule_no_events`,
-`remove_context_rule_no_events`, `reconcile_signers_no_events`,
-`add_policy_no_events`, `remove_policy_no_events`,
-`update_context_rule_valid_until_no_events`), and the spending-limit policy
-installs and uninstalls without events, so `events` is always 0 and the
-choice is by `writes`. `writes` counts, per OZ operation, the rule's own
-entry, the registry entry of each signer or policy added or removed (plus
-its lookup entry when the first reference registers it or the last
-deregisters it), and the interpreter's program or the spending limit's
-window when that policy is installed or uninstalled; the controller's
-hooks write nothing, and the account's instance entry is not counted. An
-entry two operations write counts twice, so the price ranks the two ways;
-it is not the host's per-transaction write count. Both ways are priced
-against the signer and policy registry reference counts derived from the
-records at that point of the apply. `rules::edit` and `rules::replace` are
-generic over one `Effects` trait, so the same sequence drives the pricing
-(`Meter`) and the OZ calls (`Apply`).
-
-**Bounds and state.** A full replace replaces every rule and deregisters
-and re-registers every signer and policy, so taking the cheaper way per
-rule means no apply writes more ledger entries than a full replace. Writes
-are the only priced resource: an in-place edit can cost more instructions
-than a replacement, which is what binds at the document caps
-([`budgets.md`](budgets.md#document-caps)). The rule set that results has the
-same normalized structure and installation parameters as a full replace would
-leave; its authorization matches a full replace except for retained runtime
-policy state (a kept spending-limit window) and expiry-sensitive behavior. An
-in-place edit keeps the rule id, the retained signers' registry ids, and the
-kept policies' state.
-A replaced rule gets a new id and its policies are reinstalled, which
-resets a spending limit's window.
+**Bounds and state.** A full replace rewrites every rule, so touching only
+the rules that differ means no apply writes more than a full replace. The
+document caps are sized with flows that change every rule
+([`budgets.md`](budgets.md#document-caps)). The rule set that results has
+the same normalized structure and installation parameters as a full replace
+would leave; its authorization matches a full replace except for retained
+spending state and expiry-sensitive behavior. An in-place edit keeps the
+rule id, and with it the rule's spending record when its cap is unchanged; a
+rule removed and added, or kept under another cap, starts a fresh record
+(`gate::drop_records`).
 
 **Events.** The account emits one `DocApplied` per application: `doc_hash`
 as its topic; the configuration revision and the delta's counts as data
 (rules added, removed, and edited in place; signers and policies added and
 removed by the in-place edits). A rule replaced whole counts once as
 removed and once as added, and its signers and policies are in no count. A
-completion also emits `CredentialRevoked` per revoked credential. OZ emits
-no per-item rule, signer, or policy events, so an indexer reads the
-installed rules from the account (`configuration()`, `applied_doc`, OZ's
-rule views); one that wants every signer change, a replaced rule's
-included, diffs the rules it reads before and after the apply.
+completion also emits `CredentialRevoked` per revoked credential. The
+account emits no per-item rule, signer, or policy events, so an indexer
+reads the installed rules from the account (`configuration()`,
+`applied_doc`, `rule_set`); one that wants every signer change, a replaced
+rule's included, diffs the rules it reads before and after the apply.
 
 **Re-apply and failure.** Re-applying the applied document changes no rule:
 it writes the authorization nonce and the account instance (the advanced
 revision) and emits only `DocApplied`. `apply_doc` returns an error or traps
 on any failure, and the whole reconcile runs inside that one invocation, so
 a partial delta never persists.
-
-The `_no_events` variants and `reconcile_signers` come from the pinned OZ
-fork, theahaco/stellar-contracts-OZ at `3372676` (fork pull requests #4 and
-#5; see [`DEFERRED.md`](../DEFERRED.md#oz-quiet-events-fork-pull-requests)).
 
 ## Delta apply tests
 
@@ -213,10 +180,10 @@ equivalence and accounting; authorization and atomicity are
 `delta_security.rs`'s, under enforcing authorization.
 
 Equivalence is over normalized rule structure and installation parameters,
-not over retained per-policy runtime state. A kept rule's spending-limit
-window survives an in-place edit but a full replace reinstalls its policy and
-resets the window, so on a rule whose cap is already partly spent the delta
-and the oracle diverge by construction. The generator applies to fresh state,
+not over retained spending state. A kept rule's spending record survives an
+in-place edit but a full replace gives the rule a new id and a fresh record,
+so on a rule whose cap is already partly spent the delta and the oracle
+diverge by construction. The generator applies to fresh state,
 where no window is yet spent; persistent spending budgets across replacements
 are deferred ([`DEFERRED.md`](../DEFERRED.md)). The generator also never
 advances the ledger between steps, so a rule whose `not-after-ledger` expires
@@ -227,17 +194,16 @@ mid-sequence is outside the oracle's coverage.
 | Any document sequence: the delta account and the oracle accept and refuse the same documents and end every step in the same state (proptest, shrinking) | `apply_delta.rs::delta_apply_matches_full_replace` |
 | Re-applying the applied document emits only `DocApplied` and writes two entries, the nonce and the instance (the revision); a reformatted copy of it touches no rule | `reapplying_the_applied_document_is_a_no_op`, `reformatting_the_same_document_is_a_no_op` |
 | A→B→C equals A→C; A→B→A restores A, and a rule unchanged across all three keeps its id (history counters aside: the recovery generation, the configuration revision, and the controller epoch) | `transitions_compose`, `a_transition_and_its_reverse_restore_the_state` |
-| Each rule takes its planned step; a changed rule takes the cheaper way (in place on a tie, replacement when no in-place order exists); `DocApplied`'s counts equal the plan and the diff of the records; the account emits nothing else; nothing keyed by an unchanged rule is written; the delta emits no more event bytes and writes no more entries (host figures) than the full replace | `events_and_writes_are_exactly_the_diff` |
-| Forcing every changed rule in place, or every one replaced, ends in the same state as the cheapest path and emits no per-item OZ or spending-limit event (the model's event price, 0) | `both_paths_are_priced_exactly` |
-| A full swap at the signer cap (every key of an 8-signer rule replaced by 8 fresh keys) is editable in place: `reconcile_signers` checks only the final set, so no order needs room for old and new keys side by side | `a_full_swap_is_editable_in_place_at_the_signer_cap` |
-| An edit where nothing survives but the target has a signer swaps the signers, then the policies; forced in place, it ends in the same state as the cheapest path | `an_edit_where_nothing_survives_swaps_the_signers_then_the_policies` |
+| Every transition keeps, edits in place, or installs again each rule as `rules::keeps_id` says; `DocApplied`'s counts equal the diff of the records; the account emits nothing else; nothing keyed by an unchanged rule is written; the delta emits no more event bytes and writes no more entries (host figures) than the full replace | `events_and_writes_are_exactly_the_diff` |
+| A full swap at the signer cap (every key of an 8-signer rule replaced by 8 fresh keys) is one in-place edit | `a_full_swap_at_the_signer_cap_is_one_edit` |
+| An edit where nothing survives keeps the rule's id | `an_edit_where_nothing_survives_keeps_the_id` |
 | A one-signer rule's only signer is swapped in place (the compromise shape) | `a_one_signer_rule_swaps_its_only_signer_in_place` |
-| Adding signers up to the cap is one in-place `reconcile_signers`, priced at one rule write plus two entries per new signer | `adding_several_signers_is_one_batch` |
-| Per-operation prices; adding first stays within OZ's five policies per rule | `rules.rs` unit tests: `signers_are_priced_by_their_registry_reference_count`, `a_signer_swap_writes_the_rule_once`, `policies_are_priced_with_their_own_hooks`, `whole_rules_and_expiries_are_priced_by_their_writes`, `an_in_place_order_exists_up_to_the_policy_limit`, `events_outrank_writes` |
+| Adding signers up to the cap is one in-place edit | `adding_several_signers_is_one_edit` |
+| Only a recovery rule that keeps its controller under a new configuration takes a new id | `rules.rs` unit test `only_a_recovery_rule_reconfigured_at_its_controller_takes_a_new_id`; `apply_delta.rs`: `recovery_changes_edit_only_the_recovery_rule`, `a_new_controller_is_swapped_in_place` |
 | Named cases: functions, scope, cap parameters, added and shared signers and policies, rename, remove and re-add, a key swapped under one id, minimal and maximal documents, reordering, expiry, a recovery-only change | the remaining `apply_delta.rs` tests |
 | Revoked credentials stay refused after an in-place edit; the freeze and generation behave as under the full replace; reserved names stay closed; a delta in the authorized window changes nothing | `delta_security.rs`: `a_revoked_credential_cannot_return_through_an_in_place_edit`, `the_freeze_and_the_generation_behave_as_under_the_full_replace`, `reserved_names_hold_after_a_controller_scoped_rule_is_edited_in_place`, `a_delta_inside_an_authorized_window_is_refused_and_changes_nothing` |
-| A policy install failing mid-delta, and the budget running out at 20, 40, 60, 80, 90, 95, and 99% of the delta's instructions, revert everything under enforcing authorization | `a_policy_install_failing_mid_delta_reverts_every_edit`, `budget_exhaustion_mid_delta_reverts_every_edit` |
-| Changing one rule reinstalls only that rule's program | `apply_delta.rs::new_cap_parameters_edit_only_that_rule`, `perch-compile` `a_programs_provenance_is_its_rules_hash_alone` |
+| The recovery rule's install failing mid-delta, and the budget running out at 20, 40, 60, 80, 90, 95, and 99% of the delta's instructions, revert everything under enforcing authorization | `a_recovery_rule_install_failing_mid_delta_reverts_every_edit`, `budget_exhaustion_mid_delta_reverts_every_edit` |
+| Changing one rule rewrites only that rule's stored rule | `apply_delta.rs`: `new_cap_parameters_change_only_that_rules_stored_cap`, `a_changed_rule_leaves_the_other_stored_rules_alone` |
 | On the release wasm: each signer transition leaves exactly the target signers (a joining key acts, a leaving key cannot); a rejected transition (a duplicate key, or the budget running out at 25, 50, 75, and 95% of a full rotation) leaves every ledger entry unchanged | `release_stack.rs`: `signer_transitions` (paths and costs in [`budgets.md`](budgets.md#signer-transitions)), `a_rejected_signer_transition_changes_nothing` |
 | Arbitrary document sequences (coverage-guided) | `fuzz/fuzz_targets/apply_doc_delta.rs`, in the assurance fuzz pass |
 

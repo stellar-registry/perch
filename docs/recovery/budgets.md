@@ -55,7 +55,7 @@ inclusion latency.
 | `Protected` `schedule_upgrade` | reading recorded approvals |
 | `execute_upgrade` (includes the `rcv_upgrade` epoch bump) | — |
 | Promotion after an attacker opened many collecting attempts | promotion with `invalidate_below` (must not grow with the number of siblings) |
-| Ordinary authorization overhead | `__check_auth` reading the freeze mirror and checking reserved names, versus plain `do_check_auth` |
+| Ordinary authorization overhead | `__check_auth` reading the freeze mirror and checking reserved names, versus rule evaluation alone |
 
 **Budget for every row:** at most 75% of the network's per-transaction
 limit for instructions, memory, footprint entries (the transaction's
@@ -107,7 +107,7 @@ States: **Measured** (within budget unless stated; the cell says where);
 | §2 completion `apply_doc` | Measured: in process (at the caps, every worst-case flow) and on testnet | Within budget. Binding row at the caps: [Document caps](#document-caps). |
 | §2 completion after rule churn | Measured without churn; bounded by construction | The reconcile reads only its installed-rule records, never historical rule ids ([implementation.md](implementation.md#delta-apply-spec-75)). `completion_cost_does_not_grow_with_policy_churn` (native contracts, in process) finds the same completion entry count after 1 and after 40 applies of one document near the rule cap; identical re-applies create no new rule ids, so the test does not itself produce churn. |
 | §2 cancellation, `approve_change` | Measured: in process and on testnet | Within budget. |
-| §2 `submit_key_guardian`, `approve_change_key`, key-guardian cancellation | Measured in process only (perch-mldsa-verifier 0.1.1) | Within budget ([key guardians](#in-process-measurements-release-stack-suite)). Not run on testnet, and not yet through 0.2.0's host-function verification. |
+| §2 `submit_key_guardian`, `approve_change_key`, key-guardian cancellation | Measured in process only (perch-mldsa-verifier 0.2.0, the protocol-30 host function) | Within budget ([key guardians](#in-process-measurements-release-stack-suite)). Not run on testnet. |
 | §2 `Protected` reconfiguration, `schedule_upgrade` | Measured: in process (reconfiguration at the caps) and on testnet | Within budget. |
 | §2 `execute_upgrade` | Measured in process only | Within budget. Not run on testnet: the upgrade delay is 120 960 ledgers. |
 | §2 promotion after many collecting attempts | Measured without siblings; bounded by construction | Promotion writes one `invalidate_below` value whatever the number of siblings (spec §6.3 T4); the promoting rows above are within budget. No run with many siblings. |
@@ -149,10 +149,10 @@ limits (400); written entries are the read-write keys (200).
 `the_metered_footprint_is_the_simulated_transactions` checks both counts
 against an RPC-style simulation of every binding `apply_doc`.
 
-**Source of the figures below:** 2026-12-23, protocol-29 limits, the stack
-`scripts/build-stack.sh --builder contract` built from the source with
-key guardians' evidence at the controller (rustc 1.99.1, soroban-sdk
-29.0.1, stellar 27.0.0), with the 8 × 10 caps and the
+**Source of the figures below:** 2026-12-23, the stack
+`scripts/build-stack.sh --builder contract` built from the source on
+soroban-sdk 30 (rustc 1.99.1, soroban-sdk 30.1.0, soroban-env-host 30.0.1,
+stellar 30.0.1), with the 8 × 10 caps and the
 grant documents. Each completion at the caps runs after the thief applied
 three grant documents of the densest grant the grant caps admit; the
 figure is the costlier of a forked and a long-lived host. CI's
@@ -160,59 +160,57 @@ figure is the costlier of a forked and a long-lived host. CI's
 current source.
 
 "At the caps" rows use the costliest document the caps admit
-([Document caps](#document-caps)). Percentages are of the protocol-29
-limits ([measurements.md, Network limits](../zk/measurements.md#network-limits)).
+([Document caps](#document-caps)). Percentages are of the per-transaction
+limits the SDK's tests enforce, the same in soroban-sdk 29 and 30
+([measurements.md, Network limits](../zk/measurements.md#network-limits)).
 
 | Row | Instructions | Memory | Footprint | Written | Write bytes | Events |
 | --- | --- | --- | --- | --- | --- | --- |
-| Enroll `GuardianOnly` through `apply_doc`, at the caps | 113.0M (28.2%) | 3.1 MB | 28 | 7 | 20 860 | 584 |
-| `begin_lost_key` / `begin_compromise`, at the caps | 118.2M (29.5%) | 4.1 MB | 27 | 2 | 2 216 | 248 |
-| `publish_baseline`, at the caps | 82.4M (20.6%) | 2.3 MB | 13 | 1 | 7 824 | 0 |
+| Enroll `GuardianOnly` through `apply_doc`, at the caps | 112.9M (28.2%) | 3.1 MB | 28 | 7 | 20 860 | 584 |
+| `begin_lost_key` / `begin_compromise`, at the caps | 118.1M (29.5%) | 4.1 MB | 27 | 2 | 2 216 | 248 |
+| `publish_baseline`, at the caps | 82.4M (20.6%) | 2.2 MB | 13 | 1 | 7 824 | 0 |
 | `submit_guardian` (promoting, sets the freeze) | 2.4M | 0.9 MB | 13 | 6 | 1 940 | 368 |
-| Thief's `apply_doc`, at the caps (every key swapped, names kept, every program and cap changed) | 121.2M (30.3%) | 3.2 MB | 35 | 5 | 19 764 | 368 |
+| Thief's `apply_doc`, at the caps (every key swapped, names kept, every program and cap changed) | 121.1M (30.3%) | 3.2 MB | 35 | 5 | 19 764 | 368 |
 | Compromise completion, at the caps, names kept, every cap changed | 123.3M (30.8%) | 4.3 MB (10.3%) | 54 (13.5%) | 30 (15.0%) | 25 524 (19.3%) | 3 032 (18.5%) |
-| Compromise completion, at the caps, names kept, every program changed | 123.0M (30.7%) | 4.3 MB | 46 | 30 | 25 524 | 3 032 |
-| Compromise completion, at the caps, every rule renamed | 118.9M (29.7%) | 4.4 MB | 54 | 30 | 25 524 | 3 032 |
-| Lost-key completion, at the caps (every signer revoked) | 120.3M (30.1%) | 3.5 MB | 38 | 22 | 24 588 | 1 976 |
+| Compromise completion, at the caps, names kept, every program changed | 122.9M (30.7%) | 4.3 MB | 46 | 30 | 25 524 | 3 032 |
+| Compromise completion, at the caps, every rule renamed | 118.8M (29.7%) | 4.4 MB | 54 | 30 | 25 524 | 3 032 |
+| Lost-key completion, at the caps (every signer revoked) | 120.2M (30.0%) | 3.5 MB | 38 | 22 | 24 588 | 1 976 |
 | Cancellation (the quorum's last approval, clears the freeze) | 1.9M | 0.7 MB | 12 | 6 | 1 788 | 332 |
 | `approve_change` | 0.8M | 0.3 MB | 8 | 2 | 396 | 192 |
-| `Protected` reconfiguration, at the caps, every rule edited | 122.4M (30.6%) | 3.4 MB | 29 | 7 | 20 864 | 584 |
-| `Protected` reconfiguration, at the caps, every rule replaced | 117.4M (29.4%) | 3.3 MB | 37 | 7 | 20 848 | 584 |
+| `Protected` reconfiguration, at the caps, every rule edited | 122.3M (30.6%) | 3.4 MB | 29 | 7 | 20 864 | 584 |
+| `Protected` reconfiguration, at the caps, every rule replaced | 117.3M (29.3%) | 3.3 MB | 37 | 7 | 20 848 | 584 |
 | `Protected` `schedule_upgrade` | 6.6M | 1.0 MB | 13 | 2 | 696 | 196 |
 | `execute_upgrade` | 6.6M | 1.0 MB | 12 | 4 | 708 | 696 |
 
 Every row is within 75% of every metered limit.
 
-Against the stack built from the source that retired ZK recovery, every
-row writes 24 more bytes for each record that gained a `keys` list (the
-stored configuration, the attempt, a change's approvals), so 48 more for
-completions, and moves by at most 0.1M instructions.
+Against the same source built on soroban-sdk 29.0.1 (stellar 27.0.0),
+every row moves by at most 0.1M instructions and 0.1 MB of memory; no
+footprint, written entry, write byte, or event byte changes.
 
 **Key guardians** (`protected_key_guardian_freeze_and_cancellation`: three
 ML-DSA-65 key guardians, quorum 2;
 `mixed_guardian_lost_key_recovery_and_the_loss_owner_can_veto`: three
 address and three key guardians, quorum 2, under `Loss`), checked by
-perch-mldsa-verifier 0.1.1 as
-released, which verifies in guest wasm. That is the costliest released ML-DSA
-verifier; 0.2.0 verifies with the protocol-30 host function, which this
-protocol-29 test host cannot run.
+perch-mldsa-verifier 0.2.0 built from this source, which verifies with the
+protocol-30 host function.
 
 | Row | Instructions | Memory | Footprint | Written | Write bytes | Events |
 | --- | --- | --- | --- | --- | --- | --- |
-| Enroll three key guardians (`Protected`) through `apply_doc` | 27.8M (7.0%) | 2.5 MB | 24 | 7 | 4 188 | 584 |
-| `submit_key_guardian` (not promoting) | 95.7M (23.9%) | 0.8 MB | 9 | 1 | 1 156 | 0 |
-| `submit_key_guardian` (promoting, sets the freeze) | 97.2M (24.3%) | 1.0 MB | 13 | 5 | 1 964 | 368 |
-| Cancellation (the key quorum's last signature, clears the freeze) | 96.7M (24.2%) | 0.8 MB | 12 | 5 | 1 908 | 332 |
-| `approve_change_key` | 95.5M (23.9%) | 0.8 MB | 8 | 1 | 324 | 192 |
+| Enroll three key guardians (`Protected`) through `apply_doc` | 27.8M (6.9%) | 2.5 MB | 24 | 7 | 4 188 | 584 |
+| `submit_key_guardian` (not promoting) | 4.0M | 0.6 MB | 9 | 1 | 1 156 | 0 |
+| `submit_key_guardian` (promoting, sets the freeze) | 5.4M | 1.1 MB | 13 | 5 | 1 964 | 368 |
+| Cancellation (the key quorum's last signature, clears the freeze) | 5.0M | 0.9 MB | 12 | 5 | 1 908 | 332 |
+| `approve_change_key` | 3.8M | 0.6 MB | 8 | 1 | 324 | 192 |
 | Enroll three address and three key guardians (`Loss`) through `apply_doc` | 29.9M (7.5%) | 2.5 MB | 24 | 7 | 4 484 | 584 |
-| `submit_key_guardian` (promoting under `Loss`, after an address guardian) | 96.5M (24.1%) | 0.8 MB | 13 | 4 | 1 476 | 224 |
-| Lost-key completion after address and key guardians | 27.1M (6.8%) | 2.6 MB | 27 | 15 | 6 328 | 1 052 |
+| `submit_key_guardian` (promoting under `Loss`, after an address guardian) | 4.8M | 0.8 MB | 13 | 4 | 1 476 | 224 |
+| Lost-key completion after address and key guardians | 27.1M (6.8%) | 2.5 MB | 27 | 15 | 6 328 | 1 052 |
 
-Nearly all of each submission is the verifier's guest ML-DSA verification.
-A completion calls no verifier: its cost does not depend on which kind of
-guardian authorized the attempt.
-A key guardian's submission writes one entry fewer than an address
-guardian's: it consumes no authorization nonce.
+Released 0.1.1, which verifies in guest wasm, took 95.5M to 97.2M
+instructions per submission on soroban-sdk 29. A completion calls no
+verifier: its cost does not depend on which kind of guardian authorized
+the attempt. A key guardian's submission writes one entry fewer than an
+address guardian's: it consumes no authorization nonce.
 
 ### Configuration revision
 
@@ -247,8 +245,8 @@ change. The `worst_case_*` tests in `release_stack.rs` run
 all eight worst-case flows at the compiled-in caps and assert each stays
 within budget, so lowering a limit or growing a flow's cost fails CI's
 `release-stack-source` job. Rerun `scripts/cap-sweep.py` after a change to
-the reconcile's cost model, OZ's mutations, the controller's or the
-policies' storage, or a network limit.
+the reconcile, the controller's or the account's storage, or a network
+limit.
 
 **Worst cases.** A completion's cost depends on how its source and target
 differ, so the flows are the ones with the largest difference, every way
@@ -325,14 +323,15 @@ Every shape up to the caps fits the 8 192-byte canonical cap. Other
 frontier points are 2 and 17, 4 and 16, 6 and 14, 10 and 9, 12 and 8, and
 15 and 5.
 
-**Why the reprogram thief binds on instructions.** The reconcile's cost
-model prices ledger writes only ([`implementation.md`](implementation.md#delta-apply-spec-75)).
-For a rule whose name is kept and whose program changed, the in-place edit
-writes fewer entries than a replacement (one `reconcile_signers` and a
-reinstall of the interpreter policy, against a removal and an addition), so
-the reconcile edits the rule in place. Each of those OZ calls re-reads the
-rule and its signers, so the in-place path costs more instructions than the
-replacement would.
+**Why the reprogram thief bound on instructions in that measurement.** The
+reconcile then ran on OZ's context-rule registry and priced ledger writes
+only. For a rule whose name was kept and whose program changed, the
+in-place edit wrote fewer entries than a replacement (one
+`reconcile_signers` and a reinstall of the interpreter policy, against a
+removal and an addition), so the reconcile edited the rule in place. Each
+of those OZ calls re-read the rule and its signers, so the in-place path
+cost more instructions than the replacement would have. The account now
+keeps its own rule records ([`implementation.md`](implementation.md#delta-apply-spec-75)).
 
 **Rule names.** The compiler refuses a rule name longer than OZ's 20-byte
 context-rule limit (`MAX_RULE_NAME_BYTES`), so a document that would fail
@@ -376,26 +375,22 @@ cap in the capped row. In "full six-key rotation" every declared key
 changes, the owner's (and so `admin`'s) too. Each cost is the whole
 `apply_doc`, compiling the document included. The test asserts that the
 rule ends with exactly the target signers (a joining key acts, a leaving
-key cannot); it reports the path and the costs. Source: stacks built from
-the archive branch's source with the current reconciler and the compiler's
-caps raised so the 15-signer rows run (beyond the released 8-signer cap);
-exact commit not recorded.
+key cannot); it reports the path and the costs. Source: the stack of the
+in-process measurements above (soroban-sdk 30, the released 8-signer cap,
+so the two rows at OZ's 15 signers are skipped).
 
 | Transition | Instructions | Memory | Footprint | Written entries | Events (bytes) | Path (rule id, spending window) |
 | --- | ---: | ---: | ---: | ---: | ---: | --- |
-| single addition | 23.08M | 2.41 MB | 27 | 12 | 340 | in place, id kept |
-| several additions | 25.75M | 2.48 MB | 31 | 16 | 340 | in place, id kept |
-| full six-key rotation | 30.40M | 3.02 MB | 50 | 37 | 340 | replaced, new id |
-| one swap in a six-key rule | 28.93M | 2.50 MB | 33 | 14 | 340 | in place, id kept |
-| five swaps in a six-key rule | 31.19M | 2.75 MB | 45 | 30 | 340 | in place, id kept |
-| shared signers | 28.44M | 2.48 MB | 29 | 12 | 340 | in place, id kept |
-| full rotation with an active spending cap | 34.02M | 3.13 MB | 49 | 35 | 340 | in place, id kept, window kept |
-| one swap at OZ's 15 | 54.87M | 2.82 MB | 51 | 14 | 340 | in place, id kept |
-| seven swaps at OZ's 15 | 58.84M | 3.30 MB | 69 | 38 | 340 | in place, id kept |
+| single addition | 22.6M | 2.3 MB | 18 | 5 | 368 | in place, id kept |
+| several additions | 25.1M | 2.3 MB | 19 | 5 | 368 | in place, id kept |
+| full six-key rotation | 28.4M | 2.3 MB | 20 | 5 | 368 | in place, id kept |
+| one swap in a six-key rule | 28.2M | 2.3 MB | 20 | 5 | 368 | in place, id kept |
+| five swaps in a six-key rule | 28.3M | 2.3 MB | 20 | 5 | 368 | in place, id kept |
+| shared signers | 27.3M | 2.3 MB | 19 | 5 | 368 | in place, id kept |
+| full rotation with an active spending cap | 28.7M | 2.3 MB | 20 | 5 | 368 | in place, id kept, window kept |
 
-Retained signers keep their registry ids. `reconcile_signers` reads the
-current signers back from the registry and re-checks duplicates over the
-whole set, which is most of an in-place edit's instruction cost.
+Every transition rewrites the rule's record in place and keeps its id; the
+capped row keeps its spending window.
 `a_rejected_signer_transition_changes_nothing` passes: a duplicate key (one
 passkey under a second credential id), and the budget running out at 25,
 50, 75, and 95% of a full rotation, leave every ledger entry unchanged.

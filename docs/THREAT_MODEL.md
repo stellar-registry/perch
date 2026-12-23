@@ -243,14 +243,15 @@ are public by design.
      current testnet and mainnet deployments were built with (build commit
      `c135aca`, a clean tree). No reproduction of their hashes is recorded
      (audit scope, "Deployment provenance").
-   - **Dependencies.** rule-core is a git dependency at a fixed rev; the
-     OZ fork is a fork of a fork (bitswell-hq/theahaco__stellar-contracts-OZ
-     `42089fc`), now linked only by the WebAuthn and ed25519 verifiers,
-     interpreter, spending limit, and off-chain tools. Five crates are pinned to git commits that
-     move them to soroban-sdk 29 (`soroban-sdk-tools`, `soroban-poseidon`,
-     `soroban-flux`, `registry-traits`, `admin-sep`); each is a change to
-     third-party code not yet released upstream, and the comment on its pin
-     names the upstream pull request it waits on.
+   - **Dependencies.** rule-core is a git dependency at a fixed rev;
+     OpenZeppelin's `stellar-accounts` is pinned to an upstream `main`
+     commit on soroban-sdk 30 (`bb10b0a`, until v0.9.0 is tagged), now
+     linked only by the WebAuthn and ed25519 verifiers, interpreter,
+     spending limit, and off-chain tools. Two more crates are pinned to git
+     commits that move them to soroban-sdk 30 (`soroban-flux`,
+     `registry-traits`); each is a change to third-party code not yet
+     released, and the comment on its pin names the pull request it waits
+     on.
    - **npm.** Packages publish with `--provenance`; this repository records
      no integrity hashes. A consumer resolving a published version must show
      it equal to the reviewed source
@@ -434,8 +435,6 @@ entry in [DEFERRED.md](./DEFERRED.md).
      wallet lists grants beside the account document and offers
      `remove_grant`.
 - **L8. Documentation lags the code.** At this revision
-  [recovery/spec.md](./recovery/spec.md) §15 and §3.6 still describe OZ's
-  `do_check_auth` and OZ storage; and
   [account-interface.md](./account-interface.md) and the account's source
   cite "spec §7.6" for grant documents and wiped credentials, which the
   spec does not contain. Until the spec specifies grants, their only
@@ -473,22 +472,33 @@ entry in [DEFERRED.md](./DEFERRED.md).
   This is deliberate: after a recovery, the account cannot tell an owner's
   old grant key from one a thief installed. Adversaries 1 and 2.
   Requirement: none in the spec yet (L8).
+- **L11. The account cannot pay a muxed contract address.** Protocol 30
+  adds muxed contract addresses (CAP-0084), which a Stellar Asset Contract
+  `transfer` takes as its destination. The account reads a call's
+  arguments through `soroban-facade`, which has no form for one, so the
+  call's contexts do not convert and `__check_auth` refuses it, whatever
+  rule was selected (`crates/perch-rule-eval/tests/addresses.rs`). A muxed
+  account destination (CAP-0067) still converts. This fails closed: a
+  wallet pays the contract's plain address instead. Protocol 30's
+  millisecond close times (CAP-0088) leave the ledger timestamp in whole
+  seconds, and every Perch delay, window, and expiry counts ledger
+  sequence numbers, which it does not change.
 
 ## Trusted
 
 - The Stellar network: consensus, RPC (for recovery reads; off-chain review
   trusts its snapshot, adversary 10), and the host's secp256r1, ed25519,
   SHA-256, BN254, and Poseidon2 functions.
-- Soroban 29.0.1's CAP-0071 delegated-auth and invoker-auth behaviour, and
+- Soroban 30.0.1's CAP-0071 delegated-auth and invoker-auth behaviour, and
   its preorder of authorization contexts, as pinned by Perch's tests
   ([recovery/cap-0071.md](./recovery/cap-0071.md),
   [auth-root.md](./auth-root.md), `auth_root.rs`). `auth-root` takes the
   root from `contexts[0]` of the account's host-authenticated entry; a host
   that ordered contexts differently would make the condition test the wrong
   call without any error, so a host upgrade must rerun those tests.
-- rule-core's `rule_eval` and `soroban-facade` at rev `3e181a5` behave as
+- rule-core's `rule_eval` and `soroban-facade` at rev `1f9fe74` behave as
   its Lean model says (adversary 8).
-- The OZ fork at `42089fc`, for the code that still links it: the
+- OpenZeppelin's `stellar-accounts` at `bb10b0a`, for the code that still links it: the
   verifiers' key handling (`webauthn::verify`), the legacy interpreter and
   spending-limit policies.
 - Perch's controller, doc compiler, verifiers, and factory

@@ -42,10 +42,26 @@ pub enum RecoveryProfile {
 #[contracttype]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CompiledGuardianSet {
-    /// Guardian addresses (`G...` or `C...`), never the account itself.
+    /// Address guardians (`G...` or `C...`), never the account itself.
     pub guardians: Vec<Address>,
-    /// `1 <= quorum <= guardians.len()`.
+    /// Key guardians, distinct by key.
+    pub keys: Vec<CompiledKeyGuardian>,
+    /// `1 <= quorum <= guardians.len() + keys.len()`.
     pub quorum: u32,
+}
+
+/// A guardian that is a key (spec D17): it approves by a signature over the
+/// statement digest that `verifier` accepts for `key`. The document's
+/// `verifier-name` is resolved by the doc compiler and bound by
+/// `config_hash`; it is not carried here.
+#[contracttype]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CompiledKeyGuardian {
+    /// The verifier contract, published in `perch/verifiers`.
+    pub verifier: Address,
+    /// The verifier's canonical key data: for `perch-mldsa-verifier`,
+    /// `sha256` of the ML-DSA-65 public key.
+    pub key: BytesN<32>,
 }
 
 /// What evidence a statement needs. One variant: the enum keeps the
@@ -137,6 +153,7 @@ mod test {
         let e = Env::default();
         let g = CompiledGuardianSet {
             guardians: vec![&e, Address::generate(&e)],
+            keys: vec![&e],
             quorum: 1,
         };
         let cfg = CompiledRecoveryConfig {

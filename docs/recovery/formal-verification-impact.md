@@ -36,7 +36,9 @@ Broader formal models are not part of this revision
 
 `formal/PerchFormal/Canon.lean` models the canonical `recovery` member
 exactly as `crates/perch-ir/src/canon.rs` emits it: both profiles; the
-`guardian-only` mode with its fields (`guardians`, `quorum`); the
+`guardian-only` mode with its fields (`guardians`, `key-guardians` with each
+key guardian's `verifier-name`, `verifier` and `key`, each list omitted when
+empty, and `quorum`); the
 controller; the optional baseline `doc-hash`; the replaceable signer ids;
 and the three ledger counts. The model also keeps the retired `zk-only` and
 `combined` modes, which the Rust side no longer parses (spec §13); the

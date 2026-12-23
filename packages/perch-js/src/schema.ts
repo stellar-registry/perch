@@ -128,10 +128,26 @@ const rule = z
 // being omitted (not `undefined`-but-present) is what keeps recovery-absent
 // documents hash-identical to before this field existed.
 
-// perch-ir's `RecoveryMode`: a guardian set and its quorum. The 64-lowercase-
-// hex shape of `baseline`'s `doc-hash` is checked only by Rust `validate()`.
+// perch-ir's `KeyGuardian`: a verifier named in `perch/verifiers` and its
+// canonical key data. The name is required: a key guardian's verifier is
+// always resolved (spec D17).
+const keyGuardian = z
+  .object({ 'verifier-name': z.string(), verifier: z.string(), key: z.string() })
+  .strict();
+
+// perch-ir's `RecoveryMode`: address guardians, key guardians, and their
+// quorum. Each member is optional and non-empty when present: an empty one is
+// spelled by omitting it, so a guardian set has one spelling. That at least
+// one guardian exists, the 64-lowercase-hex shapes of a key guardian's `key`
+// and `baseline`'s `doc-hash`, and distinct keys are checked only by Rust
+// `validate()`.
 const recoveryMode = z
-  .object({ type: z.literal('guardian-only'), guardians: z.array(z.string()), quorum: u32 })
+  .object({
+    type: z.literal('guardian-only'),
+    guardians: z.array(z.string()).min(1).optional(),
+    'key-guardians': z.array(keyGuardian).min(1).optional(),
+    quorum: u32,
+  })
   .strict();
 
 const baselineCommitment = z.object({ 'doc-hash': z.string() }).strict();
@@ -170,6 +186,7 @@ export type AuthRoot = z.infer<typeof authRoot>;
 export type CapConstraint = z.infer<typeof capConstraint>;
 export type RecoveryConfig = z.infer<typeof recoveryConfig>;
 export type RecoveryMode = z.infer<typeof recoveryMode>;
+export type KeyGuardian = z.infer<typeof keyGuardian>;
 
 /** Parse and validate an already-JSON-parsed value into a PolicyDoc, throwing a
  *  ZodError on any shape/version/unknown-field violation (fail-closed). */

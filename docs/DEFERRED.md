@@ -141,11 +141,14 @@ authority unchanged:
 - the canonical-byte budget (`max_canonical_bytes`), a property of the
   canonically-encoded bytes rather than the parsed tree — the compiler
   (`perch-doc-compiler`), mirrored client-side by perch-js `checkLimits`;
-- the BN254 field-element range on a recovery `commitment`, and the exact
-  `i128` upper bound on a `cap.limit` — `perch-ir::validate`;
+- the exact `i128` upper bound on a `cap.limit` — `perch-ir::validate`;
 - guardian `quorum <= count` for guardian sets larger than the schema's
   enumerated depth (guardians have no dedicated cap constant today) —
   `perch-ir::validate`;
+- distinct key-guardian keys (one key under two verifiers is one guardian),
+  and no key guardian that is also an external signer of the document —
+  `perch-ir::validate`; whether a key guardian's `verifier-name` resolves and
+  its key is canonical — the compiler;
 - signatures and authorization — `__check_auth` / OZ policy enforcement.
 
 **Why it is safe to defer:** the parser, compiler, and account remain the

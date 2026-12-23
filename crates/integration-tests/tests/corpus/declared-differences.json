@@ -6110,6 +6110,152 @@
           ]
         }
       ]
+    },
+    {
+      "step": "every step that stores the controller's recovery configuration: its guardian set",
+      "cause": "The compiled guardian set (perch_recovery_interface::config::CompiledGuardianSet) gained a `keys` member for key guardians (spec D17). Every configuration this corpus enrolls has address guardians only, so the stored set carries `keys` as an empty list beside the same `guardians` and `quorum`; nothing else in the stored configuration or any outcome changes.",
+      "fields": [
+        {
+          "now": [
+            [
+              "sym:guardians",
+              [
+                "addr:guardian0",
+                "addr:guardian1",
+                "addr:guardian2"
+              ]
+            ],
+            [
+              "sym:keys",
+              []
+            ],
+            [
+              "sym:quorum",
+              "u32:2"
+            ]
+          ],
+          "path": "corpus.recovery[1 \"owner enrolls guardian recovery\"].storage.set.controller Persistent [\"sym:Config\",\"addr:account\"].val[6][1][1]",
+          "recorded": [
+            [
+              "sym:guardians",
+              [
+                "addr:guardian0",
+                "addr:guardian1",
+                "addr:guardian2"
+              ]
+            ],
+            [
+              "sym:quorum",
+              "u32:2"
+            ]
+          ]
+        },
+        {
+          "now": [
+            [
+              "sym:guardians",
+              [
+                "addr:guardian0",
+                "addr:guardian1",
+                "addr:guardian2"
+              ]
+            ],
+            [
+              "sym:keys",
+              []
+            ],
+            [
+              "sym:quorum",
+              "u32:2"
+            ]
+          ],
+          "path": "corpus.recovery[9 \"completion with the derived target\"].storage.set.controller Persistent [\"sym:Config\",\"addr:account\"].val[6][1][1]",
+          "recorded": [
+            [
+              "sym:guardians",
+              [
+                "addr:guardian0",
+                "addr:guardian1",
+                "addr:guardian2"
+              ]
+            ],
+            [
+              "sym:quorum",
+              "u32:2"
+            ]
+          ]
+        },
+        {
+          "now": [
+            [
+              "sym:guardians",
+              [
+                "addr:guardian0",
+                "addr:guardian1",
+                "addr:guardian2"
+              ]
+            ],
+            [
+              "sym:keys",
+              []
+            ],
+            [
+              "sym:quorum",
+              "u32:2"
+            ]
+          ],
+          "path": "corpus.recovery-removal[1 \"owner enrolls guardian recovery\"].storage.set.controller Persistent [\"sym:Config\",\"addr:account\"].val[6][1][1]",
+          "recorded": [
+            [
+              "sym:guardians",
+              [
+                "addr:guardian0",
+                "addr:guardian1",
+                "addr:guardian2"
+              ]
+            ],
+            [
+              "sym:quorum",
+              "u32:2"
+            ]
+          ]
+        },
+        {
+          "now": [
+            [
+              "sym:guardians",
+              [
+                "addr:guardian0",
+                "addr:guardian1",
+                "addr:guardian2"
+              ]
+            ],
+            [
+              "sym:keys",
+              []
+            ],
+            [
+              "sym:quorum",
+              "u32:2"
+            ]
+          ],
+          "path": "corpus.recovery-removal[3 \"owner re-enrolls guardian recovery\"].storage.set.controller Persistent [\"sym:Config\",\"addr:account\"].val[6][1][1]",
+          "recorded": [
+            [
+              "sym:guardians",
+              [
+                "addr:guardian0",
+                "addr:guardian1",
+                "addr:guardian2"
+              ]
+            ],
+            [
+              "sym:quorum",
+              "u32:2"
+            ]
+          ]
+        }
+      ]
     }
   ]
 }

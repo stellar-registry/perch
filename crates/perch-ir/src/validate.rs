@@ -20,7 +20,7 @@
 
 use crate::doc::{
     ArgPred, GuardianSet, PolicyDoc, Principals, RecoveryConfig, RecoveryMode, Rule, Scope,
-    SignerMethod,
+    SignerDecl, SignerMethod,
 };
 use alloc::collections::{btree_map::Entry, BTreeMap, BTreeSet};
 #[cfg(not(feature = "std"))]
@@ -370,8 +370,8 @@ pub enum ValidationError {
         /// The malformed hash string.
         doc_hash: String,
     },
-    /// A recovery mode's guardian set is empty. Guardian-based recovery with
-    /// no guardians can never satisfy quorum.
+    /// A recovery mode's guardian set has no guardian, address or key.
+    /// Guardian-based recovery with no guardians can never satisfy quorum.
     EmptyGuardianSet,
     /// A recovery mode's guardian set lists the same address twice.
     DuplicateGuardian {
@@ -385,14 +385,46 @@ pub enum ValidationError {
         address: String,
     },
     /// A recovery mode's guardian `quorum` is out of range. Must satisfy
-    /// `1 <= quorum <= guardians.len()`, mirroring [`ValidationError::InvalidThreshold`]'s
-    /// rationale: zero would authorize with no guardian approvals, and a
-    /// quorum above the guardian count could never be met.
+    /// `1 <= quorum <= guardians.len() + key_guardians.len()`, mirroring
+    /// [`ValidationError::InvalidThreshold`]'s rationale: zero would
+    /// authorize with no guardian approvals, and a quorum above the guardian
+    /// count could never be met.
     InvalidGuardianQuorum {
         /// The declared quorum.
         quorum: u32,
-        /// The guardian count (the N).
+        /// The guardian count, address and key (the N).
         n: u32,
+    },
+    /// A key guardian's `verifier` is not shaped like a C-address strkey.
+    InvalidKeyGuardianVerifier {
+        /// The malformed address string.
+        verifier: String,
+    },
+    /// A key guardian's `verifier-name` is not `<name>@<version>` with an
+    /// exact version ([`crate::verifier::parse_verifier_name`]).
+    InvalidKeyGuardianVerifierName {
+        /// The malformed name.
+        name: String,
+    },
+    /// A key guardian's `key` is not 64 lowercase hex characters (32 bytes).
+    InvalidKeyGuardianKey {
+        /// The malformed key string.
+        key: String,
+    },
+    /// A recovery mode's guardian set lists the same key twice. The
+    /// controller identifies a key guardian by its key, so two entries with
+    /// one key would be one guardian counted as two.
+    DuplicateKeyGuardian {
+        /// The duplicated key.
+        key: String,
+    },
+    /// A key guardian is also an external signer of the same document (the
+    /// same verifier and the same key bytes: a signer's key may be written in
+    /// either hex case). A key guardian is never a signer of the document it
+    /// guards (spec D17), so its signatures cannot serve both.
+    KeyGuardianIsSigner {
+        /// The shared key.
+        key: String,
     },
 }
 
@@ -566,6 +598,25 @@ impl fmt::Display for ValidationError {
             E::InvalidGuardianQuorum { quorum, n } => write!(
                 f,
                 "recovery: guardian quorum={quorum} out of range 1..={n} (guardian count)"
+            ),
+            E::InvalidKeyGuardianVerifier { verifier } => write!(
+                f,
+                "recovery: key guardian verifier `{verifier}` is not a C-address strkey"
+            ),
+            E::InvalidKeyGuardianVerifierName { name } => write!(
+                f,
+                "recovery: key guardian verifier-name `{name}` is not `<name>@<version>`"
+            ),
+            E::InvalidKeyGuardianKey { key } => write!(
+                f,
+                "recovery: key guardian key `{key}` is not 64 lowercase hex characters"
+            ),
+            E::DuplicateKeyGuardian { key } => {
+                write!(f, "recovery: duplicate key guardian `{key}`")
+            }
+            E::KeyGuardianIsSigner { key } => write!(
+                f,
+                "recovery: key guardian `{key}` is also a signer of the document"
             ),
         }
     }
@@ -766,7 +817,7 @@ pub fn validate(doc: &PolicyDoc) -> Result<(), Vec<ValidationError>> {
     }
 
     if let Some(recovery) = &doc.recovery {
-        validate_recovery(recovery, &declared, &mut errors);
+        validate_recovery(recovery, &declared, &doc.signers, &mut errors);
     }
 
     if errors.is_empty() {
@@ -1018,6 +1069,7 @@ fn is_sha256_hex(s: &str) -> bool {
 fn validate_recovery(
     r: &RecoveryConfig,
     declared: &BTreeSet<&str>,
+    signers: &[SignerDecl],
     errors: &mut Vec<ValidationError>,
 ) {
     if r.replaceable.is_empty() {
@@ -1058,16 +1110,23 @@ fn validate_recovery(
     }
 
     match &r.mode {
-        RecoveryMode::GuardianOnly(g) => validate_guardian_set(g, errors),
+        RecoveryMode::GuardianOnly(g) => validate_guardian_set(g, signers, errors),
     }
 }
 
-/// Shared checks for a [`GuardianSet`]: non-empty, no repeated address, every
-/// address address-shaped, and `1 <= quorum <= guardians.len()` (mirroring
-/// [`Principals::Threshold`]'s INV-1 rationale — a zero quorum authorizes
-/// with no approvals; a quorum above the guardian count could never be met).
-fn validate_guardian_set(g: &GuardianSet, errors: &mut Vec<ValidationError>) {
-    if g.guardians.is_empty() {
+/// Checks for a [`GuardianSet`]: at least one guardian, no repeated address
+/// or key, every address address-shaped, every key guardian well formed and
+/// not a signer of the document, and `1 <= quorum <= n` over both kinds
+/// (mirroring [`Principals::Threshold`]'s INV-1 rationale — a zero quorum
+/// authorizes with no approvals; a quorum above the guardian count could
+/// never be met).
+fn validate_guardian_set(
+    g: &GuardianSet,
+    signers: &[SignerDecl],
+    errors: &mut Vec<ValidationError>,
+) {
+    let n = g.guardians.len() + g.key_guardians.len();
+    if n == 0 {
         errors.push(ValidationError::EmptyGuardianSet);
     }
     let mut seen: BTreeSet<&str> = BTreeSet::new();
@@ -1083,10 +1142,38 @@ fn validate_guardian_set(g: &GuardianSet, errors: &mut Vec<ValidationError>) {
             });
         }
     }
-    if g.quorum == 0 || (g.quorum as usize) > g.guardians.len() {
+    let mut seen_keys: BTreeSet<&str> = BTreeSet::new();
+    for k in &g.key_guardians {
+        if !is_contract_address_shape(&k.verifier) {
+            errors.push(ValidationError::InvalidKeyGuardianVerifier {
+                verifier: k.verifier.clone(),
+            });
+        }
+        if crate::verifier::parse_verifier_name(&k.verifier_name).is_none() {
+            errors.push(ValidationError::InvalidKeyGuardianVerifierName {
+                name: k.verifier_name.clone(),
+            });
+        }
+        if !is_sha256_hex(&k.key) {
+            errors.push(ValidationError::InvalidKeyGuardianKey { key: k.key.clone() });
+        }
+        if !seen_keys.insert(&k.key) {
+            errors.push(ValidationError::DuplicateKeyGuardian { key: k.key.clone() });
+        }
+        // A signer's key is hex in either case, a key guardian's lowercase:
+        // equal ignoring ASCII case is equal bytes.
+        let is_signer = signers.iter().any(|s| {
+            matches!(&s.method, SignerMethod::External { verifier, key, .. }
+                if verifier == &k.verifier && key.eq_ignore_ascii_case(&k.key))
+        });
+        if is_signer {
+            errors.push(ValidationError::KeyGuardianIsSigner { key: k.key.clone() });
+        }
+    }
+    if g.quorum == 0 || (g.quorum as usize) > n {
         errors.push(ValidationError::InvalidGuardianQuorum {
             quorum: g.quorum,
-            n: g.guardians.len() as u32,
+            n: n as u32,
         });
     }
 }

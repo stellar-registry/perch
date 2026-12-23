@@ -9,8 +9,8 @@ use common::{assert_accepts, assert_rejects, base_doc};
 use perch_ir::recovery::{derive_target, DeriveAction, DeriveError, Replacement};
 use perch_ir::{
     canonical_json, doc_hash_hex, from_json, recovery_canonical_json, validate, BaselineCommitment,
-    GuardianSet, PolicyDoc, RecoveryConfig, RecoveryMode, RecoveryProfile, SignerMethod,
-    ValidationError,
+    GuardianSet, KeyGuardian, PolicyDoc, RecoveryConfig, RecoveryMode, RecoveryProfile, SignerDecl,
+    SignerMethod, ValidationError,
 };
 use std::fs;
 use std::path::PathBuf;
@@ -55,13 +55,14 @@ fn guardian_only_fixture_parses_validates_and_matches_committed_files() {
 // `recovery_canonical_json` (the `config_hash` text) of valid documents,
 // committed under `testdata/recovery/` so the Lean model's verified parser
 // can replay the Rust bytes (`lake exe drt ... --recovery ...`). Between them
-// they reach both profiles and both baseline shapes. The replay lists
-// (`.github/workflows/assurance.yml`, `justfile`) name only
-// `config-guardian-only` of these; the `loss` one joins them when the retired
-// ZK fixtures leave them. Regenerate with
+// they reach both profiles, both baseline shapes, and each guardian set shape:
+// address guardians only, both kinds, and key guardians only. The `justfile`
+// replay list names `config-guardian-only` and the key-guardian fixtures;
+// `.github/workflows/assurance.yml`'s names `config-guardian-only`, and the
+// others join it when the retired ZK fixtures leave it. Regenerate with
 // `PERCH_BLESS=1 cargo test -p perch-ir --test recovery`.
 
-fn recovery_fixture_docs() -> [(&'static str, PolicyDoc); 2] {
+fn recovery_fixture_docs() -> [(&'static str, PolicyDoc); 4] {
     let protected = from_json(&read("ci-publish-recovery.json")).unwrap();
     let mut loss = protected.clone();
     let r = loss.recovery.as_mut().unwrap();
@@ -69,9 +70,34 @@ fn recovery_fixture_docs() -> [(&'static str, PolicyDoc); 2] {
     assert!(r.baseline.is_some());
     r.profile = RecoveryProfile::Loss;
     r.baseline = None;
+
+    // Two key guardians beside the address guardians, then instead of them.
+    let fixture_key = |key: &str| KeyGuardian {
+        verifier_name: "perch-mldsa-verifier@0.2.0".into(),
+        verifier: "CCYWLNWRYDCAEM2A2EMTWAMIGWESQGUJNDTRRFIOS5CBPRO54EZ27ABG".into(),
+        key: key.into(),
+    };
+    let keys = vec![
+        fixture_key("619e07251dc77fab57848cc26e24da309a973a9f0a816e073768a87ed1bce34d"),
+        fixture_key("2e33d8d59452b5ced1cacb117cb94eacaff158eca9e911dec1d6aabbf13ade44"),
+    ];
+    let mut both = protected.clone();
+    let RecoveryMode::GuardianOnly(g) = &mut both.recovery.as_mut().unwrap().mode;
+    g.key_guardians = keys.clone();
+    g.quorum = 3;
+    let mut keys_only = loss.clone();
+    let RecoveryMode::GuardianOnly(g) = &mut keys_only.recovery.as_mut().unwrap().mode;
+    g.guardians = Vec::new();
+    g.key_guardians = keys;
+    g.quorum = 2;
     [
         ("recovery/config-guardian-only.canonical.json", protected),
         ("recovery/config-guardian-only-loss.canonical.json", loss),
+        ("recovery/config-key-guardians.canonical.json", both),
+        (
+            "recovery/config-key-guardians-only.canonical.json",
+            keys_only,
+        ),
     ]
 }
 
@@ -106,6 +132,7 @@ fn guardian_only_recovery() -> RecoveryConfig {
                 "GALZMP2YGMVP6N57D2E6YVKMK3AONEOSC3F2RAXPOAKRIQVTSHJOOBVH".into(),
                 "GASP3KHU7JDP23WQINN5DDWC6BYMJ4MFBRLXBPGRAS3EX726YY67JISR".into(),
             ],
+            key_guardians: Vec::new(),
             quorum: 1,
         }),
         controller: "CC5QACNC45UM2FLTKPXD2TME7647YHUPF4PGHQBFRP26PHHDQ6LWAPBF".into(),
@@ -227,6 +254,7 @@ fn rejects_empty_guardian_set() {
     let mut r = guardian_only_recovery();
     r.mode = RecoveryMode::GuardianOnly(GuardianSet {
         guardians: vec![],
+        key_guardians: Vec::new(),
         quorum: 1,
     });
     doc.recovery = Some(r);
@@ -240,6 +268,7 @@ fn rejects_duplicate_guardian() {
     let addr = "GALZMP2YGMVP6N57D2E6YVKMK3AONEOSC3F2RAXPOAKRIQVTSHJOOBVH";
     r.mode = RecoveryMode::GuardianOnly(GuardianSet {
         guardians: vec![addr.into(), addr.into()],
+        key_guardians: Vec::new(),
         quorum: 1,
     });
     doc.recovery = Some(r);
@@ -257,6 +286,7 @@ fn rejects_guardian_quorum_out_of_range() {
     let mut r = guardian_only_recovery();
     r.mode = RecoveryMode::GuardianOnly(GuardianSet {
         guardians: vec!["GALZMP2YGMVP6N57D2E6YVKMK3AONEOSC3F2RAXPOAKRIQVTSHJOOBVH".into()],
+        key_guardians: Vec::new(),
         quorum: 0,
     });
     doc.recovery = Some(r);
@@ -269,12 +299,192 @@ fn rejects_guardian_quorum_out_of_range() {
     let mut r = guardian_only_recovery();
     r.mode = RecoveryMode::GuardianOnly(GuardianSet {
         guardians: vec!["GALZMP2YGMVP6N57D2E6YVKMK3AONEOSC3F2RAXPOAKRIQVTSHJOOBVH".into()],
+        key_guardians: Vec::new(),
         quorum: 2,
     });
     doc.recovery = Some(r);
     assert_rejects(
         &doc,
         &ValidationError::InvalidGuardianQuorum { quorum: 2, n: 1 },
+    );
+}
+
+// --- key guardians (spec D17) ------------------------------------------------
+
+/// A well-formed key guardian with the given key byte (all 32 bytes equal).
+fn key_guardian(byte: u8) -> KeyGuardian {
+    KeyGuardian {
+        verifier_name: "perch-mldsa-verifier@0.2.0".into(),
+        verifier: "CC5QACNC45UM2FLTKPXD2TME7647YHUPF4PGHQBFRP26PHHDQ6LWAPBF".into(),
+        key: format!("{byte:02x}").repeat(32),
+    }
+}
+
+fn with_guardians(guardians: Vec<String>, keys: Vec<KeyGuardian>, quorum: u32) -> PolicyDoc {
+    let mut doc = base_doc();
+    let mut r = guardian_only_recovery();
+    r.mode = RecoveryMode::GuardianOnly(GuardianSet {
+        guardians,
+        key_guardians: keys,
+        quorum,
+    });
+    doc.recovery = Some(r);
+    doc
+}
+
+const GUARDIAN: &str = "GALZMP2YGMVP6N57D2E6YVKMK3AONEOSC3F2RAXPOAKRIQVTSHJOOBVH";
+
+#[test]
+fn key_guardians_count_toward_the_quorum_alone_or_beside_addresses() {
+    assert_accepts(&with_guardians(vec![], vec![key_guardian(1)], 1));
+    assert_accepts(&with_guardians(
+        vec![GUARDIAN.into()],
+        vec![key_guardian(1), key_guardian(2)],
+        3,
+    ));
+    assert_rejects(
+        &with_guardians(vec![GUARDIAN.into()], vec![key_guardian(1)], 3),
+        &ValidationError::InvalidGuardianQuorum { quorum: 3, n: 2 },
+    );
+    assert_rejects(
+        &with_guardians(vec![], vec![], 1),
+        &ValidationError::EmptyGuardianSet,
+    );
+}
+
+/// The canonical form sorts members per JCS (RFC 8785): `guardians` <
+/// `key-guardians` < `quorum` < `type`, and within a key guardian `key` <
+/// `verifier` < `verifier-name`. An empty member is omitted.
+#[test]
+fn key_guardians_have_one_canonical_spelling() {
+    let doc = with_guardians(vec![], vec![key_guardian(0xab)], 1);
+    let text = canonical_json(&doc);
+    let want = format!(
+        r#""mode":{{"key-guardians":[{{"key":"{k}","verifier":"CC5QACNC45UM2FLTKPXD2TME7647YHUPF4PGHQBFRP26PHHDQ6LWAPBF","verifier-name":"perch-mldsa-verifier@0.2.0"}}],"quorum":1,"type":"guardian-only"}}"#,
+        k = "ab".repeat(32)
+    );
+    assert!(text.contains(&want), "{text}");
+    assert_eq!(from_json(&canonical_json(&doc)).unwrap(), doc);
+
+    let mixed = with_guardians(vec![GUARDIAN.into()], vec![key_guardian(1)], 2);
+    let text = canonical_json(&mixed);
+    assert!(
+        text.contains(&format!(
+            r#""mode":{{"guardians":["{GUARDIAN}"],"key-guardians":["#
+        )),
+        "{text}"
+    );
+    assert_eq!(from_json(&canonical_json(&mixed)).unwrap(), mixed);
+}
+
+/// An absent member is the empty list and a present one is non-empty, so a
+/// guardian set has one spelling.
+#[test]
+fn an_empty_guardian_member_is_refused_rather_than_omitted() {
+    let keys_only = canonical_json(&with_guardians(vec![], vec![key_guardian(1)], 1));
+    let addresses_only = canonical_json(&with_guardians(vec![GUARDIAN.into()], vec![], 1));
+    for (text, empty) in [
+        (&keys_only, r#""guardians":[],"#),
+        (&addresses_only, r#""key-guardians":[],"#),
+    ] {
+        assert!(from_json(text).is_ok());
+        let json = text.replacen(r#""mode":{"#, &format!(r#""mode":{{{empty}"#), 1);
+        assert_ne!(&json, text);
+        assert!(from_json(&json).is_err(), "{json}");
+    }
+}
+
+#[test]
+fn malformed_key_guardians_are_refused() {
+    let cases = [
+        (
+            KeyGuardian {
+                key: "AB".repeat(32),
+                ..key_guardian(1)
+            },
+            ValidationError::InvalidKeyGuardianKey {
+                key: "AB".repeat(32),
+            },
+        ),
+        (
+            KeyGuardian {
+                key: "ab".repeat(31),
+                ..key_guardian(1)
+            },
+            ValidationError::InvalidKeyGuardianKey {
+                key: "ab".repeat(31),
+            },
+        ),
+        (
+            KeyGuardian {
+                verifier: GUARDIAN.into(),
+                ..key_guardian(1)
+            },
+            ValidationError::InvalidKeyGuardianVerifier {
+                verifier: GUARDIAN.into(),
+            },
+        ),
+        (
+            KeyGuardian {
+                verifier_name: "perch-mldsa-verifier".into(),
+                ..key_guardian(1)
+            },
+            ValidationError::InvalidKeyGuardianVerifierName {
+                name: "perch-mldsa-verifier".into(),
+            },
+        ),
+    ];
+    for (k, err) in cases {
+        assert_rejects(&with_guardians(vec![], vec![k], 1), &err);
+    }
+}
+
+#[test]
+fn a_key_is_one_guardian_and_never_a_signer_of_the_same_document() {
+    assert_rejects(
+        &with_guardians(vec![], vec![key_guardian(1), key_guardian(1)], 1),
+        &ValidationError::DuplicateKeyGuardian {
+            key: "01".repeat(32),
+        },
+    );
+
+    // A key with hex letters, so its upper-case spelling differs.
+    let k = key_guardian(0x7c);
+    let mut doc = with_guardians(vec![], vec![k.clone()], 1);
+    doc.signers.push(SignerDecl {
+        id: "mldsa".into(),
+        method: SignerMethod::External {
+            verifier: k.verifier.clone(),
+            key: k.key.clone(),
+            verifier_name: Some(k.verifier_name.clone()),
+        },
+    });
+    assert_rejects(
+        &doc,
+        &ValidationError::KeyGuardianIsSigner { key: k.key.clone() },
+    );
+    // A signer's key may be written in upper case; it is the same key.
+    doc.signers[1].method = SignerMethod::External {
+        verifier: k.verifier.clone(),
+        key: k.key.to_ascii_uppercase(),
+        verifier_name: Some(k.verifier_name.clone()),
+    };
+    assert_rejects(
+        &doc,
+        &ValidationError::KeyGuardianIsSigner { key: k.key.clone() },
+    );
+    // The same key under another verifier is another credential.
+    doc.signers[1].method = SignerMethod::External {
+        verifier: "CCYWLNWRYDCAEM2A2EMTWAMIGWESQGUJNDTRRFIOS5CBPRO54EZ27ABG".into(),
+        key: k.key,
+        verifier_name: None,
+    };
+    let errors = validate(&doc).err().unwrap_or_default();
+    assert!(
+        !errors
+            .iter()
+            .any(|e| matches!(e, ValidationError::KeyGuardianIsSigner { .. })),
+        "{errors:?}"
     );
 }
 

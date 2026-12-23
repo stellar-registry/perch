@@ -1,5 +1,6 @@
 //! Fuzz the recovery member's canonical form, the text `config_hash` commits
-//! to: for ANY `RecoveryConfig` (every profile, guardian set, and baseline shape,
+//! to: for ANY `RecoveryConfig` (every profile, guardian set (address and key
+//! guardians, either list empty), and baseline shape,
 //! arbitrary strings including control characters and non-ASCII, arbitrary
 //! `u32`s), `recovery_canonical_json` is deterministic, is exactly the
 //! document's `recovery` member, parses back to the same configuration, and
@@ -11,12 +12,21 @@
 use arbitrary::Arbitrary;
 use libfuzzer_sys::fuzz_target;
 use perch_ir::{
-    BaselineCommitment, GuardianSet, PolicyDoc, RecoveryConfig, RecoveryMode, RecoveryProfile,
+    BaselineCommitment, GuardianSet, KeyGuardian, PolicyDoc, RecoveryConfig, RecoveryMode,
+    RecoveryProfile,
 };
+
+#[derive(Arbitrary, Debug, Clone)]
+struct AKeyGuardian {
+    verifier_name: String,
+    verifier: String,
+    key: String,
+}
 
 #[derive(Arbitrary, Debug, Clone)]
 struct AGuardians {
     guardians: Vec<String>,
+    key_guardians: Vec<AKeyGuardian>,
     quorum: u32,
 }
 
@@ -61,6 +71,15 @@ struct Case {
 fn guardians(g: AGuardians) -> GuardianSet {
     GuardianSet {
         guardians: g.guardians,
+        key_guardians: g
+            .key_guardians
+            .into_iter()
+            .map(|k| KeyGuardian {
+                verifier_name: k.verifier_name,
+                verifier: k.verifier,
+                key: k.key,
+            })
+            .collect(),
         quorum: g.quorum,
     }
 }

@@ -1,6 +1,9 @@
 import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { policy, external, delegated, isSelf } from '../src/builder.js';
-import { docHash } from '../src/canonical.js';
+import { canonicalJson, docHash } from '../src/canonical.js';
 
 const WEBAUTHN_VERIFIER = 'CD4IF75DNQJKCT35PAJAQDPW3K337EK6SJZDMQEVLXAH65K7ZVZMLXYN';
 const ED25519_VERIFIER = 'CCYWLNWRYDCAEM2A2EMTWAMIGWESQGUJNDTRRFIOS5CBPRO54EZ27ABG';
@@ -107,6 +110,68 @@ describe('fluent builder', () => {
       .build();
 
     expect(docHash(doc)).toBe('d348912f20a15189922d12a06e00a68498bef4f16c8c7e2eeaa919dae9d060b0');
+  });
+
+  // The Rust-emitted `recovery_canonical_json` fixtures with key guardians
+  // (testdata/recovery/, written by perch-ir's `recovery` test): the builder
+  // and the canonicalizer must reproduce them byte for byte, empty lists
+  // omitted.
+  const fixture = (name: string) =>
+    readFileSync(
+      resolve(fileURLToPath(new URL('.', import.meta.url)), '../../../testdata/recovery', name),
+      'utf8',
+    ).trimEnd();
+  const keyGuardian = (key: string) => ({
+    verifierName: 'perch-mldsa-verifier@0.2.0',
+    verifier: ED25519_VERIFIER,
+    key,
+  });
+  const keyGuardians = [
+    keyGuardian('619e07251dc77fab57848cc26e24da309a973a9f0a816e073768a87ed1bce34d'),
+    keyGuardian('2e33d8d59452b5ced1cacb117cb94eacaff158eca9e911dec1d6aabbf13ade44'),
+  ];
+  const guardians = [
+    'GALZMP2YGMVP6N57D2E6YVKMK3AONEOSC3F2RAXPOAKRIQVTSHJOOBVH',
+    'GASP3KHU7JDP23WQINN5DDWC6BYMJ4MFBRLXBPGRAS3EX726YY67JISR',
+    'GDWF3WL7PYYUOLQBRMP5V5I62QU73U4KCGN2CLJDW74LPCXWY3YAUVQZ',
+  ];
+  const recoveryMember = (
+    profile: 'loss' | 'protected',
+    mode: { guardians?: string[]; keyGuardians?: typeof keyGuardians; quorum: number },
+  ) =>
+    canonicalJson(
+      policy()
+        .signer('admin', external(WEBAUTHN_VERIFIER, ADMIN_KEY))
+        .rule('admin', (r) => r.selfAdmin().signedBy('admin'))
+        .recovery({
+          profile,
+          mode: { kind: 'guardian-only', ...mode },
+          controller: 'CC5QACNC45UM2FLTKPXD2TME7647YHUPF4PGHQBFRP26PHHDQ6LWAPBF',
+          ...(profile === 'protected'
+            ? { baseline: { docHash: '27cb38ef07bd8e4f86f07bef4d9272c070c2d9f05063d4c1ad1d4769b1d74a98' } }
+            : {}),
+          replaceable: ['admin'],
+          delayLedgers: 17280,
+          expiryLedgers: 120960,
+          maxCancels: 3,
+        })
+        .build().recovery,
+    );
+
+  it('.recovery() with key guardians reproduces the Rust recovery fixtures', () => {
+    expect(recoveryMember('protected', { guardians, keyGuardians, quorum: 3 })).toBe(
+      fixture('config-key-guardians.canonical.json'),
+    );
+    expect(recoveryMember('loss', { keyGuardians, quorum: 2 })).toBe(
+      fixture('config-key-guardians-only.canonical.json'),
+    );
+    // An empty list is left out, as an absent one is.
+    expect(recoveryMember('loss', { guardians: [], keyGuardians, quorum: 2 })).toBe(
+      fixture('config-key-guardians-only.canonical.json'),
+    );
+    expect(recoveryMember('loss', { guardians, keyGuardians: [], quorum: 2 })).toBe(
+      fixture('config-guardian-only-loss.canonical.json'),
+    );
   });
 
   it('throws on build() when a rule has no scope', () => {

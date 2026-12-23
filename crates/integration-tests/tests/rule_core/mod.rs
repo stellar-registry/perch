@@ -564,6 +564,7 @@ impl<'w> Lab<'w> {
                 let w = self.w;
                 let mode = RecoveryMode::GuardianOnly(GuardianSet {
                     guardians: w.guardians.iter().map(support::strkey).collect(),
+                    key_guardians: Vec::new(),
                     quorum: 2,
                 });
                 Some(RecoveryConfig {

@@ -164,11 +164,28 @@ export class RuleBuilder {
   }
 }
 
+/** A guardian that is a key (spec D17): a verifier published in
+ *  `perch/verifiers` and that verifier's canonical key data (64 lowercase
+ *  hex; for `perch-mldsa-verifier`, `sha256` of the ML-DSA-65 public key). */
+export interface KeyGuardianSpec {
+  /** The verifier's `<name>@<version>` in `perch/verifiers`. */
+  verifierName: string;
+  /** The verifier's address (C-strkey). */
+  verifier: string;
+  key: string;
+}
+
 /** How a recovery attempt is authorized, camelCase like the other builder
  *  inputs; {@link PolicyBuilder.recovery} maps it onto the kebab-case,
- *  type-tagged wire shape, mirroring perch-ir's `RecoveryMode`: a guardian
- *  set and the quorum of its approvals an attempt needs. */
-export type RecoveryModeSpec = { kind: 'guardian-only'; guardians: string[]; quorum: number };
+ *  type-tagged wire shape, mirroring perch-ir's `RecoveryMode`: address and
+ *  key guardians, at least one in total, and the quorum of their approvals an
+ *  attempt needs. An empty or absent list is left out of the document. */
+export type RecoveryModeSpec = {
+  kind: 'guardian-only';
+  guardians?: string[];
+  keyGuardians?: KeyGuardianSpec[];
+  quorum: number;
+};
 
 /** Opt-in account-recovery enrollment, camelCase like the other builder
  *  inputs; {@link PolicyBuilder.recovery} maps it onto perch-ir's
@@ -205,7 +222,22 @@ export function recoverySpecToWire(spec: RecoverySpec): Record<string, unknown> 
 }
 
 function recoveryModeToWire(mode: RecoveryModeSpec): Record<string, unknown> {
-  return { type: mode.kind, guardians: mode.guardians, quorum: mode.quorum };
+  const guardians = mode.guardians ?? [];
+  const keyGuardians = mode.keyGuardians ?? [];
+  return {
+    type: mode.kind,
+    ...(guardians.length > 0 ? { guardians } : {}),
+    ...(keyGuardians.length > 0
+      ? {
+          'key-guardians': keyGuardians.map((k) => ({
+            'verifier-name': k.verifierName,
+            verifier: k.verifier,
+            key: k.key,
+          })),
+        }
+      : {}),
+    quorum: mode.quorum,
+  };
 }
 
 export class PolicyBuilder {

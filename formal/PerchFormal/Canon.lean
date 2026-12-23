@@ -6,7 +6,8 @@ Model twin of `crates/perch-ir/src/canon.rs` (the normative spec is
 `PolicyDoc` can take — JCS string escaping, plain-decimal `u32`s, sorted fixed
 keys, `None` fields omitted, no whitespace, no nulls. That includes the
 optional `recovery` member (`RecoveryConfig`: profile, the
-`guardian-only`/`zk-only`/`combined` mode with its guardian and ZK fields,
+`guardian-only` mode with its address and key guardians, and the retired
+`zk-only`/`combined` modes with their ZK fields,
 controller, baseline, replaceable signer ids, ledger counts), and
 `emitRecovery` on its own is `recovery_canonical_json`, the text the recovery
 controller's `config_hash` commits to.
@@ -102,8 +103,24 @@ inductive CProfile where
   | protected_
 deriving DecidableEq, Repr
 
-/-- `GuardianSet`. -/
+/-- `KeyGuardian`: a verifier name, the verifier, and its key data. -/
+structure CKeyGuardian where
+  verifierName : Str
+  verifier : Str
+  key : Str
+deriving DecidableEq, Repr
+
+/-- `GuardianSet`: address guardians, key guardians, and the quorum. An
+empty list is omitted from the canonical form. -/
 structure CGuardians where
+  guardians : List Str
+  keyGuardians : List CKeyGuardian
+  quorum : Nat
+deriving DecidableEq, Repr
+
+/-- The retired `combined` mode's guardian fields: address guardians only,
+always emitted. -/
+structure CAddressGuardians where
   guardians : List Str
   quorum : Nat
 deriving DecidableEq, Repr
@@ -121,7 +138,7 @@ deriving DecidableEq, Repr
 inductive CMode where
   | guardianOnly (g : CGuardians)
   | zkOnly (z : CZk)
-  | combined (g : CGuardians) (z : CZk)
+  | combined (g : CAddressGuardians) (z : CZk)
 deriving DecidableEq, Repr
 
 /-- `RecoveryConfig`. `baseline` is `BaselineCommitment.doc_hash`, the
@@ -260,23 +277,40 @@ def emitProfile : CProfile → List Char
   | .loss => lit "\"loss\""
   | .protected_ => lit "\"protected\""
 
+/-- A key guardian object, keys sorted: `key`, `verifier`, `verifier-name`. -/
+def emitKeyGuardian (k : CKeyGuardian) : List Char :=
+  lit "{\"key\":" ++ emitStr k.key
+    ++ lit ",\"verifier\":" ++ emitStr k.verifier
+    ++ lit ",\"verifier-name\":" ++ emitStr k.verifierName
+    ++ lit "}"
+
+/-- A guardian set's list members, each followed by its comma, in key
+order (`guardians` < `key-guardians`); an empty list is omitted. -/
+def emitGuardianMembers (g : CGuardians) : List Char :=
+  (match g.guardians with
+    | [] => []
+    | x :: xs => lit "\"guardians\":" ++ emitList emitStr (x :: xs) ++ lit ",")
+  ++ (match g.keyGuardians with
+    | [] => []
+    | k :: ks => lit "\"key-guardians\":" ++ emitList emitKeyGuardian (k :: ks) ++ lit ",")
+
 /-- The mode object: the guardian fields, the ZK fields, or both, beside the
 `type` tag, with keys sorted across the whole object (`combined` interleaves
 `guardians` between `enrollment-id` and `pool`). -/
 def emitMode : CMode → List Char
   | .guardianOnly g =>
-    lit "{\"guardians\":" ++ emitList emitStr g.guardians
-      ++ lit ",\"quorum\":" ++ emitNat g.quorum
+    lit "{" ++ emitGuardianMembers g
+      ++ lit "\"quorum\":" ++ emitNat g.quorum
       ++ lit ",\"type\":\"guardian-only\"}"
   | .zkOnly z =>
-    lit "{\"adapter\":" ++ emitStr z.adapter
+    lit "{" ++ lit "\"adapter\":" ++ emitStr z.adapter
       ++ lit ",\"circuit-id\":" ++ emitStr z.circuitId
       ++ lit ",\"commitment\":" ++ emitStr z.commitment
       ++ lit ",\"enrollment-id\":" ++ emitStr z.enrollmentId
       ++ lit ",\"pool\":" ++ emitStr z.pool
       ++ lit ",\"type\":\"zk-only\"}"
   | .combined g z =>
-    lit "{\"adapter\":" ++ emitStr z.adapter
+    lit "{" ++ lit "\"adapter\":" ++ emitStr z.adapter
       ++ lit ",\"circuit-id\":" ++ emitStr z.circuitId
       ++ lit ",\"commitment\":" ++ emitStr z.commitment
       ++ lit ",\"enrollment-id\":" ++ emitStr z.enrollmentId
@@ -610,38 +644,68 @@ def pProfile : P CProfile :=
       let ((), r1) ← pExact (lit "\"protected\"") input
       some (.protected_, r1))
 
-def pMode : P CMode :=
-  pOpt (lit "{\"guardians\":")
-    (fun input => do
-      let (gs, r1) ← pList pStr input
-      let ((), r2) ← pExact (lit ",\"quorum\":") r1
-      let (q, r3) ← pNat r2
-      let ((), r4) ← pExact (lit ",\"type\":\"guardian-only\"}") r3
-      some (.guardianOnly ⟨gs, q⟩, r4))
-    (fun input => do
-      let ((), r1) ← pExact (lit "{\"adapter\":") input
-      let (adapter, r2) ← pStr r1
-      let ((), r3) ← pExact (lit ",\"circuit-id\":") r2
-      let (circuitId, r4) ← pStr r3
-      let ((), r5) ← pExact (lit ",\"commitment\":") r4
-      let (commitment, r6) ← pStr r5
-      let ((), r7) ← pExact (lit ",\"enrollment-id\":") r6
-      let (enrollmentId, r8) ← pStr r7
-      pOpt (lit ",\"guardians\":")
-        (fun i => do
-          let (gs, s1) ← pList pStr i
-          let ((), s2) ← pExact (lit ",\"pool\":") s1
-          let (pool, s3) ← pStr s2
-          let ((), s4) ← pExact (lit ",\"quorum\":") s3
-          let (q, s5) ← pNat s4
-          let ((), s6) ← pExact (lit ",\"type\":\"combined\"}") s5
-          some (.combined ⟨gs, q⟩ ⟨adapter, circuitId, pool, enrollmentId, commitment⟩, s6))
-        (fun i => do
-          let ((), s1) ← pExact (lit ",\"pool\":") i
-          let (pool, s2) ← pStr s1
-          let ((), s3) ← pExact (lit ",\"type\":\"zk-only\"}") s2
-          some (.zkOnly ⟨adapter, circuitId, pool, enrollmentId, commitment⟩, s3))
-        r8)
+def pKeyGuardian : P CKeyGuardian
+  | input => do
+    let ((), r1) ← pExact (lit "{\"key\":") input
+    let (key, r2) ← pStr r1
+    let ((), r3) ← pExact (lit ",\"verifier\":") r2
+    let (verifier, r4) ← pStr r3
+    let ((), r5) ← pExact (lit ",\"verifier-name\":") r4
+    let (verifierName, r6) ← pStr r5
+    let ((), r7) ← pExact (lit "}") r6
+    some (⟨verifierName, verifier, key⟩, r7)
+
+/-- The inverse of `emitGuardianMembers`: each list member is optional. -/
+def pGuardianMembers : P (List Str × List CKeyGuardian)
+  | input => do
+    let (gs, r1) ← pOpt (lit "\"guardians\":")
+      (fun i => do
+        let (gs, s1) ← pList pStr i
+        let ((), s2) ← pExact (lit ",") s1
+        some (gs, s2))
+      (fun i => some ([], i)) input
+    let (ks, r2) ← pOpt (lit "\"key-guardians\":")
+      (fun i => do
+        let (ks, s1) ← pList pKeyGuardian i
+        let ((), s2) ← pExact (lit ",") s1
+        some (ks, s2))
+      (fun i => some ([], i)) r1
+    some ((gs, ks), r2)
+
+def pMode : P CMode
+  | input => do
+    let ((), r0) ← pExact (lit "{") input
+    pOpt (lit "\"adapter\":")
+      (fun r1 => do
+        let (adapter, r2) ← pStr r1
+        let ((), r3) ← pExact (lit ",\"circuit-id\":") r2
+        let (circuitId, r4) ← pStr r3
+        let ((), r5) ← pExact (lit ",\"commitment\":") r4
+        let (commitment, r6) ← pStr r5
+        let ((), r7) ← pExact (lit ",\"enrollment-id\":") r6
+        let (enrollmentId, r8) ← pStr r7
+        pOpt (lit ",\"guardians\":")
+          (fun i => do
+            let (gs, s1) ← pList pStr i
+            let ((), s2) ← pExact (lit ",\"pool\":") s1
+            let (pool, s3) ← pStr s2
+            let ((), s4) ← pExact (lit ",\"quorum\":") s3
+            let (q, s5) ← pNat s4
+            let ((), s6) ← pExact (lit ",\"type\":\"combined\"}") s5
+            some (.combined ⟨gs, q⟩ ⟨adapter, circuitId, pool, enrollmentId, commitment⟩, s6))
+          (fun i => do
+            let ((), s1) ← pExact (lit ",\"pool\":") i
+            let (pool, s2) ← pStr s1
+            let ((), s3) ← pExact (lit ",\"type\":\"zk-only\"}") s2
+            some (.zkOnly ⟨adapter, circuitId, pool, enrollmentId, commitment⟩, s3))
+          r8)
+      (fun r1 => do
+        let ((gs, ks), r2) ← pGuardianMembers r1
+        let ((), r3) ← pExact (lit "\"quorum\":") r2
+        let (q, r4) ← pNat r3
+        let ((), r5) ← pExact (lit ",\"type\":\"guardian-only\"}") r4
+        some (.guardianOnly ⟨gs, ks, q⟩, r5))
+      r0
 
 def pRecovery : P CRecovery
   | input => do

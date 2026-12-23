@@ -123,6 +123,8 @@ drt: formal
       ../testdata/ci-publish-recovery-combined.canonical.json \
       --recovery \
       ../testdata/recovery/config-guardian-only.canonical.json \
+      ../testdata/recovery/config-key-guardians.canonical.json \
+      ../testdata/recovery/config-key-guardians-only.canonical.json \
       ../testdata/recovery/config-zk-only.canonical.json \
       ../testdata/recovery/config-combined.canonical.json
 

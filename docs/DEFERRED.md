@@ -37,7 +37,7 @@ identity: `doc_hash = SHA-256(canonical bytes)`, plus two tagged fragment
 hashes, `rule_hash` (`"perch/rule" ‖ rule bytes`) and `config_hash`
 (`"perch/recovery/config" ‖ recovery member bytes`). A recovery attempt
 records two digests of its derived target ([spec](recovery/spec.md) §6.3,
-T1): `target_bytes_hash`, which the controller's `enforce` compares with
+T1): `target_bytes_hash`, which the controller's `rcv_complete` compares with
 `sha256` of the completing `apply_doc` bytes, and `target_doc_hash`, which
 `rcv_sync` compares with the identity the account's compiler computed. Under
 CANON v1 the two are equal (`canonical_bytes_identity`,
@@ -399,14 +399,14 @@ on [#3](https://github.com/theahaco/stellar-contracts-OZ/pull/3).
 *exact* authorized target bytes, not merely a document that compiles to the
 authorized canonical identity.
 
-**Current behaviour:** at T5 the controller's `enforce` checks
+**Current behaviour:** at T5 the controller's `rcv_complete` checks
 `sha256(target_bytes) = A.target_bytes_hash` for the context it authorizes and
 writes a completion marker holding the canonical identity
 `(attempt_id, A.target_doc_hash, L)`. The account's `apply_doc` body runs
 `rcv_sync` with the identity it compiled; `rcv_sync` consumes a marker when the
 identity, ledger, and authorized attempt match, and does not re-check the
 consuming invocation's input bytes against `A.target_bytes_hash`. Because
-`enforce` runs for every context in an authorization tree — including a
+`rcv_complete` runs for every context in an authorization tree — including a
 sub-invocation that never executes — a marker can be left behind, and within
 the same ledger and authorized window an `apply_doc` under ordinary owner
 authorization that carries a differently formatted spelling of the same

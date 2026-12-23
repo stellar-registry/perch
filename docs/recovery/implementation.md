@@ -20,8 +20,8 @@ it relies on (`crates/perch-smart-account`).
 
 Every test in `recovery.rs` and `account_capabilities.rs` runs under
 enforcing authorization (`set_auths` with hand-built entries, see
-`tests/support/mod.rs`), so the account's real `__check_auth`, OZ rule
-selection, and the controller's `enforce` all run. The world uses the real
+`tests/support/mod.rs`), so the account's real `__check_auth`, its rule
+selection, and the controller's `rcv_complete` all run. The world uses the real
 account, compiler, interpreter, and controller. Keys and guardians are
 stand-in custom accounts. Flows on the release wasm, with real passkeys,
 are in `release_stack.rs` ([`budgets.md`](budgets.md)).
@@ -39,8 +39,8 @@ is named.
 | Evidence-free attempts block nothing; authorization invalidates every sibling with one `invalidate_below` write | [§6.3](spec.md#63-transitions) T4, D2 | controller promotion | `evidence_free_attempts_freeze_nothing_and_block_nothing`, `the_first_authorized_attempt_invalidates_its_siblings` |
 | A lost-key source is compared at promotion; a changed source is stored as `Invalidated` | [§6.3](spec.md#63-transitions) T4 | controller promotion | `a_lost_key_attempt_whose_source_changed_needs_a_fresh_attempt` |
 | Attempt storage: temporary while collecting, persistent once authorized or when the evidence window exceeds the maximum TTL; `NoSuchAttempt` once the entry is gone | [§3.6](spec.md#36-storage-lifetime), [§6.2](spec.md#62-attempt-states) | controller `save` | not pinned by a test |
-| Two-digest target binding: `target_doc_hash` and `target_bytes_hash` from one `derive_target`; `enforce` checks the bytes, `rcv_sync` the identity | [§6.3](spec.md#63-transitions) T1, T5 | controller `begin_*`, `enforce`, `rcv_sync` | `target_binding.rs`, `completion_must_submit_exactly_the_target_inside_its_window` |
-| Completion marker: temporary, bound to `(attempt_id, target_doc_hash, ledger)`; a marker left by an unexecuted sub-invocation is ignored | [§6.3](spec.md#63-transitions) T5 | controller `enforce`, `rcv_sync` (`CompletionMarker`) | `a_marker_left_by_an_unexecuted_sub_invocation_is_ignored` |
+| Two-digest target binding: `target_doc_hash` and `target_bytes_hash` from one `derive_target`; `rcv_complete` checks the bytes, `rcv_sync` the identity | [§6.3](spec.md#63-transitions) T1, T5 | controller `begin_*`, `rcv_complete`, `rcv_sync` | `target_binding.rs`, `completion_must_submit_exactly_the_target_inside_its_window` |
+| Completion marker: temporary, bound to `(attempt_id, target_doc_hash, ledger)`; a marker left by an unexecuted sub-invocation is ignored | [§6.3](spec.md#63-transitions) T5 | controller `rcv_complete`, `rcv_sync` (`CompletionMarker`) | `a_marker_left_by_an_unexecuted_sub_invocation_is_ignored` |
 | Invoker-only hooks: reserved names refused in `__check_auth` and `execute`; the controller's configuration written only by `rcv_sync` | [§15](spec.md#15-invoker-only-hooks-and-other-authorization-paths), D12 | account `check_auth`, `execute`; `perch_recovery_interface::account::is_reserved_invoker_only` | `hooks_are_unreachable_except_from_the_accounts_own_flows`, `account_capabilities.rs::execute_calls_as_the_account_and_refuses_invoker_only_hooks` |
 | Rules may be scoped to the account's own controller (so it can act as a guardian there); a controller-scoped rule reaches only guardian approvals (I1–I3) | [§15](spec.md#15-invoker-only-hooks-and-other-authorization-paths) | reserved-name guard | `a_controller_scoped_rule_reaches_no_reserved_controller_entry_point`, `a_perch_account_guards_another_at_its_own_controller_until_it_is_frozen` |
 | The controller re-checks timing, quorum range (address and key guardians together), the account not among its own guardians, and key guardians distinct by key (`InvalidConfiguration`), because any contract can call `rcv_sync` for itself | [§3.1](spec.md#31-schema), [§15](spec.md#15-invoker-only-hooks-and-other-authorization-paths) | controller `check_config` | `an_account_cannot_be_its_own_guardian`, `key_guardian_evidence.rs::the_controller_checks_key_guardians_in_any_configuration` |
@@ -94,7 +94,7 @@ What the spec leaves to the implementation, or what only its tests show.
   consumers a spurious stale-revision result, which is safe.
   `configuration()` returns it with everything rule selection needs, read
   at one ledger. A completion may carry `expected_revision` too: the
-  controller's `enforce` reads only argument 0. `StaleRevision` is the last
+  controller's `rcv_complete` reads only argument 0. `StaleRevision` is the last
   code of the account's error enum.
 - **Account renewal.** Each revoked fingerprint is its own persistent
   entry, so the account's `renew` takes the fingerprints to extend; it also

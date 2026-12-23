@@ -186,7 +186,7 @@ backend needs no integration review with the core paths it touches
 
 | Path | What |
 | --- | --- |
-| `crates/perch-recovery/**` | The controller: attempts, evidence, promotion, cancellation, `enforce` and `rcv_sync`, completion, the two-digest target binding, configuration changes |
+| `crates/perch-recovery/**` | The controller: attempts, evidence, promotion, cancellation, `rcv_complete` and `rcv_sync`, completion, the two-digest target binding, configuration changes |
 | `crates/perch-recovery-interface/**` except the `zk` module (`src/zk.rs`, `src/zk/`) | The statement and its encoding; the controller, account, and configuration interfaces; credential fingerprints; `rule_hash` and `config_hash` |
 | `crates/perch-ir/**`, [`CANONICAL.md`](../CANONICAL.md) | The document schema, validation, and CANON v1 canonical bytes |
 | `crates/perch-doc-compiler/**` except the caps | `compile_doc`, `derive_target`, `config_hash`, credential canonicalization |

@@ -20,7 +20,10 @@ use soroban_sdk_tools::scerr;
 
 /// Everything a recovery controller can refuse. Codes are sequential from 1
 /// in declaration order and are wire format: append new variants at the
-/// end, never reorder.
+/// end, never reorder or remove. A retired variant stays as a placeholder
+/// (codes 10-13, 21, 25 and 26 were the retired ZK modes' refusals); a
+/// wrapping enum (`#[from_contract_client]`) sizes its range by the variant
+/// count, so the codes must stay contiguous.
 #[scerr]
 pub enum RecoveryError {
     /// No configuration is enrolled for this account at this controller.
@@ -43,16 +46,20 @@ pub enum RecoveryError {
     WrongTarget,
     /// The address is not an enrolled guardian.
     NotAGuardian,
-    /// This guardian or factor already counted for this statement.
+    /// This guardian already counted for this statement.
     AlreadyCounted,
-    /// The enrolled mode has no guardian factor.
-    ModeHasNoGuardians,
-    /// The enrolled mode has no ZK factor.
-    ModeHasNoZk,
-    /// The adapter refused the proof (its `ZkAdapterError` says why).
-    ZkEvidenceRejected,
-    /// The proof's nullifier is spent.
-    NullifierSpent,
+    /// Retired: never returned. Holds code 10 so later codes keep their
+    /// numbers.
+    Retired10,
+    /// Retired: never returned. Holds code 11 so later codes keep their
+    /// numbers.
+    Retired11,
+    /// Retired: never returned. Holds code 12 so later codes keep their
+    /// numbers.
+    Retired12,
+    /// Retired: never returned. Holds code 13 so later codes keep their
+    /// numbers.
+    Retired13,
     /// The statement's freshness bound has passed or reaches too far.
     EvidenceExpired,
     /// The statement cannot be encoded (a non-contract account or
@@ -69,20 +76,21 @@ pub enum RecoveryError {
     InvalidReplacements,
     /// The target or a replacement contains a revoked credential.
     CredentialRevoked,
-    /// The ZK enrollment id was enrolled for this account before.
-    // docs/account-interface.md, "Errors".
-    EnrollmentIdReused,
+    /// Retired: never returned. Holds code 21 so later codes keep their
+    /// numbers.
+    Retired21,
     /// Compromise recovery with no baseline enrolled.
     NoBaseline,
     /// Compromise recovery before the baseline's content was published.
     BaselineNotPublished,
     /// The published document does not hash to the enrolled baseline.
     BaselineMismatch,
-    /// The adapter's circuit id or tree depth does not match the enrolled
-    /// factor and pool.
-    ZkWiringMismatch,
-    /// The ZK factor changed without a new enrollment id.
-    ZkFactorChangedInPlace,
+    /// Retired: never returned. Holds code 25 so later codes keep their
+    /// numbers.
+    Retired25,
+    /// Retired: never returned. Holds code 26 so later codes keep their
+    /// numbers.
+    Retired26,
     /// The configuration is malformed.
     // For example, the account is one of its own guardians, or the quorum is
     // out of range.
@@ -114,8 +122,7 @@ pub enum SyncOutcome {
     /// removed, or the account switched to another controller).
     Removed,
     /// The authorized attempt completed in this invocation. The account
-    /// inserts the new leaf if the enrollment id changed, records the
-    /// enrollment id, revokes [`Completion::replaced`] together with every
+    /// revokes [`Completion::replaced`] together with every
     /// credential the completion removed from its current document (spec §8;
     /// `credential::revocations` computes the union), clears
     /// its pending upgrade, and clears its freeze mirror.
@@ -235,10 +242,18 @@ mod test {
     use super::*;
 
     #[test]
-    fn error_codes_are_sequential_from_one() {
+    fn error_codes_keep_their_wire_numbers() {
         assert_eq!(RecoveryError::NotEnrolled as u32, 1);
-        assert_eq!(RecoveryError::AttemptAuthorized as u32, 2);
-        assert_eq!(RecoveryError::MalformedContextRule as u32, 30);
+        assert_eq!(RecoveryError::AlreadyCounted as u32, 9);
+        assert_eq!(RecoveryError::Retired10 as u32, 10);
+        assert_eq!(RecoveryError::Retired13 as u32, 13);
+        assert_eq!(RecoveryError::EvidenceExpired as u32, 14);
+        assert_eq!(RecoveryError::CredentialRevoked as u32, 20);
+        assert_eq!(RecoveryError::Retired21 as u32, 21);
+        assert_eq!(RecoveryError::NoBaseline as u32, 22);
+        assert_eq!(RecoveryError::BaselineMismatch as u32, 24);
+        assert_eq!(RecoveryError::Retired26 as u32, 26);
+        assert_eq!(RecoveryError::InvalidConfiguration as u32, 27);
         assert_eq!(RecoveryError::ReplacedCredentialRetained as u32, 31);
     }
 }

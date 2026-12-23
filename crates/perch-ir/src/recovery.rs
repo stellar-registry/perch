@@ -8,12 +8,12 @@
 //!   `recovery` member is ignored.
 //!
 //! Either way the target takes the source's signers and rules, the account's
-//! *current* recovery member (with the declared ZK rotation, if any), and
-//! nothing else. [`derive_target`] applies rules 1-5 of spec §7.3. The caller
-//! then validates, network-binds, compiles, and anti-brick-checks the result
-//! (rule 6) and checks it against the account's revoked set (rule 7).
+//! *current* recovery member, and nothing else. [`derive_target`] applies
+//! rules 1-3 and 5 of spec §7.3. The caller then validates, network-binds,
+//! compiles, and anti-brick-checks the result (rule 6) and checks it against
+//! the account's revoked set (rule 7).
 
-use crate::doc::{PolicyDoc, RecoveryMode, SignerMethod};
+use crate::doc::{PolicyDoc, SignerMethod};
 use core::fmt;
 
 #[cfg(not(feature = "std"))]
@@ -38,14 +38,6 @@ pub struct Replacement {
     pub method: SignerMethod,
 }
 
-/// The fresh ZK enrollment a completion installs, as the document spells it
-/// (64 lowercase hex characters each).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ZkRotation {
-    pub enrollment_id: String,
-    pub commitment: String,
-}
-
 /// Why a target cannot be derived.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DeriveError {
@@ -62,10 +54,6 @@ pub enum DeriveError {
     /// The replacement is a different kind of credential, or an external
     /// credential with a different verifier, than the one it replaces.
     KindMismatch { id: String },
-    /// A ZK rotation was given for a mode without a ZK factor, or omitted
-    /// for a mode with one. (Whether the id is fresh depends on the
-    /// account's history, which the recovery controller checks.)
-    ZkEnrollmentMismatch,
 }
 
 impl fmt::Display for DeriveError {
@@ -84,9 +72,6 @@ impl fmt::Display for DeriveError {
                 f,
                 "replacement for `{id}` changes its credential kind or verifier"
             ),
-            DeriveError::ZkEnrollmentMismatch => {
-                write!(f, "the ZK rotation does not match the enrolled mode")
-            }
         }
     }
 }
@@ -95,20 +80,17 @@ impl fmt::Display for DeriveError {
 /// lost-key, the baseline for compromise) and `current` (the applied
 /// document, whose `recovery` member the target keeps).
 ///
-/// `replacements` must be in strictly ascending signer-id byte order. `zk`
-/// must be present exactly when the current mode has a ZK factor. Whether its
-/// enrollment id is fresh, whether any credential is revoked, and whether
-/// every replaced credential leaves the target depend on the account's
-/// history or on canonical keys, so the recovery controller checks them
-/// (spec §7.3 rules 4, 7, 8).
+/// `replacements` must be in strictly ascending signer-id byte order.
+/// Whether any credential is revoked, and whether every replaced credential
+/// leaves the target, depend on the account's history or on canonical keys,
+/// so the recovery controller checks them (spec §7.3 rules 7, 8).
 pub fn derive_target(
     source: &PolicyDoc,
     current: &PolicyDoc,
     action: DeriveAction,
     replacements: &[Replacement],
-    zk: Option<&ZkRotation>,
 ) -> Result<PolicyDoc, DeriveError> {
-    let mut recovery = current.recovery.clone().ok_or(DeriveError::NotEnrolled)?;
+    let recovery = current.recovery.clone().ok_or(DeriveError::NotEnrolled)?;
 
     if replacements
         .windows(2)
@@ -165,19 +147,6 @@ pub fn derive_target(
                 })
             }
         };
-    }
-
-    let factor = match &mut recovery.mode {
-        RecoveryMode::GuardianOnly(_) => None,
-        RecoveryMode::ZkOnly(z) | RecoveryMode::Combined(_, z) => Some(z),
-    };
-    match (factor, zk) {
-        (None, None) => {}
-        (Some(f), Some(rot)) => {
-            f.enrollment_id = rot.enrollment_id.clone();
-            f.commitment = rot.commitment.clone();
-        }
-        _ => return Err(DeriveError::ZkEnrollmentMismatch),
     }
 
     target.recovery = Some(recovery);

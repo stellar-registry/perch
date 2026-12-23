@@ -1,6 +1,6 @@
 //! Typed storage handles (`soroban-sdk-tools`' `#[contractstorage]`). Every
-//! entry is per account, per attempt, per nullifier, or per statement
-//! digest: the controller has no global configuration (spec §16).
+//! entry is per account, per attempt, or per statement digest: the
+//! controller has no global configuration (spec §16).
 //!
 //! Persistent entries are extended to the network maximum whenever written
 //! (and by the permissionless `renew`), and an archived persistent entry is
@@ -39,8 +39,6 @@ pub struct RecoveryStorage {
     pub collecting: TemporaryMap<(Address, u64), Attempt>,
     /// The completing invocation's marker (spec T5).
     pub completing: TemporaryMap<Address, CompletionMarker>,
-    /// Spent nullifiers, per account (spec §11). Never cleared.
-    pub nullifier: PersistentMap<(Address, BytesN<32>), bool>,
     /// Recorded `Reconfigure`/`Upgrade` evidence, by statement digest.
     pub approval: PersistentMap<(Address, BytesN<32>), ChangeApproval>,
     /// Published baseline documents' canonical bytes, by hash (spec §3.5).

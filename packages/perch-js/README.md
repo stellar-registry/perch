@@ -309,8 +309,8 @@ account refuses any other with `NotNormalForm`.
 ### Hashes and encodings
 
 `docHash`, `ruleHash`, `configHash`, `statementDigest`, `replacementsHash`,
-`credentialFingerprint`, `zkStatementFields`, `signingDigest`,
-`buildAuthPayload`, and `rebuildGrantDoc` are pinned against vectors the
+`credentialFingerprint`, `signingDigest`, `buildAuthPayload`, and
+`rebuildGrantDoc` are pinned against vectors the
 Rust suite writes from the contracts' own code (`testdata/`).
 
 perch-js does not compile documents. The account's pinned on-chain doc

@@ -87,7 +87,7 @@ fn execute_upgrade(
 #[test]
 fn execute_calls_as_the_account_and_refuses_invoker_only_hooks() {
     let w = world();
-    w.enroll(&w.doc(Some(w.recovery("loss", Mode::Zk))));
+    w.enroll(&w.doc(Some(w.recovery("loss", Mode::Guardian))));
 
     // The target's `account.require_auth()` passes by invoker authorization.
     let hits = execute(&w, &w.target, "protected", args(&w, &w.account)).expect("execute");
@@ -98,7 +98,7 @@ fn execute_calls_as_the_account_and_refuses_invoker_only_hooks() {
     // invoker of a hook.
     for (target, f) in [
         (&w.controller, "rcv_cancel"),
-        (&w.pool, "rcv_insert"),
+        (&w.target, "rcv_insert"),
         (&w.target, "install"),
         (&w.account, "rcv_gate"),
     ] {
@@ -305,7 +305,7 @@ fn a_completed_recovery_clears_the_pending_upgrade() {
     schedule(&w, &wasm, 0).unwrap();
     let generation = w.client().recovery_generation();
 
-    let replacements = w.replacements(&w.new_key(), None);
+    let replacements = w.replacements(&w.new_key());
     let source = w.client().applied_doc().unwrap();
     let attempt = w.ctl().begin_lost_key(&w.account, &replacements);
     let target = w.target_bytes(
@@ -393,7 +393,7 @@ fn upgrades_are_blocked_while_an_attempt_is_authorized() {
     let wasm = upload(&w);
     let id = schedule(&w, &wasm, 0).unwrap();
 
-    let replacements = w.replacements(&w.new_key(), None);
+    let replacements = w.replacements(&w.new_key());
     let attempt = w.ctl().begin_lost_key(&w.account, &replacements);
     w.guardian(0, attempt, EvidenceDomain::Initiate);
     w.guardian(1, attempt, EvidenceDomain::Initiate);
@@ -456,7 +456,7 @@ fn protected_upgrades_need_the_condition_over_the_exact_wasm() {
 
     // A successful recovery clears it.
     let new_owner = w.new_key();
-    let replacements = w.replacements(&new_owner, None);
+    let replacements = w.replacements(&new_owner);
     let source = w.client().applied_doc().unwrap();
     let attempt = w.ctl().begin_lost_key(&w.account, &replacements);
     let target = w.target_bytes(RecoveryAction::LostKey, &source, &replacements);

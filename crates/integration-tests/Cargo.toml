@@ -26,11 +26,8 @@ perch-testkit = { version = "0.1.1", path = "../perch-testkit" }
 perch-registry-resolve = { version = "0.1.1", path = "../perch-registry-resolve" }
 perch-recovery = { version = "0.3.0", path = "../perch-recovery" }
 perch-recovery-interface = { version = "0.1.0", path = "../perch-recovery-interface" }
-perch-zk-pool = { version = "0.2.1", path = "../perch-zk-pool" }
 arbitrary = "1"
 proptest = "1"
-perch-zk-primitives = { version = "0.1.0", path = "../perch-zk-primitives" }
-perch-zk-prover = { version = "0.1.0", path = "../perch-zk-prover" }
 perch-account-factory = { version = "0.5.0", path = "../perch-account-factory" }
 # The `perch/verifiers` registry's real code (`verifier_names.rs`): the
 # compiler resolves a published name through its `fetch_hash`.

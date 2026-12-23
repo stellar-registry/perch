@@ -44,8 +44,7 @@ use soroban_sdk_tools::scerr;
 /// `perch-recovery-interface` and re-exported here for the compiler's
 /// consumers.
 pub use perch_recovery_interface::config::{
-    CompiledGuardianSet, CompiledRecoveryConfig, CompiledRecoveryMode, CompiledZkFactor,
-    RecoveryProfile,
+    CompiledGuardianSet, CompiledRecoveryConfig, CompiledRecoveryMode, RecoveryProfile,
 };
 
 #[cfg(feature = "contract")]
@@ -162,10 +161,10 @@ pub enum DocCompilerError {
     /// the action is not a recovery attempt.
     // docs/account-interface.md, "Errors".
     ReplacementRefused,
-    /// `derive_target`: the ZK enrollment is missing, unexpected, or reuses
-    /// the enrolled id.
-    // Missing for a ZK mode, present for a guardian-only mode.
-    ZkEnrollmentMismatch,
+    /// Retired: never returned. Holds code 10 so the next code, and every
+    /// account error the account numbers after this enum, keep their
+    /// numbers.
+    Retired10,
     /// `derive_target`: the target has no constraint-free admin rule with a
     /// signer (the anti-brick check).
     AdminLockout,
@@ -267,8 +266,8 @@ pub struct DerivedTarget {
     pub canonical: Bytes,
     /// `sha256` of `canonical`: the target's `doc_hash`.
     pub doc_hash: BytesN<32>,
-    /// The target's recovery `config_hash` (the current one, or the current
-    /// one with the declared ZK rotation).
+    /// The target's recovery `config_hash`: the current one, which the
+    /// target keeps.
     pub config_hash: BytesN<32>,
     /// Fingerprints of every credential in the target (spec §7.3 rule 7).
     pub fingerprints: Vec<BytesN<32>>,
@@ -493,7 +492,7 @@ impl PerchDocCompiler {
     /// is the account's applied document (lost-key) or the published
     /// baseline (compromise); `current_json` is the applied document, whose
     /// recovery member the target keeps. The target is the source with
-    /// exactly the declared replacements and ZK rotation, then validated,
+    /// exactly the declared replacements, then validated,
     /// network-bound, capped, compiled, and anti-brick-checked like any
     /// applied document. Pure: no auth, no storage. The controller calls it
     /// when an attempt begins, and completers simulate it to obtain the
@@ -505,7 +504,7 @@ impl PerchDocCompiler {
         action: RecoveryAction,
         replacements: ReplacementSet,
     ) -> Result<DerivedTarget, DocCompilerError> {
-        use perch_ir::recovery::{self, DeriveAction, DeriveError, Replacement, ZkRotation};
+        use perch_ir::recovery::{self, DeriveAction, DeriveError, Replacement};
 
         let action = match action {
             RecoveryAction::LostKey => DeriveAction::LostKey,
@@ -522,25 +521,12 @@ impl PerchDocCompiler {
                 method: to_signer_method(&r.credential),
             });
         }
-        let rotation = match replacements.zk_enrollment.len() {
-            0 => None,
-            1 => {
-                let z = replacements.zk_enrollment.get_unchecked(0);
-                Some(ZkRotation {
-                    enrollment_id: hex::encode(z.id.to_array()),
-                    commitment: hex::encode(z.commitment.to_array()),
-                })
-            }
-            _ => return Err(DocCompilerError::ZkEnrollmentMismatch),
-        };
-
-        let target =
-            recovery::derive_target(&source, &current, action, &declared, rotation.as_ref())
-                .map_err(|err| match err {
-                    DeriveError::NotEnrolled => DocCompilerError::NotEnrolled,
-                    DeriveError::ZkEnrollmentMismatch => DocCompilerError::ZkEnrollmentMismatch,
-                    _ => DocCompilerError::ReplacementRefused,
-                })?;
+        let target = recovery::derive_target(&source, &current, action, &declared).map_err(
+            |err| match err {
+                DeriveError::NotEnrolled => DocCompilerError::NotEnrolled,
+                _ => DocCompilerError::ReplacementRefused,
+            },
+        )?;
 
         let compiled = compile_parsed(e, &target)?;
         if !admin_survives(&compiled) {
@@ -829,10 +815,6 @@ fn to_compiled_recovery(
         perch_ir::RecoveryMode::GuardianOnly(g) => {
             CompiledRecoveryMode::GuardianOnly(to_compiled_guardian_set(e, g))
         }
-        perch_ir::RecoveryMode::ZkOnly(z) => CompiledRecoveryMode::ZkOnly(to_compiled_zk(e, z)?),
-        perch_ir::RecoveryMode::Combined(g, z) => {
-            CompiledRecoveryMode::Combined(to_compiled_guardian_set(e, g), to_compiled_zk(e, z)?)
-        }
     };
     let baseline = match &r.baseline {
         Some(b) => Some(hex_bytes_32(e, &b.doc_hash)?),
@@ -866,17 +848,6 @@ fn to_compiled_guardian_set(e: &Env, g: &perch_ir::GuardianSet) -> CompiledGuard
         guardians,
         quorum: g.quorum,
     }
-}
-
-#[cfg(feature = "contract")]
-fn to_compiled_zk(e: &Env, z: &perch_ir::ZkFactor) -> Result<CompiledZkFactor, DocCompilerError> {
-    Ok(CompiledZkFactor {
-        adapter: Address::from_str(e, &z.adapter),
-        circuit_id: hex_bytes_32(e, &z.circuit_id)?,
-        pool: Address::from_str(e, &z.pool),
-        enrollment_id: hex_bytes_32(e, &z.enrollment_id)?,
-        commitment: hex_bytes_32(e, &z.commitment)?,
-    })
 }
 
 /// A validated document rule → wire rule (resolved soroban types). Refuses

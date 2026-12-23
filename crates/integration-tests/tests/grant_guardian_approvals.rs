@@ -310,7 +310,7 @@ fn grant_rules_cannot_cast_guardian_approvals() {
     let key = w.new_key();
     let id = w
         .ctl()
-        .begin_lost_key(&w.account, &w.replacements(&w.new_key(), None));
+        .begin_lost_key(&w.account, &w.replacements(&w.new_key()));
     let (subject, valid_until) = change(&w);
 
     for g in [&unadopted, &elsewhere] {
@@ -370,7 +370,7 @@ fn a_grant_applied_before_a_controller_was_adopted_casts_no_guardian_approval() 
     guard_with(&w, &[&same, &another]);
     let id = w
         .ctl()
-        .begin_lost_key(&w.account, &w.replacements(&w.new_key(), None));
+        .begin_lost_key(&w.account, &w.replacements(&w.new_key()));
     let (subject, valid_until) = change(&w);
     for g in [&same, &another] {
         let rule = g.grant_rule(&w, 1);
@@ -426,7 +426,7 @@ fn the_admin_document_still_casts_guardian_approvals() {
     for g in [unadopted, elsewhere] {
         let id = w
             .ctl()
-            .begin_lost_key(&w.account, &w.replacements(&w.new_key(), None));
+            .begin_lost_key(&w.account, &w.replacements(&w.new_key()));
         assert!(!g.submit(&w, &key, g.grant_rule(&w, 1), id, Initiate));
         assert_eq!(
             w.ctl().attempt(&w.account, &id).unwrap().state,

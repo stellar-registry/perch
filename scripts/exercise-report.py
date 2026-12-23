@@ -18,17 +18,16 @@ BUDGET = 0.75  # docs/recovery/budgets.md section 2
 # docs/recovery/budgets.md section 2 rows, and the step labels that measure
 # them (prefix match).
 ROWS = [
-    ("Enroll ZK through `apply_doc`", ["enroll ZkOnly", "enroll Combined"]),
+    ("Enroll through `apply_doc`", ["enroll GuardianOnly"]),
     ("`begin_lost_key`", ["begin_lost_key"]),
     ("`begin_compromise`", ["begin_compromise"]),
     ("`publish_baseline`", ["publish_baseline"]),
-    ("`submit_guardian`", ["submit_guardian", "cancel: guardian"]),
-    ("`submit_zk`", ["submit_zk (", "cancellation ("]),
+    ("`submit_guardian`", ["submit_guardian"]),
+    ("Cancellation", ["cancel: guardian"]),
     ("Completion `apply_doc`", ["completion apply_doc"]),
     ("Owner cancellation (`Loss`)", ["Loss owner cancel_recovery"]),
     ("`approve_change`", ["approve_change"]),
-    ("`submit_zk_change`", ["submit_zk_change"]),
-    ("`Protected` reconfiguration `apply_doc`", ["Protected reconfiguration", "Protected Combined reconfiguration"]),
+    ("`Protected` reconfiguration `apply_doc`", ["Protected reconfiguration"]),
     ("`Protected` `schedule_upgrade`", ["Protected schedule_upgrade"]),
     ("Ordinary activity (direct authorization)", ["ordinary activity: direct", "activity", "the new passkey", "the new owner", "Loss: activity", "the thief's signer moves"]),
     ("Ordinary activity (`execute`)", ["ordinary activity: execute", "execute after"]),
@@ -96,7 +95,8 @@ def main(path):
           f"| {xlm(s['fee_charged_stroops'])} | {s['latency_ms'] / 1000:.1f} | {within} |")
     w("")
 
-    proving = r["native_proving"]
+    # Reports from before ZK recovery was retired carry proving times.
+    proving = r.get("native_proving")
     if proving:
         execs = sorted(p["execute_ms"] for p in proving)
         proves = sorted(p["prove_ms"] for p in proving)

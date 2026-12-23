@@ -519,7 +519,7 @@ fn recovery_freeze_and_completion_still_gate_exact_root_grants() {
     let w = &l.w;
     w.enroll(&w.doc(Some(w.recovery("protected", support::Mode::Guardian))));
     let source = w.client().applied_doc().unwrap();
-    let replacements = w.replacements(&w.new_key(), None);
+    let replacements = w.replacements(&w.new_key());
     let attempt = w.ctl().begin_lost_key(&w.account, &replacements);
     let target = w.target_bytes(
         perch_recovery_interface::RecoveryAction::LostKey,

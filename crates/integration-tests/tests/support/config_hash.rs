@@ -3,14 +3,14 @@
 //! The Lean model proves `"perch/recovery/config" || recovery_canonical_json`
 //! injective (`configPreimage_injective`); this checks that a doc compiler
 //! actually hashes that preimage. For each committed recovery-member fixture
-//! (`testdata/recovery/config-*.canonical.json`, one per mode) the compiler's
+//! (`testdata/recovery/config-guardian-only*.canonical.json`) the compiler's
 //! `config_hash` must equal `sha256(domain || fixture bytes)` computed here
 //! with `sha2`, and changing any one configuration field must change it (to
 //! the same independent hash of the changed text). Changing the document
 //! outside the `recovery` member must not.
 
 use perch_doc_compiler::PerchDocCompilerClient;
-use perch_ir::{GuardianSet, PolicyDoc, RecoveryConfig, RecoveryMode, RecoveryProfile, ZkFactor};
+use perch_ir::{GuardianSet, PolicyDoc, RecoveryConfig, RecoveryMode, RecoveryProfile};
 use perch_testkit::FIXTURE_NETWORK;
 use sha2::{Digest, Sha256};
 use soroban_sdk::testutils::{Address as _, Ledger as _};
@@ -27,8 +27,9 @@ use super::strkey;
 /// rather than imported, so the expected hash does not depend on it.
 const CONFIG_DOMAIN: &[u8] = b"perch/recovery/config";
 
-/// The committed recovery-member fixtures, one per mode.
-const FIXTURES: [&str; 3] = ["config-guardian-only", "config-zk-only", "config-combined"];
+/// The committed recovery-member fixtures: both profiles, both baseline
+/// shapes.
+const FIXTURES: [&str; 2] = ["config-guardian-only", "config-guardian-only-loss"];
 
 fn fixture(name: &str) -> String {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -60,8 +61,7 @@ fn compile(e: &Env, compiler: &Address, label: &str, json: &str) -> ([u8; 32], [
     )
 }
 
-/// The last hex digit of `s`, changed: still 64 lowercase hex characters, and
-/// a commitment below the BN254 modulus stays below it.
+/// The last hex digit of `s`, changed: still 64 lowercase hex characters.
 fn other_hex(s: &str) -> String {
     let mut out = s.to_string();
     let last = out.pop().unwrap();
@@ -71,25 +71,12 @@ fn other_hex(s: &str) -> String {
 
 fn guardian_set(m: &mut RecoveryConfig) -> &mut GuardianSet {
     match &mut m.mode {
-        RecoveryMode::GuardianOnly(g) | RecoveryMode::Combined(g, _) => g,
-        RecoveryMode::ZkOnly(_) => unreachable!(),
-    }
-}
-
-fn zk_factor(m: &mut RecoveryConfig) -> &mut ZkFactor {
-    match &mut m.mode {
-        RecoveryMode::ZkOnly(z) | RecoveryMode::Combined(_, z) => z,
-        RecoveryMode::GuardianOnly(_) => unreachable!(),
+        RecoveryMode::GuardianOnly(g) => g,
     }
 }
 
 /// Every single-field change of `r` that still compiles, by field name.
-fn mutations(
-    e: &Env,
-    r: &RecoveryConfig,
-    guardians: &GuardianSet,
-    zk: &ZkFactor,
-) -> Vec<(String, RecoveryConfig)> {
+fn mutations(e: &Env, r: &RecoveryConfig) -> Vec<(String, RecoveryConfig)> {
     let other_contract = || strkey(&Address::generate(e));
     let mut out: Vec<(String, RecoveryConfig)> = Vec::new();
     let mut add = |label: &str, f: &dyn Fn(&mut RecoveryConfig)| {
@@ -128,64 +115,25 @@ fn mutations(
     add("expiry-ledgers", &|m| m.expiry_ledgers += 1);
     add("max-cancels", &|m| m.max_cancels += 1);
 
-    let has_guardians = !matches!(r.mode, RecoveryMode::ZkOnly(_));
-    let has_zk = !matches!(r.mode, RecoveryMode::GuardianOnly(_));
-    if has_guardians {
-        add("guardians: one fewer", &|m| {
-            let g = guardian_set(m);
-            g.guardians.pop();
-            g.quorum = g.quorum.min(g.guardians.len() as u32);
-        });
-        let replacement = other_contract();
-        add("guardians: one replaced", &|m| {
-            guardian_set(m).guardians[0] = replacement.clone()
-        });
-        add("quorum", &|m| {
-            let g = guardian_set(m);
-            g.quorum = if (g.quorum as usize) < g.guardians.len() {
-                g.quorum + 1
-            } else {
-                g.quorum - 1
-            };
-        });
-    }
-    if has_zk {
-        let (adapter, pool) = (other_contract(), other_contract());
-        add("adapter", &|m| zk_factor(m).adapter = adapter.clone());
-        add("circuit-id", &|m| {
-            let z = zk_factor(m);
-            z.circuit_id = other_hex(&z.circuit_id)
-        });
-        add("pool", &|m| zk_factor(m).pool = pool.clone());
-        add("enrollment-id", &|m| {
-            let z = zk_factor(m);
-            z.enrollment_id = other_hex(&z.enrollment_id)
-        });
-        add("commitment", &|m| {
-            let z = zk_factor(m);
-            z.commitment = other_hex(&z.commitment)
-        });
-    }
-
-    let modes = [
-        (
-            "mode: guardian-only",
-            RecoveryMode::GuardianOnly(guardians.clone()),
-        ),
-        ("mode: zk-only", RecoveryMode::ZkOnly(zk.clone())),
-        (
-            "mode: combined",
-            RecoveryMode::Combined(guardians.clone(), zk.clone()),
-        ),
-    ];
-    for (label, mode) in modes {
-        if core::mem::discriminant(&mode) != core::mem::discriminant(&r.mode) {
-            add(label, &|m| m.mode = mode.clone());
-        }
-    }
+    add("guardians: one fewer", &|m| {
+        let g = guardian_set(m);
+        g.guardians.pop();
+        g.quorum = g.quorum.min(g.guardians.len() as u32);
+    });
+    let replacement = other_contract();
+    add("guardians: one replaced", &|m| {
+        guardian_set(m).guardians[0] = replacement.clone()
+    });
+    add("quorum", &|m| {
+        let g = guardian_set(m);
+        g.quorum = if (g.quorum as usize) < g.guardians.len() {
+            g.quorum + 1
+        } else {
+            g.quorum - 1
+        };
+    });
     out
 }
-
 /// Check `compiler` (a registered `PerchDocCompiler`, native or wasm) against
 /// every fixture and every single-field mutation of it.
 pub fn check(e: &Env, compiler: &Address) {
@@ -202,19 +150,6 @@ pub fn check(e: &Env, compiler: &Address) {
             r#"{{"version":1,"network":"{FIXTURE_NETWORK}","signers":[{{"id":"admin","address":"{admin}"}},{{"id":"backup","address":"{backup}"}}],"rules":[{{"name":"admin","scope":{{"type":"self-admin"}},"principals":{{"type":"all","signers":["admin"]}}}}],"recovery":{recovery_text}}}"#
         )
     };
-    let config = |name: &str| -> RecoveryConfig {
-        perch_ir::from_json(&doc_around(&admin, &fixture(name)))
-            .unwrap_or_else(|err| panic!("{name}: {err:?}"))
-            .recovery
-            .unwrap()
-    };
-    let RecoveryMode::GuardianOnly(guardians) = config("config-guardian-only").mode else {
-        panic!("config-guardian-only is not guardian-only");
-    };
-    let RecoveryMode::Combined(_, zk) = config("config-combined").mode else {
-        panic!("config-combined is not combined");
-    };
-
     for name in FIXTURES {
         let text = fixture(name);
         let json = doc_around(&admin, &text);
@@ -239,7 +174,7 @@ pub fn check(e: &Env, compiler: &Address) {
         let r = doc.recovery.clone().unwrap();
         let mut seen: BTreeMap<[u8; 32], String> = BTreeMap::new();
         seen.insert(base, "the fixture".into());
-        for (field, m) in mutations(e, &r, &guardians, &zk) {
+        for (field, m) in mutations(e, &r) {
             let label = format!("{name}, {field}");
             let mut mutated = doc.clone();
             mutated.recovery = Some(m.clone());

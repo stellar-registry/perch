@@ -63,7 +63,6 @@ export interface Replacement {
 
 export interface ReplacementSet {
   signers: Replacement[];
-  zkEnrollment?: { id: Uint8Array; commitment: Uint8Array };
 }
 
 // --- strkeys --------------------------------------------------------------
@@ -178,7 +177,7 @@ export function encodeStatement(s: RecoveryStatement): Uint8Array {
   return w.done();
 }
 
-/** What a guardian signs and the circuit binds: `sha256(encoding)`. */
+/** What a guardian signs: `sha256(encoding)`. */
 export function statementDigest(s: RecoveryStatement): Uint8Array {
   return sha256(encodeStatement(s));
 }
@@ -226,29 +225,11 @@ export function encodeReplacementSet(r: ReplacementSet): Uint8Array {
     previous = id;
     w.u32(id.length).bytes(id).bytes(encodeCredential(credential));
   }
-  if (r.zkEnrollment) w.u8(1).bytes(r.zkEnrollment.id, 32).bytes(r.zkEnrollment.commitment, 32);
-  else w.u8(0);
-  return w.done();
+  // The reserved byte: always 0.
+  return w.u8(0).done();
 }
 
 /** The `replacements_hash` an attempt's statement binds. */
 export function replacementsHash(r: ReplacementSet): Uint8Array {
   return sha256(new Writer().bytes(enc.encode(REPLACEMENTS_DOMAIN)).bytes(encodeReplacementSet(r)).done());
-}
-
-/** `statement.md`, "ZK projection": `hi = 0^16 || x[0..16]`,
- * `lo = 0^16 || x[16..32]`, for the account, enrollment, and digest. */
-export function zkStatementFields(s: RecoveryStatement, enrollmentId: Uint8Array) {
-  const split = (x: Uint8Array) => {
-    if (x.length !== 32) throw new Error('expected 32 bytes');
-    const hi = new Uint8Array(32);
-    const lo = new Uint8Array(32);
-    hi.set(x.slice(0, 16), 16);
-    lo.set(x.slice(16), 16);
-    return [hi, lo] as const;
-  };
-  const [accountHi, accountLo] = split(contractId(s.account));
-  const [enrollmentHi, enrollmentLo] = split(enrollmentId);
-  const [digestHi, digestLo] = split(statementDigest(s));
-  return { accountHi, accountLo, enrollmentHi, enrollmentLo, digestHi, digestLo };
 }

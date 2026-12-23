@@ -17,7 +17,7 @@ doctest = false
 # `alloc`: the vendored verifier allocates (`extern crate alloc`), and only
 # soroban-sdk's `alloc` feature provides a global allocator on wasm32v1-none.
 soroban-sdk = { workspace = true, features = ["alloc"] }
-perch-recovery-interface = { version = "0.1.0", path = "../perch-recovery-interface" }
+perch-recovery-interface = { version = "0.1.0", path = "../perch-recovery-interface", features = ["zk"] }
 perch-zk-primitives = { version = "0.1.0", path = "../perch-zk-primitives" }
 # NethermindEth/rs-soroban-ultrahonk (audited, non-ZK) plus perch's
 # UltraKeccakZKFlavor delta; see its NOTICE for exactly what changed.

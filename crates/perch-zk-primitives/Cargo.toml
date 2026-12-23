@@ -14,7 +14,7 @@ soroban-sdk = { workspace = true }
 soroban-poseidon = { workspace = true }
 # Domain constants, the field split, and the statement projection: the spec's
 # single definition, which this crate only adds hashing to.
-perch-recovery-interface = { version = "0.1.0", path = "../perch-recovery-interface" }
+perch-recovery-interface = { version = "0.1.0", path = "../perch-recovery-interface", features = ["zk"] }
 
 [dev-dependencies]
 soroban-sdk = { workspace = true, features = ["testutils"] }

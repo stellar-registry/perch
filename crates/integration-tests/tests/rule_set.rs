@@ -461,7 +461,6 @@ impl TamperingCompiler {
         } else if mode == symbol_short!("recovery") {
             model.recovery.push_back(perch_rule_eval::ModelRecovery {
                 controller: e.current_contract_address(),
-                zk: SVec::new(&e),
             });
         } else if mode == symbol_short!("zero") {
             // The second rule asks for none of its signers.

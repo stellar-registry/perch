@@ -167,31 +167,12 @@ impl Snapshot {
         })
     }
 
-    /// `RecoveryController`, `CurrentZk`'s adapter and pool: the excluded
-    /// set beyond the account (`excluded_contract`).
+    /// `RecoveryController`: the excluded set beyond the account
+    /// (`excluded_contract`).
     pub(crate) fn excluded(&self) -> Result<Vec<Vec<u8>>, Unreadable> {
-        let mut out = Vec::new();
-        if let Some(c) = typed(self.instance("RecoveryController"), address)? {
-            out.push(c);
-        }
-        let zk = typed(self.instance("CurrentZk"), |v| {
-            let [adapter, _circuit_id, _commitment, _enrollment_id, pool] = fields(
-                v,
-                [
-                    b"adapter",
-                    b"circuit_id",
-                    b"commitment",
-                    b"enrollment_id",
-                    b"pool",
-                ],
-            )?;
-            Some((address(adapter)?, address(pool)?))
-        })?;
-        if let Some((adapter, pool)) = zk {
-            out.push(adapter);
-            out.push(pool);
-        }
-        Ok(out)
+        Ok(typed(self.instance("RecoveryController"), address)?
+            .into_iter()
+            .collect())
     }
 
     /// `GrantGeneration`; absent reads as 0.

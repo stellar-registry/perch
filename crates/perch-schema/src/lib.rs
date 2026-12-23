@@ -59,8 +59,7 @@ pub const CONTRACT_STRKEY_PATTERN: &str = "^C[A-Z2-7]{55}$";
 pub const ADDRESS_STRKEY_PATTERN: &str = "^[CG][A-Z2-7]{55}$";
 
 /// A SHA-256 digest as 64 lowercase hex characters. Mirrors `perch_ir`'s
-/// `is_sha256_hex` (used for `baseline.doc-hash`, `circuit-id`, `enrollment-id`
-/// and the structural half of `commitment`).
+/// `is_sha256_hex` (used for `baseline.doc-hash`).
 pub const SHA256_HEX_PATTERN: &str = "^[0-9a-f]{64}$";
 
 /// The hex-string pattern for an external signer's `key`: 1..=`N` whole bytes,
@@ -470,7 +469,7 @@ fn policy_defs() -> Value {
                     "properties": {
                         "type": { "const": "any-contract" },
                     },
-                    "description": "Every contract except the document's recovery contracts (its controller, and its ZK factor's adapter and pool), the account itself included, and every function except the guardian approvals and token-admin functions: the any-contract shape of the account's admin rule. Only an admin rule may have it (`all` principals, no functions, args, not-after-ledger, cap or auth-root), and a grant document refuses it.",
+                    "description": "Every contract except the document's recovery controller, the account itself included, and every function except the guardian approvals and token-admin functions: the any-contract shape of the account's admin rule. Only an admin rule may have it (`all` principals, no functions, args, not-after-ledger, cap or auth-root), and a grant document refuses it.",
                 },
             ],
         },
@@ -686,61 +685,21 @@ fn policy_defs() -> Value {
         },
 
         "recoveryMode": {
-            "description":
-                "How a recovery attempt is authorized, tagged by `type`. `combined` requires \
-                 BOTH a valid proof and a guardian quorum against the same statement.",
+            "description": "How a recovery attempt is authorized, tagged by `type`: a guardian quorum.",
             "type": "object",
-            // `quorum <= guardian count` for the guardian-bearing modes
-            // (`guardian-only`, `combined`); `zk-only` carries neither field so
-            // the chain never fires on it. Guardians have no dedicated numeric
-            // cap constant (they are bounded only by the canonical-byte budget),
-            // so this enumerates to MAX_DOC_SIGNERS as a documented depth; a
-            // larger guardian set has `quorum <= count` checked by perch-ir's
+            // Guardians have no dedicated numeric cap constant (they are
+            // bounded only by the canonical-byte budget), so this enumerates
+            // `quorum <= guardian count` to MAX_DOC_SIGNERS as a documented
+            // depth; a larger guardian set has it checked by perch-ir's
             // validator (`docs/schema.md`, deferred to CANON v2).
             "allOf": count_bound_chain("guardians", "quorum", perch_doc_compiler::MAX_DOC_SIGNERS),
-            "oneOf": [
-                {
-                    "title": "guardian-only",
-                    "type": "object",
-                    "additionalProperties": false,
-                    "required": ["type", "guardians", "quorum"],
-                    "properties": {
-                        "type": { "const": "guardian-only" },
-                        "guardians": { "$ref": "#/$defs/guardians" },
-                        "quorum": { "$ref": "#/$defs/quorum" },
-                    },
-                },
-                {
-                    "title": "zk-only",
-                    "type": "object",
-                    "additionalProperties": false,
-                    "required": ["type", "adapter", "circuit-id", "pool", "enrollment-id", "commitment"],
-                    "properties": {
-                        "type": { "const": "zk-only" },
-                        "adapter": { "$ref": "#/$defs/zkAdapter" },
-                        "circuit-id": { "$ref": "#/$defs/circuitId" },
-                        "pool": { "$ref": "#/$defs/zkPool" },
-                        "enrollment-id": { "$ref": "#/$defs/enrollmentId" },
-                        "commitment": { "$ref": "#/$defs/commitment" },
-                    },
-                },
-                {
-                    "title": "combined",
-                    "type": "object",
-                    "additionalProperties": false,
-                    "required": ["type", "guardians", "quorum", "adapter", "circuit-id", "pool", "enrollment-id", "commitment"],
-                    "properties": {
-                        "type": { "const": "combined" },
-                        "guardians": { "$ref": "#/$defs/guardians" },
-                        "quorum": { "$ref": "#/$defs/quorum" },
-                        "adapter": { "$ref": "#/$defs/zkAdapter" },
-                        "circuit-id": { "$ref": "#/$defs/circuitId" },
-                        "pool": { "$ref": "#/$defs/zkPool" },
-                        "enrollment-id": { "$ref": "#/$defs/enrollmentId" },
-                        "commitment": { "$ref": "#/$defs/commitment" },
-                    },
-                },
-            ],
+            "additionalProperties": false,
+            "required": ["type", "guardians", "quorum"],
+            "properties": {
+                "type": { "const": "guardian-only" },
+                "guardians": { "$ref": "#/$defs/guardians" },
+                "quorum": { "$ref": "#/$defs/quorum" },
+            },
         },
 
         "guardians": {
@@ -751,15 +710,6 @@ fn policy_defs() -> Value {
             "description": "The guardian set: independent principals (not document signers). Non-empty, no duplicates.",
         },
         "quorum": u32_field("How many guardians must authorize. Must satisfy 1 <= quorum <= guardian count; the upper bound is encoded by the recoveryMode `allOf` if/then chain, up to MAX_DOC_SIGNERS guardians (`docs/schema.md`).", 1),
-        "zkAdapter": contract_address("The ZK adapter the controller calls (C-address)."),
-        "zkPool": contract_address("The membership pool whose roots proofs must use (C-address)."),
-        "circuitId": sha256_hex("sha256 of the verifier's verification key (64 lowercase hex)."),
-        "enrollmentId": sha256_hex("32 random bytes naming the enrolled credential (64 lowercase hex)."),
-        "commitment": sha256_hex(
-            "The credential's inner commitment (64 lowercase hex). That it encodes a \
-             CANONICAL BN254 field element (below the scalar modulus) is a semantic range \
-             check enforced by perch-ir's validator, outside this schema.",
-        ),
         "baselineCommitment": {
             "type": "object",
             "additionalProperties": false,

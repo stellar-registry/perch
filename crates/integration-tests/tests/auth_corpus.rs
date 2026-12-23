@@ -109,8 +109,6 @@ impl Labels {
             l.add(g, &format!("guardian{i}"));
         }
         l.add(&w.controller, "controller");
-        l.add(&w.adapter, "adapter");
-        l.add(&w.pool, "pool");
         l.add(&w.compiler, "compiler");
         l.add(&w.target, "target");
         l.add(&infra::perch_interpreter::address(&w.env), "interpreter");
@@ -848,7 +846,7 @@ fn recovery() -> J {
 
     let new_owner = w.new_key();
     r.label(&new_owner, "new_owner");
-    let replacements = w.replacements(&new_owner, None);
+    let replacements = w.replacements(&new_owner);
     let source = w.client().applied_doc().unwrap();
     let controller = w.controller.clone();
     let id = r
@@ -942,7 +940,7 @@ fn recovery_removal() -> J {
     let none = vec![
         &w.env,
         w.account.clone().into_val(&w.env),
-        w.replacements(&w.owner, None).into_val(&w.env),
+        w.replacements(&w.owner).into_val(&w.env),
     ];
     r.call(
         "a lost-key attempt that replaces a key with itself",

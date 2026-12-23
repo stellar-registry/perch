@@ -93,8 +93,8 @@ pub struct Attempt {
     /// equals `target_doc_hash`; a structured identity would differ (spec
     /// §6.3 T1, T5).
     pub target_bytes_hash: BytesN<32>,
-    /// The derived target's recovery `config_hash` (the current one, or the
-    /// current one with the declared ZK rotation).
+    /// The derived target's recovery `config_hash`: the current one, which
+    /// the target keeps.
     pub target_config_hash: BytesN<32>,
     /// `ReplacementSet::hash` of the declared replacements.
     pub replacements_hash: BytesN<32>,
@@ -106,13 +106,8 @@ pub struct Attempt {
     pub state: AttemptState,
     /// Distinct enrolled guardians that approved the initiation statement.
     pub guardians: Vec<Address>,
-    /// The nullifier of the initiation proof, once one was accepted. A
-    /// completion spends it.
-    pub zk_nullifier: Option<BytesN<32>>,
     /// Distinct enrolled guardians that approved the cancel statement.
     pub cancel_guardians: Vec<Address>,
-    /// Whether a cancellation proof was accepted.
-    pub cancel_zk: bool,
 }
 
 /// Evidence recorded for one `Reconfigure` or `Upgrade` statement digest
@@ -123,8 +118,6 @@ pub struct Attempt {
 pub struct ChangeApproval {
     /// Distinct enrolled guardians that approved the statement.
     pub guardians: Vec<Address>,
-    /// Whether a proof for the statement was accepted.
-    pub zk: bool,
 }
 
 impl ChangeApproval {
@@ -132,7 +125,6 @@ impl ChangeApproval {
     pub fn empty(e: &Env) -> Self {
         Self {
             guardians: Vec::new(e),
-            zk: false,
         }
     }
 }

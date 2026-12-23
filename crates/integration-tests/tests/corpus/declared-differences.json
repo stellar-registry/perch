@@ -5282,6 +5282,834 @@
           "recorded": "u32:0"
         }
       ]
+    },
+    {
+      "step": "every scenario's setup: the ZK adapter and pool",
+      "cause": "Recovery is guardian-only: the controller has no ZK factor, so the world registers no ZK adapter or pool. Their addresses are skipped, so every other contract keeps its address.",
+      "fields": [
+        {
+          "path": "corpus.documents[0 \"setup\"].storage.set.adapter Persistent \"instance\"",
+          "recorded": {
+            "live_until": 1000999,
+            "val": {
+              "instance-storage": null
+            }
+          }
+        },
+        {
+          "path": "corpus.documents[0 \"setup\"].storage.set.pool Persistent \"instance\"",
+          "recorded": {
+            "live_until": 1000999,
+            "val": {
+              "instance-storage": null
+            }
+          }
+        },
+        {
+          "path": "corpus.policies[0 \"setup\"].storage.set.adapter Persistent \"instance\"",
+          "recorded": {
+            "live_until": 1000999,
+            "val": {
+              "instance-storage": null
+            }
+          }
+        },
+        {
+          "path": "corpus.policies[0 \"setup\"].storage.set.pool Persistent \"instance\"",
+          "recorded": {
+            "live_until": 1000999,
+            "val": {
+              "instance-storage": null
+            }
+          }
+        },
+        {
+          "path": "corpus.recovery[0 \"setup\"].storage.set.adapter Persistent \"instance\"",
+          "recorded": {
+            "live_until": 1000999,
+            "val": {
+              "instance-storage": null
+            }
+          }
+        },
+        {
+          "path": "corpus.recovery[0 \"setup\"].storage.set.pool Persistent \"instance\"",
+          "recorded": {
+            "live_until": 1000999,
+            "val": {
+              "instance-storage": null
+            }
+          }
+        },
+        {
+          "path": "corpus.recovery-removal[0 \"setup\"].storage.set.adapter Persistent \"instance\"",
+          "recorded": {
+            "live_until": 1000999,
+            "val": {
+              "instance-storage": null
+            }
+          }
+        },
+        {
+          "path": "corpus.recovery-removal[0 \"setup\"].storage.set.pool Persistent \"instance\"",
+          "recorded": {
+            "live_until": 1000999,
+            "val": {
+              "instance-storage": null
+            }
+          }
+        },
+        {
+          "path": "corpus.rule-selection[0 \"setup\"].storage.set.adapter Persistent \"instance\"",
+          "recorded": {
+            "live_until": 1000999,
+            "val": {
+              "instance-storage": null
+            }
+          }
+        },
+        {
+          "path": "corpus.rule-selection[0 \"setup\"].storage.set.pool Persistent \"instance\"",
+          "recorded": {
+            "live_until": 1000999,
+            "val": {
+              "instance-storage": null
+            }
+          }
+        },
+        {
+          "path": "corpus.spending-limit[0 \"setup\"].storage.set.adapter Persistent \"instance\"",
+          "recorded": {
+            "live_until": 1000999,
+            "val": {
+              "instance-storage": null
+            }
+          }
+        },
+        {
+          "path": "corpus.spending-limit[0 \"setup\"].storage.set.pool Persistent \"instance\"",
+          "recorded": {
+            "live_until": 1000999,
+            "val": {
+              "instance-storage": null
+            }
+          }
+        }
+      ]
+    },
+    {
+      "step": "recovery: the attempts a lost-key and a compromise recovery open",
+      "cause": "Recovery is guardian-only: an attempt record carries no ZK nullifier (zk_nullifier) or ZK cancellation flag (cancel_zk). Every other field is as recorded.",
+      "fields": [
+        {
+          "now": [
+            [
+              "sym:action",
+              "u32:1"
+            ],
+            [
+              "sym:authorized_at",
+              "u32:0"
+            ],
+            [
+              "sym:cancel_guardians",
+              []
+            ],
+            [
+              "sym:cancel_until",
+              "u32:1210"
+            ],
+            [
+              "sym:created_at",
+              "u32:1000"
+            ],
+            [
+              "sym:epoch",
+              "u64:1"
+            ],
+            [
+              "sym:evidence_deadline",
+              "u32:1100"
+            ],
+            [
+              "sym:executable_after",
+              "u32:0"
+            ],
+            [
+              "sym:expires_at",
+              "u32:0"
+            ],
+            [
+              "sym:guardians",
+              []
+            ],
+            [
+              "sym:id",
+              "u64:0"
+            ],
+            [
+              "sym:replaced",
+              [
+                [
+                  "sym:Delegated",
+                  "addr:owner"
+                ]
+              ]
+            ],
+            [
+              "sym:replacements_hash",
+              "bytes:7a49f999c0ab4bb213febed2520fc3ea2d667241e22dcdbc33c16bc073f5dd5a"
+            ],
+            [
+              "sym:source_doc_hash",
+              "bytes:3f0e654d0794e953e7e2baa7ea95789451ed107628da76ef4908e81b6a1f2086"
+            ],
+            [
+              "sym:state",
+              [
+                "sym:Collecting"
+              ]
+            ],
+            [
+              "sym:target_bytes_hash",
+              "bytes:95b54234360e04ff7be15e5d7428cbe9b918cc99804e55fef32081e0212d4b35"
+            ],
+            [
+              "sym:target_config_hash",
+              "bytes:dc3ca0f97f1f3450b1cb83fe14f28448930f376cd94d841720df6099c954e5fc"
+            ],
+            [
+              "sym:target_doc_hash",
+              "bytes:95b54234360e04ff7be15e5d7428cbe9b918cc99804e55fef32081e0212d4b35"
+            ]
+          ],
+          "path": "corpus.recovery[2 \"anyone opens a lost-key attempt\"].storage.set.controller Temporary [\"sym:Collecting\",[\"addr:account\",\"u64:0\"]].val",
+          "recorded": [
+            [
+              "sym:action",
+              "u32:1"
+            ],
+            [
+              "sym:authorized_at",
+              "u32:0"
+            ],
+            [
+              "sym:cancel_guardians",
+              []
+            ],
+            [
+              "sym:cancel_until",
+              "u32:1210"
+            ],
+            [
+              "sym:cancel_zk",
+              false
+            ],
+            [
+              "sym:created_at",
+              "u32:1000"
+            ],
+            [
+              "sym:epoch",
+              "u64:1"
+            ],
+            [
+              "sym:evidence_deadline",
+              "u32:1100"
+            ],
+            [
+              "sym:executable_after",
+              "u32:0"
+            ],
+            [
+              "sym:expires_at",
+              "u32:0"
+            ],
+            [
+              "sym:guardians",
+              []
+            ],
+            [
+              "sym:id",
+              "u64:0"
+            ],
+            [
+              "sym:replaced",
+              [
+                [
+                  "sym:Delegated",
+                  "addr:owner"
+                ]
+              ]
+            ],
+            [
+              "sym:replacements_hash",
+              "bytes:7a49f999c0ab4bb213febed2520fc3ea2d667241e22dcdbc33c16bc073f5dd5a"
+            ],
+            [
+              "sym:source_doc_hash",
+              "bytes:3f0e654d0794e953e7e2baa7ea95789451ed107628da76ef4908e81b6a1f2086"
+            ],
+            [
+              "sym:state",
+              [
+                "sym:Collecting"
+              ]
+            ],
+            [
+              "sym:target_bytes_hash",
+              "bytes:95b54234360e04ff7be15e5d7428cbe9b918cc99804e55fef32081e0212d4b35"
+            ],
+            [
+              "sym:target_config_hash",
+              "bytes:dc3ca0f97f1f3450b1cb83fe14f28448930f376cd94d841720df6099c954e5fc"
+            ],
+            [
+              "sym:target_doc_hash",
+              "bytes:95b54234360e04ff7be15e5d7428cbe9b918cc99804e55fef32081e0212d4b35"
+            ],
+            [
+              "sym:zk_nullifier",
+              null
+            ]
+          ]
+        },
+        {
+          "now": [
+            [
+              "sym:action",
+              "u32:1"
+            ],
+            [
+              "sym:authorized_at",
+              "u32:0"
+            ],
+            [
+              "sym:cancel_guardians",
+              []
+            ],
+            [
+              "sym:cancel_until",
+              "u32:1210"
+            ],
+            [
+              "sym:created_at",
+              "u32:1000"
+            ],
+            [
+              "sym:epoch",
+              "u64:1"
+            ],
+            [
+              "sym:evidence_deadline",
+              "u32:1100"
+            ],
+            [
+              "sym:executable_after",
+              "u32:0"
+            ],
+            [
+              "sym:expires_at",
+              "u32:0"
+            ],
+            [
+              "sym:guardians",
+              [
+                "addr:guardian0"
+              ]
+            ],
+            [
+              "sym:id",
+              "u64:0"
+            ],
+            [
+              "sym:replaced",
+              [
+                [
+                  "sym:Delegated",
+                  "addr:owner"
+                ]
+              ]
+            ],
+            [
+              "sym:replacements_hash",
+              "bytes:7a49f999c0ab4bb213febed2520fc3ea2d667241e22dcdbc33c16bc073f5dd5a"
+            ],
+            [
+              "sym:source_doc_hash",
+              "bytes:3f0e654d0794e953e7e2baa7ea95789451ed107628da76ef4908e81b6a1f2086"
+            ],
+            [
+              "sym:state",
+              [
+                "sym:Collecting"
+              ]
+            ],
+            [
+              "sym:target_bytes_hash",
+              "bytes:95b54234360e04ff7be15e5d7428cbe9b918cc99804e55fef32081e0212d4b35"
+            ],
+            [
+              "sym:target_config_hash",
+              "bytes:dc3ca0f97f1f3450b1cb83fe14f28448930f376cd94d841720df6099c954e5fc"
+            ],
+            [
+              "sym:target_doc_hash",
+              "bytes:95b54234360e04ff7be15e5d7428cbe9b918cc99804e55fef32081e0212d4b35"
+            ]
+          ],
+          "path": "corpus.recovery[3 \"guardian 0 approves\"].storage.set.controller Temporary [\"sym:Collecting\",[\"addr:account\",\"u64:0\"]].val",
+          "recorded": [
+            [
+              "sym:action",
+              "u32:1"
+            ],
+            [
+              "sym:authorized_at",
+              "u32:0"
+            ],
+            [
+              "sym:cancel_guardians",
+              []
+            ],
+            [
+              "sym:cancel_until",
+              "u32:1210"
+            ],
+            [
+              "sym:cancel_zk",
+              false
+            ],
+            [
+              "sym:created_at",
+              "u32:1000"
+            ],
+            [
+              "sym:epoch",
+              "u64:1"
+            ],
+            [
+              "sym:evidence_deadline",
+              "u32:1100"
+            ],
+            [
+              "sym:executable_after",
+              "u32:0"
+            ],
+            [
+              "sym:expires_at",
+              "u32:0"
+            ],
+            [
+              "sym:guardians",
+              [
+                "addr:guardian0"
+              ]
+            ],
+            [
+              "sym:id",
+              "u64:0"
+            ],
+            [
+              "sym:replaced",
+              [
+                [
+                  "sym:Delegated",
+                  "addr:owner"
+                ]
+              ]
+            ],
+            [
+              "sym:replacements_hash",
+              "bytes:7a49f999c0ab4bb213febed2520fc3ea2d667241e22dcdbc33c16bc073f5dd5a"
+            ],
+            [
+              "sym:source_doc_hash",
+              "bytes:3f0e654d0794e953e7e2baa7ea95789451ed107628da76ef4908e81b6a1f2086"
+            ],
+            [
+              "sym:state",
+              [
+                "sym:Collecting"
+              ]
+            ],
+            [
+              "sym:target_bytes_hash",
+              "bytes:95b54234360e04ff7be15e5d7428cbe9b918cc99804e55fef32081e0212d4b35"
+            ],
+            [
+              "sym:target_config_hash",
+              "bytes:dc3ca0f97f1f3450b1cb83fe14f28448930f376cd94d841720df6099c954e5fc"
+            ],
+            [
+              "sym:target_doc_hash",
+              "bytes:95b54234360e04ff7be15e5d7428cbe9b918cc99804e55fef32081e0212d4b35"
+            ],
+            [
+              "sym:zk_nullifier",
+              null
+            ]
+          ]
+        },
+        {
+          "now": [
+            [
+              "sym:action",
+              "u32:1"
+            ],
+            [
+              "sym:authorized_at",
+              "u32:1000"
+            ],
+            [
+              "sym:cancel_guardians",
+              []
+            ],
+            [
+              "sym:cancel_until",
+              "u32:1210"
+            ],
+            [
+              "sym:created_at",
+              "u32:1000"
+            ],
+            [
+              "sym:epoch",
+              "u64:1"
+            ],
+            [
+              "sym:evidence_deadline",
+              "u32:1100"
+            ],
+            [
+              "sym:executable_after",
+              "u32:1010"
+            ],
+            [
+              "sym:expires_at",
+              "u32:1110"
+            ],
+            [
+              "sym:guardians",
+              [
+                "addr:guardian0",
+                "addr:guardian1"
+              ]
+            ],
+            [
+              "sym:id",
+              "u64:0"
+            ],
+            [
+              "sym:replaced",
+              [
+                [
+                  "sym:Delegated",
+                  "addr:owner"
+                ]
+              ]
+            ],
+            [
+              "sym:replacements_hash",
+              "bytes:7a49f999c0ab4bb213febed2520fc3ea2d667241e22dcdbc33c16bc073f5dd5a"
+            ],
+            [
+              "sym:source_doc_hash",
+              "bytes:3f0e654d0794e953e7e2baa7ea95789451ed107628da76ef4908e81b6a1f2086"
+            ],
+            [
+              "sym:state",
+              [
+                "sym:Authorized"
+              ]
+            ],
+            [
+              "sym:target_bytes_hash",
+              "bytes:95b54234360e04ff7be15e5d7428cbe9b918cc99804e55fef32081e0212d4b35"
+            ],
+            [
+              "sym:target_config_hash",
+              "bytes:dc3ca0f97f1f3450b1cb83fe14f28448930f376cd94d841720df6099c954e5fc"
+            ],
+            [
+              "sym:target_doc_hash",
+              "bytes:95b54234360e04ff7be15e5d7428cbe9b918cc99804e55fef32081e0212d4b35"
+            ]
+          ],
+          "path": "corpus.recovery[5 \"guardian 1 approves, reaching quorum\"].storage.set.controller Persistent [\"sym:Attempt\",[\"addr:account\",\"u64:0\"]].val",
+          "recorded": [
+            [
+              "sym:action",
+              "u32:1"
+            ],
+            [
+              "sym:authorized_at",
+              "u32:1000"
+            ],
+            [
+              "sym:cancel_guardians",
+              []
+            ],
+            [
+              "sym:cancel_until",
+              "u32:1210"
+            ],
+            [
+              "sym:cancel_zk",
+              false
+            ],
+            [
+              "sym:created_at",
+              "u32:1000"
+            ],
+            [
+              "sym:epoch",
+              "u64:1"
+            ],
+            [
+              "sym:evidence_deadline",
+              "u32:1100"
+            ],
+            [
+              "sym:executable_after",
+              "u32:1010"
+            ],
+            [
+              "sym:expires_at",
+              "u32:1110"
+            ],
+            [
+              "sym:guardians",
+              [
+                "addr:guardian0",
+                "addr:guardian1"
+              ]
+            ],
+            [
+              "sym:id",
+              "u64:0"
+            ],
+            [
+              "sym:replaced",
+              [
+                [
+                  "sym:Delegated",
+                  "addr:owner"
+                ]
+              ]
+            ],
+            [
+              "sym:replacements_hash",
+              "bytes:7a49f999c0ab4bb213febed2520fc3ea2d667241e22dcdbc33c16bc073f5dd5a"
+            ],
+            [
+              "sym:source_doc_hash",
+              "bytes:3f0e654d0794e953e7e2baa7ea95789451ed107628da76ef4908e81b6a1f2086"
+            ],
+            [
+              "sym:state",
+              [
+                "sym:Authorized"
+              ]
+            ],
+            [
+              "sym:target_bytes_hash",
+              "bytes:95b54234360e04ff7be15e5d7428cbe9b918cc99804e55fef32081e0212d4b35"
+            ],
+            [
+              "sym:target_config_hash",
+              "bytes:dc3ca0f97f1f3450b1cb83fe14f28448930f376cd94d841720df6099c954e5fc"
+            ],
+            [
+              "sym:target_doc_hash",
+              "bytes:95b54234360e04ff7be15e5d7428cbe9b918cc99804e55fef32081e0212d4b35"
+            ],
+            [
+              "sym:zk_nullifier",
+              null
+            ]
+          ]
+        },
+        {
+          "now": [
+            [
+              "sym:action",
+              "u32:1"
+            ],
+            [
+              "sym:authorized_at",
+              "u32:1000"
+            ],
+            [
+              "sym:cancel_guardians",
+              []
+            ],
+            [
+              "sym:cancel_until",
+              "u32:1210"
+            ],
+            [
+              "sym:created_at",
+              "u32:1000"
+            ],
+            [
+              "sym:epoch",
+              "u64:1"
+            ],
+            [
+              "sym:evidence_deadline",
+              "u32:1100"
+            ],
+            [
+              "sym:executable_after",
+              "u32:1010"
+            ],
+            [
+              "sym:expires_at",
+              "u32:1110"
+            ],
+            [
+              "sym:guardians",
+              [
+                "addr:guardian0",
+                "addr:guardian1"
+              ]
+            ],
+            [
+              "sym:id",
+              "u64:0"
+            ],
+            [
+              "sym:replaced",
+              [
+                [
+                  "sym:Delegated",
+                  "addr:owner"
+                ]
+              ]
+            ],
+            [
+              "sym:replacements_hash",
+              "bytes:7a49f999c0ab4bb213febed2520fc3ea2d667241e22dcdbc33c16bc073f5dd5a"
+            ],
+            [
+              "sym:source_doc_hash",
+              "bytes:3f0e654d0794e953e7e2baa7ea95789451ed107628da76ef4908e81b6a1f2086"
+            ],
+            [
+              "sym:state",
+              [
+                "sym:Completed"
+              ]
+            ],
+            [
+              "sym:target_bytes_hash",
+              "bytes:95b54234360e04ff7be15e5d7428cbe9b918cc99804e55fef32081e0212d4b35"
+            ],
+            [
+              "sym:target_config_hash",
+              "bytes:dc3ca0f97f1f3450b1cb83fe14f28448930f376cd94d841720df6099c954e5fc"
+            ],
+            [
+              "sym:target_doc_hash",
+              "bytes:95b54234360e04ff7be15e5d7428cbe9b918cc99804e55fef32081e0212d4b35"
+            ]
+          ],
+          "path": "corpus.recovery[9 \"completion with the derived target\"].storage.set.controller Persistent [\"sym:Attempt\",[\"addr:account\",\"u64:0\"]].val",
+          "recorded": [
+            [
+              "sym:action",
+              "u32:1"
+            ],
+            [
+              "sym:authorized_at",
+              "u32:1000"
+            ],
+            [
+              "sym:cancel_guardians",
+              []
+            ],
+            [
+              "sym:cancel_until",
+              "u32:1210"
+            ],
+            [
+              "sym:cancel_zk",
+              false
+            ],
+            [
+              "sym:created_at",
+              "u32:1000"
+            ],
+            [
+              "sym:epoch",
+              "u64:1"
+            ],
+            [
+              "sym:evidence_deadline",
+              "u32:1100"
+            ],
+            [
+              "sym:executable_after",
+              "u32:1010"
+            ],
+            [
+              "sym:expires_at",
+              "u32:1110"
+            ],
+            [
+              "sym:guardians",
+              [
+                "addr:guardian0",
+                "addr:guardian1"
+              ]
+            ],
+            [
+              "sym:id",
+              "u64:0"
+            ],
+            [
+              "sym:replaced",
+              [
+                [
+                  "sym:Delegated",
+                  "addr:owner"
+                ]
+              ]
+            ],
+            [
+              "sym:replacements_hash",
+              "bytes:7a49f999c0ab4bb213febed2520fc3ea2d667241e22dcdbc33c16bc073f5dd5a"
+            ],
+            [
+              "sym:source_doc_hash",
+              "bytes:3f0e654d0794e953e7e2baa7ea95789451ed107628da76ef4908e81b6a1f2086"
+            ],
+            [
+              "sym:state",
+              [
+                "sym:Completed"
+              ]
+            ],
+            [
+              "sym:target_bytes_hash",
+              "bytes:95b54234360e04ff7be15e5d7428cbe9b918cc99804e55fef32081e0212d4b35"
+            ],
+            [
+              "sym:target_config_hash",
+              "bytes:dc3ca0f97f1f3450b1cb83fe14f28448930f376cd94d841720df6099c954e5fc"
+            ],
+            [
+              "sym:target_doc_hash",
+              "bytes:95b54234360e04ff7be15e5d7428cbe9b918cc99804e55fef32081e0212d4b35"
+            ],
+            [
+              "sym:zk_nullifier",
+              null
+            ]
+          ]
+        }
+      ]
     }
   ]
 }

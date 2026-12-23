@@ -18,7 +18,8 @@
 //! The documents:
 //!
 //! - every account document of rule-core's document traces at the rev the
-//!   workspace pins: each admin trace's document and each scoped trace's
+//!   workspace pins, as Perch's recovery has them (`rule_core/traces.rs`:
+//!   with no ZK factor): each admin trace's document and each scoped trace's
 //!   account document, renamed onto real addresses. For an admin trace the
 //!   lowering must also equal the trace's own, which rule-core's Lean model
 //!   computed;
@@ -35,9 +36,8 @@ use perch_doc_compiler::{CompiledRule, DocCompilerClient, RuleScope};
 use perch_ir::{
     AddressEqPred, AllPrincipals, ArgConstraint, ArgPred, CapConstraint, GuardianSet, IsSelfPred,
     PolicyDoc, Principals, RecoveryConfig, RecoveryMode, RecoveryProfile, Rule, Scope, SignerDecl,
-    SignerMethod, StringInPred, StringPrefixPred, ThresholdPrincipals, U32EqPred, ZkFactor,
+    SignerMethod, StringInPred, StringPrefixPred, ThresholdPrincipals, U32EqPred,
 };
-use perch_recovery_interface::config::CompiledRecoveryMode;
 use perch_rule_eval::convert::address;
 use perch_rule_eval::{doc_of, model_of, CompiledModel};
 use perch_smart_account::infra;
@@ -47,13 +47,17 @@ use perch_testkit::rpn::{self, Policies};
 use perch_testkit::{verifiers, AnyKeyVerifier, FIXTURE_NETWORK};
 use rule_eval::{Cond, Rule as ERule, Signer as ESigner, Val as EVal};
 use rule_eval_conformance::documents::{
-    self, JsonDoc, JsonPred, JsonPrincipals, JsonScope, Lowered, Trace,
+    JsonDoc, JsonPred, JsonPrincipals, JsonScope, Lowered, Trace,
 };
 use rule_eval_conformance::{decode_hex, decode_rules, rules_eq, JsonSigner};
 use serde_json::Value as J;
 use soroban_sdk::testutils::Address as _;
 use soroban_sdk::xdr::{FromXdr, ToXdr};
 use soroban_sdk::{Address, Bytes};
+
+#[path = "rule_core/traces.rs"]
+#[allow(dead_code)]
+mod traces;
 
 const BASELINE: &str = "tests/corpus/rule-eval-baseline.json";
 /// How many `DocModel` documents to draw; `PERCH_RULE_EVAL_DOCS` sets more.
@@ -86,7 +90,6 @@ struct Shape {
     conds: usize,
     capped: usize,
     recovery: usize,
-    zk: usize,
 }
 
 /// Checks `d` on the account `me`, and returns rule-eval's lowering of its
@@ -138,21 +141,10 @@ fn check(
     if recovery != d.recovery.is_some() {
         return Err("the compiler and the document disagree on recovery".into());
     }
-    // The lowering reads only whether there is recovery; the contracts the
-    // model names are compared with the compiler's recovery configuration.
-    let wanted = compiled.recovery.first().map(|r| {
-        let zk = match r.mode {
-            CompiledRecoveryMode::GuardianOnly(_) => None,
-            CompiledRecoveryMode::ZkOnly(z) | CompiledRecoveryMode::Combined(_, z) => {
-                Some((z.adapter, z.pool))
-            }
-        };
-        (r.controller, zk)
-    });
-    let got = model.recovery.first().map(|r| {
-        let zk = r.zk.first().map(|z| (z.adapter, z.pool));
-        (r.controller, zk)
-    });
+    // The lowering reads only whether there is recovery; the controller the
+    // model names is compared with the compiler's recovery configuration.
+    let wanted = compiled.recovery.first().map(|r| r.controller);
+    let got = model.recovery.first().map(|r| r.controller.clone());
     if got != wanted || model.recovery.len() > 1 {
         return Err(format!(
             "the model's recovery {got:?} is not the compiler's {wanted:?}"
@@ -177,7 +169,6 @@ fn check(
     shape.conds += lowered.iter().map(|r| r.conds.len()).sum::<usize>();
     shape.capped += lowered.iter().filter(|r| r.cap.is_some()).count();
     shape.recovery += usize::from(recovery);
-    shape.zk += usize::from(got.is_some_and(|(_, zk)| zk.is_some()));
     Ok(lowered)
 }
 
@@ -337,21 +328,15 @@ impl<'w> Names<'w> {
         let recovery = match &d.recovery {
             None => None,
             Some(r) => {
-                let mode = match &r.zk {
-                    None => RecoveryMode::GuardianOnly(GuardianSet {
-                        guardians: (0..2)
-                            .map(|_| strkey(&Address::generate(&self.w.env)))
-                            .collect(),
-                        quorum: 2,
-                    }),
-                    Some(z) => RecoveryMode::ZkOnly(ZkFactor {
-                        adapter: self.strkey(&z.adapter),
-                        circuit_id: "c1".repeat(32),
-                        pool: self.strkey(&z.pool),
-                        enrollment_id: "e2".repeat(32),
-                        commitment: format!("{}01", "00".repeat(31)),
-                    }),
-                };
+                if r.zk.is_some() {
+                    return Err("a ZK factor, which Perch's recovery has not".into());
+                }
+                let mode = RecoveryMode::GuardianOnly(GuardianSet {
+                    guardians: (0..2)
+                        .map(|_| strkey(&Address::generate(&self.w.env)))
+                        .collect(),
+                    quorum: 2,
+                });
                 Some(RecoveryConfig {
                     profile: RecoveryProfile::Loss,
                     mode,
@@ -467,8 +452,8 @@ fn check_traces(
 fn every_rule_core_admin_document_lowers_as_perch_installs_it() {
     let w = DeltaWorld::new();
     let traces: Vec<(String, Trace)> =
-        documents::load_dir(&rule_eval_conformance::vectors_dir().join("documents"))
-            .unwrap_or_else(|x| panic!("{x}"))
+        traces::load(&rule_eval_conformance::vectors_dir().join("documents"))
+            .traces
             .into_iter()
             .map(|(_, t)| (t.name.clone(), t))
             .collect();
@@ -477,18 +462,17 @@ fn every_rule_core_admin_document_lowers_as_perch_installs_it() {
     let (documents, against_model, failures) = check_traces(&w, &traces, &mut shape);
     println!(
         "traces: {}, account documents: {documents} (with the trace's lowering: {against_model}), \
-         rules: {}, conditions: {}, capped: {}, with recovery: {} (ZK: {}), differences: {}",
+         rules: {}, conditions: {}, capped: {}, with recovery: {}, differences: {}",
         traces.len(),
         shape.rules,
         shape.conds,
         shape.capped,
         shape.recovery,
-        shape.zk,
         failures.len()
     );
     assert_eq!(documents, traces.len(), "one account document per trace");
     assert_eq!(against_model, traces.len() - scoped);
-    assert!(shape.zk > 0 && shape.capped > 0);
+    assert!(shape.recovery > 0 && shape.capped > 0);
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 

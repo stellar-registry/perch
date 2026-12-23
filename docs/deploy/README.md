@@ -40,11 +40,12 @@ Tier-0 and tier-2 contracts are constructorless, hold no admin, and are
 deployed content-addressed (`deploy_stateless`, salt = wasm hash), so an
 address is a function of `(network, registry, wasm)` and is known before
 anything is deployed. The account has a constructor and per-user state; it is
-installed (uploaded) for the factory, never deployed on its own. Recovery
-controller, adapter, and pool addresses are not build-time pins at all: the
-account's applied document names them (`recovery.controller`, `adapter`,
-`pool`), and the controller checks the adapter's circuit and depth against
-the pool when a ZK factor is enrolled.
+installed (uploaded) for the factory, never deployed on its own. The
+recovery controller's address is not a build-time pin at all: the account's
+applied document names it (`recovery.controller`). The ZK pool and adapter
+are still built and deployed for the accounts that predate the retirement of
+ZK recovery (`docs/recovery/spec.md` §13); no account built from this source
+calls either.
 
 Every stack contract links a 64 KiB wasm stack (128 KiB for the ZK
 adapter) instead of rustc's 1 MiB default (its `build.rs`): the host charges
@@ -97,7 +98,7 @@ through schema 2.
 | `scripts/check-pins.sh` | The committed `registry.path` derives the manifest's registry id on its network (or a declared pending migration, reported as a warning), and the committed hashes equal the manifest's. A new deployment commits its pins with its manifest. |
 | `scripts/check-git-dep.sh --compare` | Builds the account, the factory, and `perch-smart-account` as cargo git dependencies from cargo's clean checkout, offline and without fetching, and requires the same wasm as this checkout. |
 | `cargo test -p perch-integration-tests --test testnet_pins` | The pins actually compiled into the account and the factory equal the manifest's. |
-| `cargo test -p perch-integration-tests --test release_stack -- --ignored` | Every recovery flow through the stack's wasm, with real proofs (`PERCH_STACK_DIR`, default `target/stack`). |
+| `cargo test -p perch-integration-tests --test release_stack -- --ignored` | Every recovery flow through the stack's wasm (`PERCH_STACK_DIR`, default `target/stack`). |
 | `cargo run -p perch-testnet` | The same flows on the deployed contracts (see [`testnet-exercise.md`](testnet-exercise.md)). |
 | `scripts/bindings-contracts.sh` | Regenerates `packages/perch-contracts` from the deployed wasm and the manifest. |
 | `scripts/check-packages.sh` | Packs every npm package, installs the tarballs into an empty project, imports every entry point, and runs every command they install. Publishes nothing. |

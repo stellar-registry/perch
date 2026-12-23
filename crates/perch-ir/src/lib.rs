@@ -69,7 +69,7 @@ pub use doc::{
     BaselineCommitment, CapConstraint, ContractScope, GuardianSet, IsSelfPred, PolicyDoc,
     Principals, RecoveryConfig, RecoveryMode, RecoveryProfile, Rule, Scope, SelfAdminScope,
     SelfAuthenticatingPrincipals, SignerDecl, SignerMethod, StringInPred, StringPrefixPred,
-    ThresholdPrincipals, U32EqPred, ZkFactor,
+    ThresholdPrincipals, U32EqPred,
 };
 pub use normal::{normal_form, NotNormal};
 pub use parse::{from_json, JsonError, ParseError};

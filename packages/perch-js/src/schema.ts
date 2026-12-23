@@ -128,25 +128,11 @@ const rule = z
 // being omitted (not `undefined`-but-present) is what keeps recovery-absent
 // documents hash-identical to before this field existed.
 
-const guardianFields = { guardians: z.array(z.string()), quorum: u32 };
-// perch-ir's `ZkFactor`: every field required. The 64-lowercase-hex shape of
-// `circuit-id`/`enrollment-id`/`commitment` (and `commitment` being a
-// canonical BN254 field element) is checked only by Rust `validate()`, like
-// `baseline`'s `doc-hash`.
-const zkFields = {
-  adapter: z.string(),
-  'circuit-id': z.string(),
-  pool: z.string(),
-  'enrollment-id': z.string(),
-  commitment: z.string(),
-};
-
-const guardianOnlyMode = z.object({ type: z.literal('guardian-only'), ...guardianFields }).strict();
-const zkOnlyMode = z.object({ type: z.literal('zk-only'), ...zkFields }).strict();
-const combinedMode = z
-  .object({ type: z.literal('combined'), ...guardianFields, ...zkFields })
+// perch-ir's `RecoveryMode`: a guardian set and its quorum. The 64-lowercase-
+// hex shape of `baseline`'s `doc-hash` is checked only by Rust `validate()`.
+const recoveryMode = z
+  .object({ type: z.literal('guardian-only'), guardians: z.array(z.string()), quorum: u32 })
   .strict();
-const recoveryMode = z.discriminatedUnion('type', [guardianOnlyMode, zkOnlyMode, combinedMode]);
 
 const baselineCommitment = z.object({ 'doc-hash': z.string() }).strict();
 

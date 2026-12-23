@@ -19,14 +19,11 @@ but recovery never runs through it; see the last section.)
 
 - The recovery controller's state machine (`crates/perch-recovery`, spec
   §6): attempts, evidence, the `Protected` freeze, cancellation and the
-  cancel cap, epochs, nullifier spending, baselines, upgrade approvals, and
+  cancel cap, epochs, baselines, upgrade approvals, and
   the two-digest target binding.
 - Account authorization (`crates/perch-smart-account`): `__check_auth`, OZ
   context-rule selection, `execute`, `apply_doc` and its delta, the
   reserved-name guard, upgrades, and the configuration revision.
-- The ZK circuit (`circuits/`), the vendored UltraHonk verifier and its ZK
-  delta, the adapter (`crates/perch-zk-adapter`), and the membership pool
-  (`crates/perch-zk-pool`).
 - The document compiler beyond the canonical bytes: validation
   (`validate.rs`), `derive_target` (spec §7), and the compiled
   configuration.
@@ -39,11 +36,11 @@ Broader formal models are not part of this revision
 
 `formal/PerchFormal/Canon.lean` models the canonical `recovery` member
 exactly as `crates/perch-ir/src/canon.rs` emits it: both profiles; the
-`guardian-only`, `zk-only`, and `combined` modes with the guardian fields
-(`guardians`, `quorum`) and every `ZkFactor` field (`adapter`,
-`circuit-id`, `pool`, `enrollment-id`, `commitment`); the controller; the
-optional baseline `doc-hash`; the replaceable signer ids; and the three
-ledger counts. It also models every other document shape the canonical
+`guardian-only` mode with its fields (`guardians`, `quorum`); the
+controller; the optional baseline `doc-hash`; the replaceable signer ids;
+and the three ledger counts. The model also keeps the retired `zk-only` and
+`combined` modes, which the Rust side no longer parses (spec §13); the
+proofs below hold for every mode the model has. It also models every other document shape the canonical
 form covers, `threshold` principals included.
 
 Proved in `formal/PerchFormal/CanonProofs.lean`, with no `sorry`
@@ -73,10 +70,12 @@ together.
 - **Lean emitter ↔ `canon.rs`.** `lake exe drt` (CI's `formal` job in
   `.github/workflows/assurance.yml`) parses and re-emits byte-identically
   every `testdata/*.canonical.json` document, the two recovery documents
-  (`ci-publish-recovery{,-combined}.canonical.json`) included, and one
-  Rust-emitted recovery member per mode
-  (`testdata/recovery/config-*.canonical.json`, regenerated and checked by
-  `crates/perch-ir/tests/recovery.rs`).
+  (`ci-publish-recovery{,-combined}.canonical.json`) included, and the
+  recovery members `testdata/recovery/config-{guardian-only,zk-only,combined}.canonical.json`.
+  The Rust side still emits only the guardian-only ones
+  (`crates/perch-ir/tests/recovery.rs` regenerates and checks
+  `config-guardian-only{,-loss}.canonical.json`); the combined document and
+  the ZK modes' members are the retired modes, kept for the Lean replay.
 - **Rust parse ↔ emit.** The fuzz targets `ir_parse_roundtrip` and
   `recovery_canonical_roundtrip` check, on the Rust side, that every
   recovery configuration round-trips through the parser, that
@@ -87,7 +86,7 @@ together.
   around each recovery-member fixture and requires
   `config_hash = sha256("perch/recovery/config" || fixture bytes)`,
   recomputed with `sha2`. It then changes each configuration field in turn
-  (profile, mode, every guardian and ZK field, controller, baseline,
+  (profile, mode, every guardian field, controller, baseline,
   replaceable ids, the three ledger counts) and requires the hash to move
   to the recomputed hash of the changed text, and it requires a signer
   rotation to leave the hash alone. `release_stack.rs`
@@ -109,11 +108,10 @@ What this evidence does not establish:
 
 The runtime components in the [boundary](#boundary) are covered by
 enforcing-authorization integration tests (`crates/integration-tests/tests/`),
-real-proof tests on the release wasm (`release_stack.rs`), the adapter's and
-pool's own tests, and the testnet exercise. Where each spec requirement is
-tested: [`implementation.md`](implementation.md); the ZK backend:
-[`docs/zk/README.md`](../zk/README.md#what-is-tested-and-how). Tests show
-the cases they run, not every input.
+tests on the release wasm (`release_stack.rs`), and the testnet exercise.
+Where each spec requirement is tested:
+[`implementation.md`](implementation.md). Tests show the cases they run,
+not every input.
 
 ## Cryptographic assumptions and audit
 
@@ -121,21 +119,9 @@ Nothing above proves a cryptographic property. The guarantees rest on:
 
 - **SHA-256** collision resistance, for every hash claim above (`doc_hash`,
   `config_hash`, `rule_hash`) and for the recovery statement digest.
-- **Poseidon2** (BN254, the parameters of noir-lang/poseidon v0.2.0)
-  collision resistance, for the circuit's leaf, nullifier, and statement
-  hash (spec §13.3).
-- **UltraHonk** soundness and zero knowledge, for the ZK factor: a proof
-  that verifies shows membership and knowledge of the enrolled secret, and
-  reveals neither.
 
-The verifier is NethermindEth's UltraHonk verifier, whose non-ZK flavor has
-had an internal review and an OpenZeppelin audit. Perch's
-`UltraKeccakZKFlavor` delta (`vendor/ultrahonk-soroban-verifier/src/zk.rs`)
-is not audited; its audit is an open release criterion
-([`docs/zk/README.md`](../zk/README.md#open-release-criteria)). No formal
-model and no completed audit of the circuit, adapter, or pool is recorded
-at this revision; all three are in the audit scope
-([`docs/audit-scope.md`](../audit-scope.md)).
+ZK recovery is retired (spec §13), so no recovery guarantee rests on
+Poseidon2 or UltraHonk.
 
 ## Unaffected: perch-program evaluation (T1–T6)
 

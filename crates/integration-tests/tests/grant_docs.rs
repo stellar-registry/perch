@@ -203,7 +203,7 @@ fn fingerprint(w: &World, key: &Address) -> BytesN<32> {
 /// authorize it. Returns the attempt id, the new owner, and the target.
 fn authorized_lost_key(w: &World) -> (u64, Address, Bytes) {
     let new_owner = w.new_key();
-    let replacements = w.replacements(&new_owner, None);
+    let replacements = w.replacements(&new_owner);
     let source = w.client().applied_doc().unwrap();
     let id = w.ctl().begin_lost_key(&w.account, &replacements);
     let target = w.target_bytes(RecoveryAction::LostKey, &source, &replacements);
@@ -538,7 +538,7 @@ fn the_index_lists_every_grant_through_removals() {
 #[test]
 fn a_grant_document_cannot_reach_the_account_or_its_recovery() {
     let w = world();
-    let r = w.recovery("loss", Mode::Zk);
+    let r = w.recovery("loss", Mode::Guardian);
     w.enroll(&w.doc(Some(r.clone())));
     let k = w.new_key();
     let escalation = |doc: String| {
@@ -574,13 +574,6 @@ fn a_grant_document_cannot_reach_the_account_or_its_recovery() {
         )),
         PerchAccountError::GrantEscalation
     );
-    // The applied recovery member's ZK adapter and pool (spec §15 rule 3).
-    for zk in [&w.adapter, &w.pool] {
-        assert_eq!(
-            escalation(format!(r#"{head},"rules":[{}]}}"#, contract_rule(zk))),
-            PerchAccountError::GrantEscalation
-        );
-    }
     // A recovery member, even next to an ordinary grant.
     let mut member = r.clone();
     member.replaceable = std::vec!["k"];
@@ -606,43 +599,23 @@ fn a_grant_document_cannot_reach_the_account_or_its_recovery() {
 }
 
 #[test]
-fn a_grant_applied_before_recovery_enrollment_never_authorizes_on_its_controller_adapter_or_pool() {
+fn a_grant_applied_before_recovery_enrollment_never_authorizes_on_its_controller() {
     let w = world();
     w.enroll(&w.doc(None));
     let k = w.new_key();
     apply_grant(
         &w,
         1,
-        &grant_doc(&w, &[("k", &k)], &[("adapter", &w.adapter, "k")]),
-    )
-    .unwrap();
-    apply_grant(
-        &w,
-        2,
-        &grant_doc(&w, &[("k", &k)], &[("pool", &w.pool, "k")]),
-    )
-    .unwrap();
-    apply_grant(
-        &w,
-        3,
         &grant_doc(&w, &[("k", &k)], &[("controller", &w.controller, "k")]),
     )
     .unwrap();
-    let (adapter, pool, controller) = (
-        grant_rule_id(&w, 1, "adapter"),
-        grant_rule_id(&w, 2, "pool"),
-        grant_rule_id(&w, 3, "controller"),
-    );
+    let controller = grant_rule_id(&w, 1, "controller");
     let escalation = || Err(PerchAuthError::GrantEscalation.into());
-    // With no recovery member applied, the gate passes them on to OZ.
-    assert_ne!(check_auth_on(&w, &w.adapter, adapter), escalation());
-    assert_ne!(check_auth_on(&w, &w.pool, pool), escalation());
+    // With no recovery member applied, the gate passes it on to OZ.
     assert_ne!(check_auth_on(&w, &w.controller, controller), escalation());
 
-    w.apply(&w.doc(Some(w.recovery("loss", Mode::Zk))), 0)
-        .expect("enroll ZK recovery over the live grants");
-    assert_eq!(check_auth_on(&w, &w.adapter, adapter), escalation());
-    assert_eq!(check_auth_on(&w, &w.pool, pool), escalation());
+    w.apply(&w.doc(Some(w.recovery("loss", Mode::Guardian))), 0)
+        .expect("enroll recovery over the live grant");
     assert_eq!(check_auth_on(&w, &w.controller, controller), escalation());
     assert!(!call_via(&w, &k, controller));
 }
@@ -788,7 +761,7 @@ fn a_compromise_completion_wipes_the_thiefs_grants() {
     assert!(call_via(&w, &thief, drain));
 
     let new_owner = w.new_key();
-    let replacements = w.replacements(&new_owner, None);
+    let replacements = w.replacements(&new_owner);
     w.ctl().publish_baseline(&w.account, &baseline.bytes(&w));
     let id = w.ctl().begin_compromise(&w.account, &replacements);
     let source = w.ctl().baseline(&w.account).unwrap();
@@ -862,7 +835,7 @@ fn a_grant_change_never_restarts_a_lost_key_attempt() {
     let w = world();
     w.enroll(&w.doc(Some(w.recovery("loss", Mode::Guardian))));
     let new_owner = w.new_key();
-    let replacements = w.replacements(&new_owner, None);
+    let replacements = w.replacements(&new_owner);
     let source = w.client().applied_doc().unwrap();
     let id = w.ctl().begin_lost_key(&w.account, &replacements);
     let target = w.target_bytes(RecoveryAction::LostKey, &source, &replacements);
@@ -985,7 +958,7 @@ fn a_recovery_completes_over_a_credential_a_wiped_grant_named() {
     // Lost again: the second target still names device.
     w.advance(EXPIRY);
     let newer = w.new_key();
-    let replacements = w.replacements(&newer, None);
+    let replacements = w.replacements(&newer);
     let source = w.client().applied_doc().unwrap();
     let id = w.ctl().begin_lost_key(&w.account, &replacements);
     let target = w.target_bytes(RecoveryAction::LostKey, &source, &replacements);

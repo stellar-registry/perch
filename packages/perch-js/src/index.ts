@@ -59,7 +59,6 @@ export {
   type CapSpec,
   type RecoveryModeSpec,
   type RecoverySpec,
-  type ZkFactorSpec,
 } from './builder.js';
 export {
   MAX_VERIFIER_NAME_LEN,
@@ -90,7 +89,6 @@ export {
   replacementsHash,
   sortReplacements,
   statementDigest,
-  zkStatementFields,
   type Credential,
   type RecoveryAction,
   type RecoveryStatement,

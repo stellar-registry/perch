@@ -13,8 +13,8 @@ documents and upgrades; where this page and the spec disagree, the spec wins.
 `__constructor(admin_signers)` installs rule 0, `admin`: a policy-free
 any-contract admin rule for `admin_signers` (OZ context type `Default`).
 It authorizes a call to any contract except the account's recovery
-contracts (its controller, and its ZK factor's adapter and pool; none before
-a document enrolls recovery), the account itself included, and any function
+controller (none before a document enrolls recovery), the account itself
+included, and any function
 except the guardian approvals (`submit_guardian`, `approve_change`) and the
 token-admin functions (`mint`, `clawback`, `set_admin`, `set_authorized`).
 On the account it authorizes every entry point that requires the account's
@@ -125,8 +125,8 @@ the owner chooses (one per app grant, say), and returns its `doc_hash`
 (spec §7.6). Owner authorization.
 
 - It refuses (`GrantEscalation`) a `recovery` member, an admin rule
-  (`self-admin` or `any-contract`), a rule scoped to the account, its recovery controller, or its ZK adapter or
-  pool, or a rule whose `functions` names a guardian approval or a
+  (`self-admin` or `any-contract`), a rule scoped to the account or its
+  recovery controller, or a rule whose `functions` names a guardian approval or a
   token-admin function (`mint`, `clawback`, `set_admin`, `set_authorized`),
   so no grant document reaches the account document's rules, recovery,
   upgrades, guardian approvals, or token-admin powers.
@@ -391,8 +391,8 @@ their docs land in the account's spec too.
 - **`GrantEscalation`.** `apply_grant` was given a document a grant document
   may not be: it has a `recovery` member, an admin rule (`self-admin` or
   `any-contract`), a rule scoped
-  to the account itself, its recovery controller, or its ZK adapter or pool,
-  or a rule whose `functions` names a guardian approval or a token-admin
+  to the account itself or its recovery controller, or a rule whose
+  `functions` names a guardian approval or a token-admin
   function (spec §7.6). `__check_auth` also refuses a grant rule selected
   for a guardian approval or a token-admin function on any contract, with
   `PerchAuthError::GrantEscalation`.
@@ -432,6 +432,3 @@ their docs land in the account's spec too.
   empty for lost-key, names a signer id that is not replaceable or not
   declared in the source, or changes a credential's kind or verifier (spec
   §7.3 rules 1-3); or the action is not a recovery attempt.
-- **`Recovery_EnrollmentIdReused`.** The controller checks the account's
-  `is_enrolled_id` at T1; the pure `derive_target` cannot see the account's
-  history.

@@ -83,7 +83,7 @@ order. Line numbers refer to `fork/dev` `fc0fb2b`.
 | 1 | No context names an invoker-only hook | `perch-smart-account/src/lib.rs:1122-1128`; names at `perch-recovery-interface/src/account.rs:119` | `ReservedFunction` (1) | `gate.rs` step 1, `RESERVED_INVOKER_ONLY_FNS` |
 | – | Read the recovery rule; is this one `apply_doc` on the account choosing it? | `lib.rs:1129-1130`, `is_completion` `lib.rs:1176-1193` | – | `is_completion` |
 | 2 | Under the `Protected` freeze (`ledger < until`), only a completion | `lib.rs:1131-1135`, `is_frozen` `account.rs:167` | `AccountFrozen` (2) | step 2 |
-| 3 | A rule with a grant tag is never chosen for the recovery controller, the ZK adapter or pool, a guardian approval or a token-admin function | `lib.rs:1142-1162`, `excluded_contract` `lib.rs:1417-1421`, `TOKEN_ADMIN_FNS` `lib.rs:1397`, `GUARDIAN_APPROVAL_FNS` `account.rs:155` | `GrantEscalation` (4) | step 3 |
+| 3 | A rule with a grant tag is never chosen for the recovery controller, a guardian approval or a token-admin function | `lib.rs:1142-1162`, `excluded_contract` `lib.rs:1417-1421`, `TOKEN_ADMIN_FNS` `lib.rs:1397`, `GUARDIAN_APPROVAL_FNS` `account.rs:155` | `GrantEscalation` (4) | step 3 |
 | 4a | A completion is checked against the stored recovery rule: ids match contexts, the id is the recovery rule, each context is on the account while the rule is unexpired, and no signer is named. Then the controllers decide | `lib.rs:1163-1165`, `authorize_completion` `perch-smart-account/src/auth.rs:110-144` | `ContextRuleIdsLengthMismatch` (3014), `ContextRuleNotFound` (3000), `UnvalidatedContext` (3002), `UnauthorizedSigner` (3016) | `completion_review`; `Outcome::Controller` |
 | – | The account stores a rule set | `lib.rs:1166` | `RuleEvalRefused` (5) | `NoRuleSet` |
 | 4b | The recovery rule is not chosen outside a completion | `perch-smart-account/src/gate.rs:85-87` | `RuleEvalRefused` (5) | `RecoveryRuleChosen` |
@@ -159,7 +159,7 @@ acceptance, the records the account stored.
 |---|---|---|---|
 | `review_core_differential.rs`, document traces | rule-core's 58 document traces and Perch's 3, each on a fresh account and after a predecessor document, applied with the real `apply_doc`/`apply_grant`; each authorization is a real invocation under `set_auths` | 390 (128 accepted, 10 record writes checked) | 390 |
 | `review_core_differential.rs`, authorization traces | rule-core's 77 authorization traces, with rules installed as stored rules and starting records written; each authorization goes through `try_invoke_contract_check_auth` | 350 (73 accepted, 38 record writes checked) | 350 |
-| `review_core_differential.rs`, gate cases | reserved functions; the freeze and completions; a stale grant generation; a wiped credential; guardian approvals and token-admin functions under a grant; the excluded set (controller, ZK adapter, pool); unknown ids; own funds under a cap and under a grant, with the window's edges; a creation; a missing delegate; external signatures | 52 (14 accepted, 3 record writes checked, 1 completion deferred to the controller) | 52 |
+| `review_core_differential.rs`, gate cases | reserved functions; the freeze and completions; a stale grant generation; a wiped credential; guardian approvals and token-admin functions under a grant; the excluded set (the controller); unknown ids; own funds under a cap and under a grant, with the window's edges; a creation; a missing delegate; external signatures | 50 (14 accepted, 3 record writes checked, 1 completion deferred to the controller) | 50 |
 | `review_core_reader.rs` | stored rules and records read by `stored` and by `perch_rule_eval::mirror`, generated and changed | 1,500 rules + 12,000 changed values; 500 records + 1,500 changed values | all |
 
 Where the account refuses an authorization that rule-core's model accepts,
@@ -245,7 +245,7 @@ This is a crate in the Perch repository rather than in rule-core:
 
 - The core ports Perch's own gate (`perch-smart-account`), reads Perch's
   storage layout (`PerchStorage` keys, `RuleRecord`, `StoredGrant`,
-  `FreezeGate`, the ZK factor), and reads stored rules exactly as
+  `FreezeGate`), and reads stored rules exactly as
   `perch-rule-eval`'s mirror does. All of these are Perch's, not rule-core's.
 - rule-core stays account-agnostic: it provides `rule_eval::check_auth` and
   the facade's codec, and this crate pins both through the workspace's

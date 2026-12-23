@@ -473,10 +473,21 @@ fn a_key_is_one_guardian_and_never_a_signer_of_the_same_document() {
         &doc,
         &ValidationError::KeyGuardianIsSigner { key: k.key.clone() },
     );
-    // The same key under another verifier is another credential.
+    // The same key under another verifier (say, another version of the
+    // same verifier) is the same key.
     doc.signers[1].method = SignerMethod::External {
         verifier: "CCYWLNWRYDCAEM2A2EMTWAMIGWESQGUJNDTRRFIOS5CBPRO54EZ27ABG".into(),
-        key: k.key,
+        key: k.key.clone(),
+        verifier_name: None,
+    };
+    assert_rejects(
+        &doc,
+        &ValidationError::KeyGuardianIsSigner { key: k.key.clone() },
+    );
+    // Another key as that signer is fine.
+    doc.signers[1].method = SignerMethod::External {
+        verifier: k.verifier.clone(),
+        key: key_guardian(0x7d).key,
         verifier_name: None,
     };
     let errors = validate(&doc).err().unwrap_or_default();

@@ -418,10 +418,12 @@ pub enum ValidationError {
         /// The duplicated key.
         key: String,
     },
-    /// A key guardian is also an external signer of the same document (the
-    /// same verifier and the same key bytes: a signer's key may be written in
-    /// either hex case). A key guardian is never a signer of the document it
-    /// guards (spec D17), so its signatures cannot serve both.
+    /// A key guardian's key is also an external signer's key in the same
+    /// document, under any verifier (a signer's key may be written in either
+    /// hex case). A key guardian is never a signer of the document it guards
+    /// (spec D17), so one key's signatures cannot serve both; as with
+    /// distinct key guardians, one key under two verifiers, such as two
+    /// versions of one verifier, is one key.
     KeyGuardianIsSigner {
         /// The shared key.
         key: String,
@@ -1160,11 +1162,12 @@ fn validate_guardian_set(
         if !seen_keys.insert(&k.key) {
             errors.push(ValidationError::DuplicateKeyGuardian { key: k.key.clone() });
         }
-        // A signer's key is hex in either case, a key guardian's lowercase:
-        // equal ignoring ASCII case is equal bytes.
+        // By key alone, as key guardians are distinct. A signer's key is hex
+        // in either case, a key guardian's lowercase: equal ignoring ASCII
+        // case is equal bytes.
         let is_signer = signers.iter().any(|s| {
-            matches!(&s.method, SignerMethod::External { verifier, key, .. }
-                if verifier == &k.verifier && key.eq_ignore_ascii_case(&k.key))
+            matches!(&s.method, SignerMethod::External { key, .. }
+                if key.eq_ignore_ascii_case(&k.key))
         });
         if is_signer {
             errors.push(ValidationError::KeyGuardianIsSigner { key: k.key.clone() });

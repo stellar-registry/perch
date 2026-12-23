@@ -2,8 +2,9 @@
 
 Opt-in account recovery for perch smart accounts: restoring access after key
 loss, or restoring an approved authorization baseline after suspected admin
-compromise, without the account's own admin key. Recovery is guardian-based
-and is configured per account in the same policy document that declares its
+compromise, without the account's own admin key. Recovery is guardian-based,
+with guardians that are accounts or keys (`spec.md` D17), and is configured
+per account in the same policy document that declares its
 signers and rules. Earlier revisions also offered zero-knowledge recovery;
 it is retired (`spec.md` §13).
 

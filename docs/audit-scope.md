@@ -83,6 +83,10 @@ manager ([`deploy/README.md`](deploy/README.md)). The manifest's `source` and
 the mainnet stack deployment records its `perch/constructorless` copy, and
 its `perch/verifiers` entry was added after it.
 
+The recovery controller calls a key guardian's verifier (recovery spec
+D17), so an ML-DSA key guardian puts `perch-mldsa-verifier`'s `verify` on
+recovery's trust path as well as on external signers'.
+
 **Reproduction record.** No reproduction of these manifests' hashes is
 recorded. Rebuilding `c135aca` with `build-stack.sh` and the recorded
 toolchain should give the hashes of the contracts the job built; a reused
@@ -190,7 +194,7 @@ backend needs no integration review with the core paths it touches
 | `crates/perch-smart-account/src/lib.rs`: the recovery and capability paths | `check_auth`, `is_completion`, `complete_recovery`, the freeze mirror and `rcv_gate`, reserved names, `cancel_recovery`, `schedule_upgrade`/`execute_upgrade`/`cancel_upgrade`, `renew`, `execute`, the revision and consumer views, and inside `apply` the revocation check, `expected_revision`, and the `rcv_sync` gate |
 | `crates/perch-account/**` | The deployable account contract over `perch-smart-account` |
 | `crates/perch-rule-eval/**` | Perch's rules as rule-core's evaluator reads them: host-value conversions, the storage mirrors `__check_auth` reads, and the anti-brick checks |
-| `crates/perch-webauthn-verifier/**`, `crates/perch-ed25519-verifier/**`, `crates/perch-mldsa-verifier/**` | Constructorless signature verifiers for external signers (passkey over OZ `webauthn::verify`; ed25519 over OZ's `ed25519` verifier; ML-DSA-65 over the protocol-30 host function `verify_sig_ml_dsa_65`, CAP-0087) |
+| `crates/perch-webauthn-verifier/**`, `crates/perch-ed25519-verifier/**`, `crates/perch-mldsa-verifier/**` | Constructorless signature verifiers for external signers and, through the recovery controller, key guardians (recovery spec D17) (passkey over OZ `webauthn::verify`; ed25519 over OZ's `ed25519` verifier; ML-DSA-65 over the protocol-30 host function `verify_sig_ml_dsa_65`, CAP-0087) |
 | `crates/perch-account-factory/**` | Constructorless factory: deploys the pinned account build at an address bound to the admin signers |
 | `crates/perch-registry-resolve/**`, `crates/perch-registry-resolve-macro/**` | Build-time infra resolution: the account and factory derive `deployer(registry, sha256(pinned wasm))` with no runtime address |
 | `crates/*/build.rs` | The Wasm stack size (see the toolchain table) |

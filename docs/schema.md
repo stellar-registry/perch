@@ -128,8 +128,9 @@ substitute:
   `CANONICAL.md`.
 - **Cross-reference and semantic invariants.** Principal/replaceable references
   resolving to a declared signer; cap `token` matching the contract scope;
-  unique signer ids and rule names; distinct key-guardian keys and no key
-  guardian that is also an external signer of the document; and the
+  unique signer ids and rule names; distinct key-guardian keys, and no
+  key-guardian key that is also an external signer's key, under any
+  verifier; and the
   **exact** `i128` upper bound on `cap.limit` (the schema caps the *digit
   width* but not the precise maximum value). These are perch-ir's `validate`
   (and the compiler's lowering, which also resolves a key guardian's

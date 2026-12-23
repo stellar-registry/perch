@@ -18,6 +18,7 @@
 extern crate std;
 
 pub mod config_hash;
+pub mod mldsa;
 
 use perch_account::{PerchAccount, PerchAccountClient};
 use perch_doc_compiler::{PerchDocCompiler, PerchDocCompilerClient};
@@ -167,8 +168,32 @@ pub struct Recovery {
     pub delay: u32,
     pub expiry: u32,
     pub max_cancels: u32,
-    /// Overrides the world's guardian set.
+    /// Overrides the world's guardian set. An empty set is left out of the
+    /// document, for a guardian set of key guardians only.
     pub guardians: Option<std::vec::Vec<Address>>,
+    /// Key guardians (spec D17), beside the address guardians.
+    pub key_guardians: std::vec::Vec<KeyGuardianDecl>,
+}
+
+/// A key guardian as a document declares it.
+#[derive(Clone)]
+pub struct KeyGuardianDecl {
+    /// The verifier's `name@version` in `perch/verifiers`.
+    pub name: String,
+    pub verifier: Address,
+    /// The verifier's canonical key data.
+    pub key: [u8; 32],
+}
+
+impl KeyGuardianDecl {
+    pub fn json(&self) -> String {
+        format!(
+            r#"{{"verifier-name":"{}","verifier":"{}","key":"{}"}}"#,
+            self.name,
+            strkey(&self.verifier),
+            hex::encode(self.key)
+        )
+    }
 }
 
 /// A test document: `signers` are delegated stand-in keys (the first is the
@@ -229,11 +254,20 @@ impl Recovery {
             .iter()
             .map(|g| format!(r#""{}""#, strkey(g)))
             .collect();
-        let guardian_fields = format!(
-            r#""guardians":[{}],"quorum":{}"#,
-            guardians.join(","),
-            self.quorum
-        );
+        let mut members = std::vec::Vec::new();
+        if !guardians.is_empty() {
+            members.push(format!(r#""guardians":[{}]"#, guardians.join(",")));
+        }
+        if !self.key_guardians.is_empty() {
+            let keys: std::vec::Vec<String> = self
+                .key_guardians
+                .iter()
+                .map(KeyGuardianDecl::json)
+                .collect();
+            members.push(format!(r#""key-guardians":[{}]"#, keys.join(",")));
+        }
+        members.push(format!(r#""quorum":{}"#, self.quorum));
+        let guardian_fields = members.join(",");
         let mode = match self.mode {
             Mode::Guardian => format!(r#"{{"type":"guardian-only",{guardian_fields}}}"#),
         };
@@ -484,6 +518,7 @@ impl World {
             expiry: EXPIRY,
             max_cancels: 3,
             guardians: None,
+            key_guardians: std::vec::Vec::new(),
         }
     }
 

@@ -45,10 +45,12 @@ inclusion latency.
 | `begin_compromise` (includes `derive_target` over the baseline) | largest supported document |
 | `publish_baseline` | largest supported document |
 | `submit_guardian` | promoting approval under `Protected` (includes `rcv_gate`) |
+| `submit_key_guardian` | promoting signature under `Protected`, through the costliest released verifier |
 | Completion `apply_doc` (recovery rule) | a pre-recovery document and a target both at the document caps with every slot differing (spec §7.5), every removed credential revoked |
 | Completion after rule churn | the row above, after many prior ordinary applies of a maximum-size document; must not grow with the number of past applies |
 | Cancellation | the quorum's last approval, clearing the freeze |
 | `approve_change` | one guardian, `Reconfigure` or `Upgrade` |
+| `approve_change_key` | one key guardian, through the costliest released verifier |
 | `Protected` reconfiguration `apply_doc` | reading the recorded quorum, documents at the caps |
 | `Protected` `schedule_upgrade` | reading recorded approvals |
 | `execute_upgrade` (includes the `rcv_upgrade` epoch bump) | — |
@@ -105,6 +107,7 @@ States: **Measured** (within budget unless stated; the cell says where);
 | §2 completion `apply_doc` | Measured: in process (at the caps, every worst-case flow) and on testnet | Within budget. Binding row at the caps: [Document caps](#document-caps). |
 | §2 completion after rule churn | Measured without churn; bounded by construction | The reconcile reads only its installed-rule records, never historical rule ids ([implementation.md](implementation.md#delta-apply-spec-75)). `completion_cost_does_not_grow_with_policy_churn` (native contracts, in process) finds the same completion entry count after 1 and after 40 applies of one document near the rule cap; identical re-applies create no new rule ids, so the test does not itself produce churn. |
 | §2 cancellation, `approve_change` | Measured: in process and on testnet | Within budget. |
+| §2 `submit_key_guardian`, `approve_change_key`, key-guardian cancellation | Measured in process only (perch-mldsa-verifier 0.1.1) | Within budget ([key guardians](#in-process-measurements-release-stack-suite)). Not run on testnet, and not yet through 0.2.0's host-function verification. |
 | §2 `Protected` reconfiguration, `schedule_upgrade` | Measured: in process (reconfiguration at the caps) and on testnet | Within budget. |
 | §2 `execute_upgrade` | Measured in process only | Within budget. Not run on testnet: the upgrade delay is 120 960 ledgers. |
 | §2 promotion after many collecting attempts | Measured without siblings; bounded by construction | Promotion writes one `invalidate_below` value whatever the number of siblings (spec §6.3 T4); the promoting rows above are within budget. No run with many siblings. |
@@ -147,9 +150,9 @@ limits (400); written entries are the read-write keys (200).
 against an RPC-style simulation of every binding `apply_doc`.
 
 **Source of the figures below:** 2026-12-23, protocol-29 limits, the stack
-`scripts/build-stack.sh --builder contract` built from the source that
-retired ZK recovery (on `7c635e8f9c29a63550817136023e20fb62de651f`; rustc
-1.99.1, soroban-sdk 29.0.1, stellar 27.0.0), with the 8 × 10 caps and the
+`scripts/build-stack.sh --builder contract` built from the source with
+key guardians' evidence at the controller (rustc 1.99.1, soroban-sdk
+29.0.1, stellar 27.0.0), with the 8 × 10 caps and the
 grant documents. Each completion at the caps runs after the thief applied
 three grant documents of the densest grant the grant caps admit; the
 figure is the costlier of a forked and a long-lived host. CI's
@@ -162,23 +165,46 @@ limits ([measurements.md, Network limits](../zk/measurements.md#network-limits))
 
 | Row | Instructions | Memory | Footprint | Written | Write bytes | Events |
 | --- | --- | --- | --- | --- | --- | --- |
-| Enroll `GuardianOnly` through `apply_doc`, at the caps | 112.9M (28.2%) | 3.1 MB | 28 | 7 | 20 836 | 584 |
-| `begin_lost_key` / `begin_compromise`, at the caps | 118.1M (29.5%) | 4.1 MB | 27 | 2 | 2 192 | 248 |
-| `publish_baseline`, at the caps | 82.4M (20.6%) | 2.2 MB | 13 | 1 | 7 824 | 0 |
-| `submit_guardian` (promoting, sets the freeze) | 2.4M | 0.9 MB | 13 | 6 | 1 916 | 368 |
+| Enroll `GuardianOnly` through `apply_doc`, at the caps | 113.0M (28.2%) | 3.1 MB | 28 | 7 | 20 860 | 584 |
+| `begin_lost_key` / `begin_compromise`, at the caps | 118.2M (29.5%) | 4.1 MB | 27 | 2 | 2 216 | 248 |
+| `publish_baseline`, at the caps | 82.4M (20.6%) | 2.3 MB | 13 | 1 | 7 824 | 0 |
+| `submit_guardian` (promoting, sets the freeze) | 2.4M | 0.9 MB | 13 | 6 | 1 940 | 368 |
 | Thief's `apply_doc`, at the caps (every key swapped, names kept, every program and cap changed) | 121.2M (30.3%) | 3.2 MB | 35 | 5 | 19 764 | 368 |
-| Compromise completion, at the caps, names kept, every cap changed | 123.2M (30.8%) | 4.3 MB (10.3%) | 54 (13.5%) | 30 (15.0%) | 25 476 (19.3%) | 3 032 (18.5%) |
-| Compromise completion, at the caps, names kept, every program changed | 122.9M (30.7%) | 4.2 MB | 46 | 30 | 25 476 | 3 032 |
-| Compromise completion, at the caps, every rule renamed | 118.8M (29.7%) | 4.4 MB | 54 | 30 | 25 476 | 3 032 |
-| Lost-key completion, at the caps (every signer revoked) | 120.2M (30.0%) | 3.4 MB | 38 | 22 | 24 540 | 1 976 |
-| Cancellation (the quorum's last approval, clears the freeze) | 1.9M | 0.7 MB | 12 | 6 | 1 764 | 332 |
-| `approve_change` | 0.8M | 0.3 MB | 8 | 2 | 372 | 192 |
-| `Protected` reconfiguration, at the caps, every rule edited | 122.3M (30.6%) | 3.4 MB | 29 | 7 | 20 840 | 584 |
-| `Protected` reconfiguration, at the caps, every rule replaced | 117.4M (29.3%) | 3.3 MB | 37 | 7 | 20 824 | 584 |
+| Compromise completion, at the caps, names kept, every cap changed | 123.3M (30.8%) | 4.3 MB (10.3%) | 54 (13.5%) | 30 (15.0%) | 25 524 (19.3%) | 3 032 (18.5%) |
+| Compromise completion, at the caps, names kept, every program changed | 123.0M (30.7%) | 4.3 MB | 46 | 30 | 25 524 | 3 032 |
+| Compromise completion, at the caps, every rule renamed | 118.9M (29.7%) | 4.4 MB | 54 | 30 | 25 524 | 3 032 |
+| Lost-key completion, at the caps (every signer revoked) | 120.3M (30.1%) | 3.5 MB | 38 | 22 | 24 588 | 1 976 |
+| Cancellation (the quorum's last approval, clears the freeze) | 1.9M | 0.7 MB | 12 | 6 | 1 788 | 332 |
+| `approve_change` | 0.8M | 0.3 MB | 8 | 2 | 396 | 192 |
+| `Protected` reconfiguration, at the caps, every rule edited | 122.4M (30.6%) | 3.4 MB | 29 | 7 | 20 864 | 584 |
+| `Protected` reconfiguration, at the caps, every rule replaced | 117.4M (29.4%) | 3.3 MB | 37 | 7 | 20 848 | 584 |
 | `Protected` `schedule_upgrade` | 6.6M | 1.0 MB | 13 | 2 | 696 | 196 |
 | `execute_upgrade` | 6.6M | 1.0 MB | 12 | 4 | 708 | 696 |
 
 Every row is within 75% of every metered limit.
+
+Against the stack built from the source that retired ZK recovery, every
+row writes 24 more bytes for each record that gained a `keys` list (the
+stored configuration, the attempt, a change's approvals), so 48 more for
+completions, and moves by at most 0.1M instructions.
+
+**Key guardians** (`protected_key_guardian_freeze_and_cancellation`): three
+ML-DSA-65 key guardians, quorum 2, checked by perch-mldsa-verifier 0.1.1 as
+released, which verifies in guest wasm. That is the costliest released ML-DSA
+verifier; 0.2.0 verifies with the protocol-30 host function, which this
+protocol-29 test host cannot run.
+
+| Row | Instructions | Memory | Footprint | Written | Write bytes | Events |
+| --- | --- | --- | --- | --- | --- | --- |
+| Enroll three key guardians (`Protected`) through `apply_doc` | 27.8M (7.0%) | 2.5 MB | 24 | 7 | 4 188 | 584 |
+| `submit_key_guardian` (not promoting) | 95.7M (23.9%) | 0.8 MB | 9 | 1 | 1 156 | 0 |
+| `submit_key_guardian` (promoting, sets the freeze) | 97.2M (24.3%) | 1.0 MB | 13 | 5 | 1 964 | 368 |
+| Cancellation (the key quorum's last signature, clears the freeze) | 96.7M (24.2%) | 0.8 MB | 12 | 5 | 1 908 | 332 |
+| `approve_change_key` | 95.5M (23.9%) | 0.8 MB | 8 | 1 | 324 | 192 |
+
+Nearly all of each submission is the verifier's guest ML-DSA verification.
+A key guardian's submission writes one entry fewer than an address
+guardian's: it consumes no authorization nonce.
 
 ### Configuration revision
 

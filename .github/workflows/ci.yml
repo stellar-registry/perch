@@ -104,21 +104,20 @@ jobs:
             current) cargo test --locked --workspace ;;
           esac
       # The manifest against the chain: every contract at its content address
-      # running its recorded wasm, and what the factory, adapter, pool, and
-      # exercised accounts actually resolve.
+      # running its recorded wasm, and what the factory (and an earlier
+      # deployment's ZK adapter and pool) and exercised accounts actually
+      # resolve.
       - run: scripts/verify-deployment.sh
-      # Every recovery flow through the deployed bytes, with real proofs from
-      # the pinned nargo/bb under enforcing authorization — the deployed-bytes
-      # behavioral suite. A hard gate only when the deployment is `current`
+      # Every recovery flow through the deployed bytes under enforcing
+      # authorization — the deployed-bytes behavioral suite. A hard gate only when the deployment is `current`
       # (every deployable contract's source byte-identical to the deployed
       # commit's); a `stale` or `foreign` deployment runs other contract code
       # than this source describes, so this is skipped (release-stack-source
       # runs the suite on this source's fresh bytes, and verify-deployment.sh
       # above still checks the chain against the manifest).
-      - name: Release stack with real proofs
+      - name: Release stack
         if: steps.deployment.outputs.state == 'current'
         run: |
-          eval "$(scripts/zk-toolchain.sh)"
           cargo test -p perch-integration-tests --test release_stack -- --ignored --test-threads 2 \
             --skip cap_sweep
       # Wasm leg of the conformance vectors: the compiled artifact must agree
@@ -146,7 +145,7 @@ jobs:
   # The PR's own source as a deployment of it would run: every contract built
   # in pin order by scripts/build-stack.sh (tier 0, then the account against
   # tier 0's hashes, then the factory against the account's), then every
-  # recovery flow through those fresh bytes with real proofs. The rust job
+  # recovery flow through those fresh bytes with real signatures. The rust job
   # above checks the deployed bytes; this one catches a change that only a
   # rebuilt stack would break.
   release-stack-source:
@@ -173,11 +172,10 @@ jobs:
           scripts/build-stack.sh --builder contract \
             --network-passphrase "$(jq -r .network_passphrase deployments/testnet.json)" \
             --out target/source-stack
-      - name: Release stack with real proofs, on the fresh wasm
+      - name: Release stack, on the fresh wasm
         env:
           PERCH_STACK_DIR: target/source-stack
         run: |
-          eval "$(scripts/zk-toolchain.sh)"
           cargo test -p perch-integration-tests --test release_stack -- --ignored --test-threads 2 \
             --skip cap_sweep
 
@@ -307,12 +305,11 @@ jobs:
       matrix:
         # One leg per npm package (see packages/): perch-js is the PolicyDoc
         # surface, perch-interpreter-js the interpreter contract bindings,
-        # perch-zk the ZK recovery proof helpers and pool indexer (proves with
-        # bb.js in-test), perch-relay the guardian-approval relay,
-        # perch-contracts the stack bindings generated from the deployment,
-        # perch-artifacts the deployment manifests, circuits, vectors, and
-        # limits as files (checked byte for byte against their sources).
-        package: [perch-js, perch-interpreter-js, perch-zk, perch-relay, perch-contracts, perch-artifacts]
+        # perch-relay the guardian-approval relay, perch-contracts the stack
+        # bindings generated from the deployment, perch-artifacts the
+        # deployment manifests, vectors, and limits as files (checked byte for
+        # byte against their sources).
+        package: [perch-js, perch-interpreter-js, perch-relay, perch-contracts, perch-artifacts]
     defaults:
       run:
         working-directory: packages/${{ matrix.package }}
@@ -404,44 +401,6 @@ jobs:
         with:
           node-version: 22
       - run: scripts/check-packages.sh
-
-  # ZK recovery: the circuit's own tests, a byte-for-byte rebuild of every
-  # committed artifact (ACIR, VKs, proof fixtures, manifest) with the pinned
-  # toolchain, and the metered on-chain costs of the compiled pool/adapter.
-  zk:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      # No toolchain action: rustup installs the channel and the wasm32v1-none
-      # target from rust-toolchain.toml on first use.
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
-      # scripts/zk-toolchain.sh installs the pinned nargo/bb under target/
-      # (checksummed) on first use and prints NARGO/BB; later calls are no-ops.
-      # The Stellar CLI builds the pool and adapter wasm below.
-      - uses: ./.github/actions/setup-stellar
-      - name: Circuit tests
-        run: |
-          eval "$(scripts/zk-toolchain.sh)"
-          cd circuits && "$NARGO" test --workspace
-      - name: Artifacts reproduce, and committed ZK proofs verify
-        run: |
-          eval "$(scripts/zk-toolchain.sh)"
-          cargo run -q -p perch-zk-prover --bin perch-zk-fixtures -- check
-      - name: Metered costs within the per-transaction limits
-        run: |
-          eval "$(scripts/zk-toolchain.sh)"
-          cargo run -q -p perch-zk-prover --bin perch-zk-fixtures -- bench 1
-          zk_wasm() {
-            stellar contract build --package perch-zk-pool --optimize=false "$@"
-            stellar contract build --package perch-zk-adapter --optimize=false "$@"
-          }
-          zk_wasm
-          CARGO_TARGET_DIR=target/zk-d24 zk_wasm --features tree-depth-24
-          cargo test -q -p perch-zk-adapter --test costs -- --ignored --nocapture --test-threads 1
 
   zizmor:
     runs-on: ubuntu-latest

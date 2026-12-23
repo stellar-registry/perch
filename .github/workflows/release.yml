@@ -37,16 +37,15 @@ name: Release
 # the TypeScript packages: detect-releases also tags `<pkg>-v<version>` when a
 # packages/<pkg> manifest version has no tag yet (perch-js →
 # @stellar-registry/perch, perch-interpreter-js →
-# @stellar-registry/perch-interpreter, perch-zk → @stellar-registry/perch-zk,
-# perch-relay → @stellar-registry/perch-relay, perch-contracts →
+# @stellar-registry/perch-interpreter, perch-relay →
+# @stellar-registry/perch-relay, perch-contracts →
 # @stellar-registry/perch-contracts, perch-artifacts →
 # @stellar-registry/perch-artifacts), and the npm-pack/npm-publish matrix jobs
 # then publish each released package to npm by trusted publishing (OIDC, no
 # token). A perch-artifacts release then runs notify-nido, which tells
 # nidohq/nido about each deployment manifest it ships (nido-dispatch.yml).
 #
-# The recovery stack (verifiers, ZK pool and adapter, controller, account,
-# factory) is built in pin order by scripts/build-stack.sh and published by
+# The recovery stack (verifiers, controller, account, factory) is built in pin order by scripts/build-stack.sh and published by
 # scripts/deploy-stack.sh, which writes the deployment manifest
 # (deployments/<network>.json) every consumer's build-time pins are fetched
 # and verified from (scripts/fetch-infra-wasm.sh, docs/deploy/README.md). Its
@@ -218,7 +217,7 @@ jobs:
           # crates/<contract>/Cargo.toml in a PR; on merge this tags + publishes
           # it. The constructorless allow-list in publish-plan decides which of
           # these actually publish on-chain (the rest just get a tag).
-          CONTRACTS="perch-interpreter perch-doc-compiler perch-ed25519-verifier perch-spending-limit perch-account perch-constructorless-registry perch-recovery perch-webauthn-verifier perch-zk-pool perch-zk-adapter perch-account-factory perch-mldsa-verifier perch-fee-budget"
+          CONTRACTS="perch-interpreter perch-doc-compiler perch-ed25519-verifier perch-spending-limit perch-account perch-constructorless-registry perch-recovery perch-webauthn-verifier perch-account-factory perch-mldsa-verifier perch-fee-budget"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           releases='[]'
@@ -263,7 +262,7 @@ jobs:
           # packages/<pkg>/: release-pr's git-cliff (--include-path) ignores a
           # tag on a commit outside the path, so it would never see the
           # release and would re-propose the package's whole history.
-          NPM_PACKAGES="perch-js perch-interpreter-js perch-zk perch-relay perch-contracts perch-artifacts"
+          NPM_PACKAGES="perch-js perch-interpreter-js perch-relay perch-contracts perch-artifacts"
           npm_releases='[]'
           for p in $NPM_PACKAGES; do
             ver=$(jq -r .version "packages/$p/package.json")
@@ -335,23 +334,16 @@ jobs:
           # contract that ships it. Update these lists if a contract's perch deps
           # change: scripts/test-release-scripts.py (CI) fails when a list
           # misses a crate the contract links. A bare name is a crate under
-          # crates/; an entry with a slash is a repo path (a vendored crate
-          # under vendor/).
+          # crates/; an entry with a slash is a repo path.
           paths_for() { case "$1" in
             perch-interpreter) echo "perch-interpreter perch-program";;
             perch-doc-compiler) echo "perch-doc-compiler perch-account-types perch-ir perch-registry-resolve perch-registry-resolve-macro perch-recovery-interface perch-rule-eval";;
             # perch-smart-account depends on perch-recovery-interface (the
-            # controller hook, account view, and pool insertion clients), so an
+            # controller hook and account view clients), so an
             # interface change re-releases the account too — see AGENTS.md's
             # version-pin sharp edge.
             perch-account) echo "perch-account perch-smart-account perch-account-types perch-doc-compiler perch-ir perch-registry-resolve perch-registry-resolve-macro perch-recovery-interface perch-rule-eval";;
             perch-recovery) echo "perch-recovery perch-recovery-interface perch-account-types perch-doc-compiler perch-ir perch-registry-resolve perch-registry-resolve-macro perch-rule-eval";;
-            perch-zk-pool) echo "perch-zk-pool perch-zk-primitives perch-recovery-interface";;
-            # The verification key the adapter compiles in lives in its own
-            # crate (vk/), so a circuit change re-releases it; so does a
-            # change to the vendored verifier it links (a path with a `/` is
-            # taken from the repository root).
-            perch-zk-adapter) echo "perch-zk-adapter perch-zk-primitives perch-recovery-interface vendor/ultrahonk-soroban-verifier";;
             # The factory pins the account wasm and the WebAuthn verifier, so
             # a change to either is a new factory.
             perch-account-factory) echo "perch-account-factory perch-account perch-smart-account perch-account-types perch-doc-compiler perch-ir perch-registry-resolve perch-registry-resolve-macro perch-recovery-interface perch-rule-eval perch-webauthn-verifier";;
@@ -360,7 +352,7 @@ jobs:
             perch-fee-budget) echo "perch-fee-budget perch-fee-budget-core";;
             *) echo "$1";;
           esac; }
-          CONTRACTS="perch-interpreter perch-doc-compiler perch-ed25519-verifier perch-spending-limit perch-account perch-constructorless-registry perch-recovery perch-webauthn-verifier perch-zk-pool perch-zk-adapter perch-account-factory perch-mldsa-verifier perch-fee-budget"
+          CONTRACTS="perch-interpreter perch-doc-compiler perch-ed25519-verifier perch-spending-limit perch-account perch-constructorless-registry perch-recovery perch-webauthn-verifier perch-account-factory perch-mldsa-verifier perch-fee-budget"
           # The committed build-time hash pins (crates/*/wasm/*.sha256) move
           # only after a source change that already bumped the contract, in
           # the deploy(<network>) commit recording that deployment: never a
@@ -436,7 +428,7 @@ jobs:
           # scoped to packages/<pkg> plus the repository files the package
           # ships (scripts/npm-release.sh, which deploy-stack also runs to
           # bump perch-artifacts in the deploy(<network>) PR).
-          NPM_PACKAGES="perch-js perch-interpreter-js perch-zk perch-relay perch-contracts perch-artifacts"
+          NPM_PACKAGES="perch-js perch-interpreter-js perch-relay perch-contracts perch-artifacts"
           for p in $NPM_PACKAGES; do
             out=$(scripts/npm-release.sh bump "$p") || { echo "::error::scripts/npm-release.sh failed for $p"; exit 1; }
             [ -n "$out" ] || continue
@@ -524,7 +516,7 @@ jobs:
             exit 1
           fi
           # Keep in step with detect-releases's list.
-          NPM_PACKAGES="perch-js perch-interpreter-js perch-zk perch-relay perch-contracts perch-artifacts"
+          NPM_PACKAGES="perch-js perch-interpreter-js perch-relay perch-contracts perch-artifacts"
           # Strict shape: the tag, package and version flow into later shells.
           if ! [[ "$TAG" =~ ^([a-z-]+)-v([0-9]+\.[0-9]+\.[0-9]+)$ ]] || [[ " $NPM_PACKAGES " != *" ${BASH_REMATCH[1]} "* ]]; then
             echo "::error::npm_publish_tag '$TAG' is not <pkg>-v<semver> for a package in: $NPM_PACKAGES"
@@ -737,9 +729,8 @@ jobs:
           # published to the constructorless registry. Each name needs the
           # manager's one-time initial publish there (the bootstrap note at the
           # top) before its first CI publish can succeed.
-          # The recovery stack (perch-recovery, perch-zk-pool,
-          # perch-zk-adapter, perch-webauthn-verifier, perch-account-factory)
-          # is deliberately NOT in this allow-list: it is tagged/versioned
+          # The recovery stack (perch-recovery, perch-webauthn-verifier,
+          # perch-account-factory) is deliberately NOT in this allow-list: it is tagged/versioned
           # (CONTRACTS above) so its intra-workspace pins stay tracked, but it
           # is a build-time pin chain, not a contract-agnostic matrix. The
           # `deploy-stack` job below publishes it to the canonical registry in
@@ -893,7 +884,7 @@ jobs:
   # docs/deploy/README.md and design step 7), so the account would pin a hash
   # the registry never deploy_stateless'd. The deploy therefore REUSES those
   # published bytes (fetched by hash) and publishes only the recovery-specific
-  # names (webauthn verifier, ZK pool/adapter, controller) and the factory,
+  # names (webauthn verifier, controller) and the factory,
   # authored by the perch-author smart account and signed by the CI delegate
   # through the theahaco/stellar-cli fork — the same authority as the
   # constructorless publishes.
@@ -923,13 +914,13 @@ jobs:
         run: |
           set -euo pipefail
           # What deploy-stack deploys: the recovery-specific tier-0 (webauthn
-          # verifier, ZK pool/adapter, controller), the account, and the
+          # verifier, controller), the account, and the
           # factory. The allow-list tier-0 (doc-compiler, interpreter,
           # spending-limit, ed25519) are published by the constructorless jobs
           # and REUSED by the deploy, not deployed here. A change to a reused
           # tier-0 re-releases the account/factory (release-pr's paths_for
           # cascade), so it still lands in this set.
-          DEPLOY_SET="perch-webauthn-verifier perch-recovery perch-zk-pool perch-zk-adapter perch-account perch-account-factory"
+          DEPLOY_SET="perch-webauthn-verifier perch-recovery perch-account perch-account-factory"
           any=false
           for c in $DEPLOY_SET; do
             if jq -e --arg c "$c" 'any(.[]; .package_name == $c)' <<<"$RELEASES" >/dev/null; then

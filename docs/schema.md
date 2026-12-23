@@ -126,8 +126,7 @@ substitute:
   `CANONICAL.md`.
 - **Cross-reference and semantic invariants.** Principal/replaceable references
   resolving to a declared signer; cap `token` matching the contract scope;
-  unique signer ids and rule names; `commitment` being a canonical BN254 field
-  element (below the scalar modulus); and the **exact** `i128` upper bound on
+  unique signer ids and rule names; and the **exact** `i128` upper bound on
   `cap.limit` (the schema caps the *digit width* but not the precise maximum
   value). These are perch-ir's `validate` (and the compiler's lowering). The
   `m <= N` and guardian `quorum <= count` ranges are now *mostly* encoded (see

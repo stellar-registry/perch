@@ -54,8 +54,11 @@ fn guardian_only_fixture_parses_validates_and_matches_committed_files() {
 //
 // `recovery_canonical_json` (the `config_hash` text) of valid documents,
 // committed under `testdata/recovery/` so the Lean model's verified parser
-// replays the Rust bytes (`lake exe drt ... --recovery ...`). Between them
-// they reach both profiles and both baseline shapes. Regenerate with
+// can replay the Rust bytes (`lake exe drt ... --recovery ...`). Between them
+// they reach both profiles and both baseline shapes. The replay lists
+// (`.github/workflows/assurance.yml`, `justfile`) name only
+// `config-guardian-only` of these; the `loss` one joins them when the retired
+// ZK fixtures leave them. Regenerate with
 // `PERCH_BLESS=1 cargo test -p perch-ir --test recovery`.
 
 fn recovery_fixture_docs() -> [(&'static str, PolicyDoc); 2] {

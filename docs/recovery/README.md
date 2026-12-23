@@ -18,3 +18,8 @@ it is retired (`spec.md` §13).
 
 The retired ZK circuit, pool, and adapter are documented in
 [`../zk/`](../zk/README.md).
+
+Contracts built before and after the retirement do not interoperate: an
+account must run the new account Wasm before it adopts the new controller.
+`spec.md` §16 gives the migration order and the two unsupported states, in
+which an account enrolls but no recovery attempt can begin.

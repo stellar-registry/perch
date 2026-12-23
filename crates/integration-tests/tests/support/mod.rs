@@ -296,6 +296,9 @@ pub struct Opts {
     pub controller_wasm: Option<&'static [u8]>,
     /// Which compiler sits at the compiler's address.
     pub compiler: TestCompiler,
+    /// The compiler's address holds this wasm instead
+    /// (`controller_differential.rs`).
+    pub compiler_wasm: Option<&'static [u8]>,
     /// Every contract the world registers, and every [`World::new_key`],
     /// sits at a [`fixed_address`] instead of one from the SDK's test
     /// address generator, so documents naming them hash the same under any
@@ -369,14 +372,15 @@ pub fn world_with(opts: Opts) -> World {
     });
     // The infra at exactly the content addresses the account derives.
     let compiler = infra::perch_doc_compiler::address(&env);
-    match opts.compiler {
-        TestCompiler::Real => env.register_at(&compiler, PerchDocCompiler, ()),
-        TestCompiler::StandInIdentity => env.register_at(
+    match (opts.compiler_wasm, opts.compiler) {
+        (Some(wasm), _) => env.register_at(&compiler, wasm, ()),
+        (None, TestCompiler::Real) => env.register_at(&compiler, PerchDocCompiler, ()),
+        (None, TestCompiler::StandInIdentity) => env.register_at(
             &compiler,
             perch_doc_compiler::testutils::StandInIdentityCompiler,
             (),
         ),
-        TestCompiler::InconsistentPair => env.register_at(
+        (None, TestCompiler::InconsistentPair) => env.register_at(
             &compiler,
             perch_doc_compiler::testutils::InconsistentPairCompiler,
             (),

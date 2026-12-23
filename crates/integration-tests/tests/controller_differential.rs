@@ -1,10 +1,14 @@
 //! The recovery controller against the build it replaces, which the account
 //! reached through OpenZeppelin's `Policy` hooks (`install`, `enforce`).
-//! That controller and the account that calls it are loaded from
-//! `PERCH_PREV_CONTROLLER_WASM` and `PERCH_PREV_ACCOUNT_WASM`, built from
+//! That controller, the account that calls it and the doc compiler both
+//! call are loaded from `PERCH_PREV_CONTROLLER_WASM`,
+//! `PERCH_PREV_ACCOUNT_WASM` and `PERCH_PREV_COMPILER_WASM`, built from
 //! the commit before the change; the account with `stellar contract build
 //! --package perch-account`, so it pins the same committed infra hashes.
-//! This source's account and controller run natively.
+//! This source's account, controller and compiler run natively. The earlier
+//! builds pass each other the replacement set in their own layout, which
+//! this source's contracts refuse (`spec.md` §16), so each stack is one
+//! generation throughout.
 //!
 //! - **Flows.** Each recovery flow runs on both stacks, at fixed addresses
 //!   so both hold the same documents and keys. After every step, the two
@@ -46,17 +50,21 @@
 //! ```text
 //! git archive <base> | tar -x -C <dir>
 //! (cd <dir> && stellar contract build --package perch-account --out-dir <out> \
-//!   && stellar contract build --package perch-recovery --out-dir <out>)
+//!   && stellar contract build --package perch-recovery --out-dir <out> \
+//!   && stellar contract build --package perch-doc-compiler --out-dir <out>)
 //! PERCH_PREV_ACCOUNT_WASM=<out>/perch_account.wasm \
 //! PERCH_PREV_CONTROLLER_WASM=<out>/perch_recovery.wasm \
+//! PERCH_PREV_COMPILER_WASM=<out>/perch_doc_compiler.wasm \
 //!   cargo test -p perch-integration-tests --test controller_differential -- --ignored --nocapture
 //! ```
 
 mod support;
 
 use perch_account_types::{AuthPayload, ContextRule, ContextRuleType, Signer};
+use perch_doc_compiler::DerivedTarget;
 use perch_recovery::{EvidenceDomain, RecoveryError};
 use perch_recovery_interface::controller::RecoveryRule;
+use perch_recovery_interface::credential::ReplacementSet;
 use perch_recovery_interface::RecoveryAction;
 use perch_testkit::delta::render;
 use soroban_sdk::auth::{Context, ContractContext, CreateContractHostFnContext};
@@ -64,7 +72,9 @@ use soroban_sdk::testutils::Events as _;
 use soroban_sdk::xdr::{
     ContractEventBody, LedgerEntryData, LedgerKey, ScAddress, ScMap, ScMapEntry, ScSymbol, ScVal,
 };
-use soroban_sdk::{vec, Address, Bytes, BytesN, ContractExecutable, Env, IntoVal, Symbol, Val};
+use soroban_sdk::{
+    vec, Address, Bytes, BytesN, ContractExecutable, Env, IntoVal, InvokeError, Symbol, Val,
+};
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 use support::{fixed_address, world_with, Mode, Opts, World, DELAY, EXPIRY};
@@ -87,6 +97,11 @@ fn prev_controller() -> &'static [u8] {
     wasm("PERCH_PREV_CONTROLLER_WASM", &WASM)
 }
 
+fn prev_compiler() -> &'static [u8] {
+    static WASM: OnceLock<std::vec::Vec<u8>> = OnceLock::new();
+    wasm("PERCH_PREV_COMPILER_WASM", &WASM)
+}
+
 /// A world on the earlier stack (`prev`) or this source's, at fixed
 /// addresses.
 fn stack(prev: bool) -> World {
@@ -95,6 +110,7 @@ fn stack(prev: bool) -> World {
         skip_snapshot: true,
         account_wasm: prev.then(prev_account),
         controller_wasm: prev.then(prev_controller),
+        compiler_wasm: prev.then(prev_compiler),
         ..Opts::default()
     })
 }
@@ -291,6 +307,75 @@ fn admin_records(
     ))
 }
 
+/// The replacement set as the stack's contracts take it. The earlier
+/// builds' layout also had a `zk_enrollment` member, empty here.
+fn replacement_set(w: &World, prev: bool, replacements: &ReplacementSet) -> Val {
+    let e = &w.env;
+    if !prev {
+        return replacements.into_val(e);
+    }
+    soroban_sdk::map![
+        e,
+        (Symbol::new(e, "signers"), replacements.signers.to_val()),
+        (
+            Symbol::new(e, "zk_enrollment"),
+            soroban_sdk::Vec::<Val>::new(e).to_val()
+        )
+    ]
+    .to_val()
+}
+
+/// `begin_lost_key` or `begin_compromise` (`name`) at the stack's
+/// controller.
+fn try_begin(
+    w: &World,
+    prev: bool,
+    name: &str,
+    replacements: &ReplacementSet,
+) -> Result<Result<u64, soroban_sdk::Error>, Result<RecoveryError, InvokeError>> {
+    let e = &w.env;
+    e.try_invoke_contract(
+        &w.controller,
+        &Symbol::new(e, name),
+        vec![
+            e,
+            w.account.to_val(),
+            replacement_set(w, prev, replacements),
+        ],
+    )
+}
+
+fn begin_lost_key(w: &World, prev: bool, replacements: &ReplacementSet) -> u64 {
+    try_begin(w, prev, "begin_lost_key", replacements)
+        .unwrap()
+        .unwrap()
+}
+
+/// The canonical target an attempt installs, from the stack's compiler
+/// (`World::target_bytes`).
+fn target_bytes(
+    w: &World,
+    prev: bool,
+    action: RecoveryAction,
+    source: &Bytes,
+    replacements: &ReplacementSet,
+) -> Bytes {
+    let e = &w.env;
+    let current = w.client().applied_doc().unwrap();
+    let derived: DerivedTarget = e.invoke_contract(
+        &w.compiler,
+        &Symbol::new(e, "derive_target"),
+        vec![
+            e,
+            source.to_val(),
+            current.to_val(),
+            action.into_val(e),
+            replacement_set(w, prev, replacements),
+        ],
+    );
+    derived.canonical
+}
+
 /// One stack's transcript of a flow.
 struct Run {
     w: World,
@@ -326,8 +411,14 @@ impl Run {
         let new_owner = w.new_key();
         let replacements = w.replacements(&new_owner);
         let source = w.client().applied_doc().unwrap();
-        let id = w.ctl().try_begin_lost_key(&w.account, &replacements);
-        let target = w.target_bytes(RecoveryAction::LostKey, &source, &replacements);
+        let id = try_begin(w, self.prev, "begin_lost_key", &replacements);
+        let target = target_bytes(
+            w,
+            self.prev,
+            RecoveryAction::LostKey,
+            &source,
+            &replacements,
+        );
         self.step("begin_lost_key", id.as_ref());
         (id.unwrap().unwrap(), new_owner, target)
     }
@@ -464,12 +555,17 @@ fn compromise_flow(r: &mut Run) {
 
     let new_owner = r.w.new_key();
     let replacements = r.w.replacements(&new_owner);
-    let out = r.w.ctl().try_begin_compromise(&r.w.account, &replacements);
+    let out = try_begin(&r.w, r.prev, "begin_compromise", &replacements);
     r.step("begin_compromise", out.as_ref());
     let id = out.unwrap().unwrap();
     let source = r.w.ctl().baseline(&r.w.account).unwrap();
-    let target =
-        r.w.target_bytes(RecoveryAction::Compromise, &source, &replacements);
+    let target = target_bytes(
+        &r.w,
+        r.prev,
+        RecoveryAction::Compromise,
+        &source,
+        &replacements,
+    );
     r.guardian(0, id, Initiate);
     r.guardian(1, id, Initiate);
     let owner = r.w.owner.clone();
@@ -772,7 +868,7 @@ fn hook_transcript(prev: bool) -> std::vec::Vec<String> {
     let new_owner = w.new_key();
     let replacements = w.replacements(&new_owner);
     let source = w.client().applied_doc().unwrap();
-    let target = w.target_bytes(RecoveryAction::LostKey, &source, &replacements);
+    let target = target_bytes(&w, prev, RecoveryAction::LostKey, &source, &replacements);
     let grid = |phase: &str, push: &mut dyn FnMut(String, String, &World)| {
         for (name, context) in contexts(&w, &target) {
             for (signers, scope) in SHAPES {
@@ -782,7 +878,7 @@ fn hook_transcript(prev: bool) -> std::vec::Vec<String> {
         }
     };
     grid("no attempt", &mut push);
-    let id = w.ctl().begin_lost_key(&w.account, &replacements);
+    let id = begin_lost_key(&w, prev, &replacements);
     grid("collecting", &mut push);
     w.guardian(0, id, Initiate);
     w.guardian(1, id, Initiate);
@@ -811,8 +907,8 @@ fn hook_transcript(prev: bool) -> std::vec::Vec<String> {
         let new_owner = w.new_key();
         let replacements = w.replacements(&new_owner);
         let source = w.client().applied_doc().unwrap();
-        let id = w.ctl().begin_lost_key(&w.account, &replacements);
-        let target = w.target_bytes(RecoveryAction::LostKey, &source, &replacements);
+        let id = begin_lost_key(&w, prev, &replacements);
+        let target = target_bytes(&w, prev, RecoveryAction::LostKey, &source, &replacements);
         (id, new_owner, target)
     };
     w.guardian(0, second, Initiate);

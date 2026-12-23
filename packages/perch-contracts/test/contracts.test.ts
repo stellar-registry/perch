@@ -53,7 +53,7 @@ describe('generated from the deployment', () => {
     );
     expect(fns(contracts.docCompiler)).toEqual(expect.arrayContaining(['compile_doc', 'derive_target', 'limits', 'capabilities']));
     expect(fns(contracts.recovery)).toEqual(
-      expect.arrayContaining(['begin_lost_key', 'submit_guardian', 'approve_change', 'statement']),
+      expect.arrayContaining(['begin_lost_key', 'submit_guardian', 'submit_zk', 'approve_change', 'submit_zk_change', 'statement']),
     );
     expect(fns(contracts.pool)).toEqual(expect.arrayContaining(['leaves', 'is_known_root', 'enrollment', 'tree']));
   });

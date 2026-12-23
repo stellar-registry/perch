@@ -64,10 +64,10 @@ Two statements that differ only in action differ at byte 25.
 Example (`lost-key` in the vectors file): network `Test SDF Network ;
 September 2015`, account `CA3D…GAXE`, controller `CCYW…7ABG`, epoch 7,
 `config_hash = 11…11`, delay 17 280, expiry 120 960, valid-until 1 000 000,
-attempt 3, source `22…22`, target `33…33`, replacements hash `04e6…aba7`:
+attempt 3, source `22…22`, target `33…33`, replacements hash `258a…860b`:
 
 ```text
-digest = b3007c86eb30a2caa76025a4cb3ae8623454922784a20e428531990bb079190f
+digest = 84e157355ef56e06fbea6a5469fbfe84c50d347776b365f6bd3e2449c7c91319
 ```
 
 ## Configuration hash
@@ -102,7 +102,7 @@ then 0x00 (reserved)
 hash = sha256("perch/recovery/replacements" || encoding)
 ```
 
-An unsorted or duplicated id list, or a nonzero reserved byte, is refused
-rather than normalised. The reserved byte carried the retired ZK modes'
-enrollment flag; keeping it leaves the encoding, and every replacements
-hash, of a set without one unchanged.
+An unsorted or duplicated id list is refused rather than normalised. The
+trailing reserved byte is always written as `0x00`. It was the retired ZK
+enrollment's presence flag, so guardian-only encodings and their digests
+are unchanged.

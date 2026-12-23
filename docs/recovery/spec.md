@@ -507,8 +507,8 @@ Refuses if any of the following hold:
 
 - the account is not enrolled (`NotEnrolled`);
 - an attempt is authorized and live (`AttemptAuthorized`);
-- the replacement set does not encode canonically, including a nonzero
-  reserved byte (`statement.md`, "Replacement set"; `InvalidReplacements`);
+- the replacement set does not encode canonically (`statement.md`,
+  "Replacement set"; `InvalidReplacements`);
 - for compromise: no baseline is enrolled (`NoBaseline`) or its content is
   unpublished (`BaselineNotPublished`);
 - `derive_target` refuses the replacement set (§7.3 rules 1–6). The
@@ -1386,3 +1386,32 @@ controller       account ──pins──▶ doc compiler, interpreter, spending
   fetches each pin from the chain at the address the deployment manifest
   records, and refuses it unless its `sha256` is the manifest's hash and the
   address is `deployer(registry, sha256(wasm))`.
+
+**Contracts built before and after the ZK retirement do not interoperate.**
+The replacement set the controller passes to the account's compiler
+(`derive_target`) lost its ZK enrollment member, and the host refuses a
+struct whose member count differs. Between the two generations every
+`begin_lost_key` and `begin_compromise` therefore fails with
+`InvalidReplacements`, while enrollment, which calls no compiler, still
+succeeds. Two states are unsupported, because in both an account enrolls
+but no recovery attempt can begin:
+
+- an account on the earlier Wasm that names the new controller;
+- an account on the new Wasm that still names its earlier controller.
+
+An account must not adopt the new controller before it runs the new
+account Wasm. An account built before the retirement migrates in this
+order, each step an owner action:
+
+1. `schedule_upgrade` to the new account Wasm (§12). Recovery keeps working
+   at the earlier controller during the delay.
+2. `execute_upgrade`.
+3. Apply a document with no `recovery` member. The earlier controller
+   judges the removal (§10): under `Loss` the owner alone suffices; under
+   `Protected` it needs `Reconfigure` evidence for the removal, recorded at
+   the earlier controller after step 2, whose epoch bump invalidates
+   earlier approvals.
+4. Apply a document that names the new controller.
+
+Steps 2 to 4 should run back to back: between them no recovery attempt can
+begin.

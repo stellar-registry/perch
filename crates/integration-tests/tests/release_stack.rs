@@ -1466,6 +1466,50 @@ fn guardian_only_lost_key_recovery_and_the_loss_owner_can_veto() {
     assert!(!w.activity(&a, &a.owner));
 }
 
+/// The retired ZK factor (`docs/recovery/spec.md`, "Recovery mode"): the
+/// built compiler refuses a document whose recovery mode is `zk-only` or
+/// `combined`, or a guardian-only mode carrying a ZK field, so no account
+/// enrolls one. The same account still enrolls the guardian-only member.
+#[test]
+#[ignore = "needs the built stack"]
+fn the_stack_refuses_the_retired_zk_recovery_modes() {
+    let w = world();
+    let a = w.new_account(canonical_passkey([43; 32]));
+    let rec = Rec {
+        profile: "loss",
+        delay: DELAY,
+        baseline: None,
+    };
+    let guardian_only = w.doc(&a.owner, Some(&rec));
+    let text = String::from_utf8(guardian_only.to_alloc_vec()).unwrap();
+    let start = text.find(r#""mode":{"#).unwrap() + r#""mode":{"#.len();
+    let end = start + text[start..].find('}').unwrap();
+    let members = text[start..end]
+        .strip_prefix(r#""type":"guardian-only","#)
+        .unwrap();
+    let zk = format!(
+        r#""adapter":"{c}","circuit-id":"{h}","pool":"{c}","enrollment-id":"{h}","commitment":"{h}""#,
+        c = strkey(&w.controller),
+        h = "0a".repeat(32),
+    );
+    let compiler = PerchDocCompilerClient::new(&w.env, &w.compiler);
+    for mode in [
+        format!(r#""type":"zk-only",{zk}"#),
+        format!(r#""type":"combined",{members},{zk}"#),
+        format!(r#""type":"guardian-only",{members},{zk}"#),
+    ] {
+        let json = format!("{}{mode}{}", &text[..start], &text[end..]);
+        let doc = Bytes::from_slice(&w.env, json.as_bytes());
+        assert_eq!(
+            compiler.try_compile_doc(&doc).err(),
+            Some(Ok(perch_doc_compiler::DocCompilerError::DocParse)),
+            "{mode}"
+        );
+        assert!(!w.try_apply(&a, &a.owner, &doc, 0), "{mode}");
+    }
+    assert!(w.try_apply(&a, &a.owner, &guardian_only, 0));
+}
+
 /// `GuardianOnly` under `Protected`, compromise recovery: a thief holding
 /// the owner key adds a signer; the guardians restore the enrolled baseline
 /// with a new owner key, and both the stolen key and the thief's signer are

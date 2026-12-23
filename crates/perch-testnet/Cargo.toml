@@ -1,6 +1,6 @@
 [package]
 name = "perch-testnet"
-description = "Exercise a deployed perch stack on testnet: passkey owners, G-account guardians, real proofs, enforcing auth, measured transactions"
+description = "Exercise a deployed perch stack on testnet: passkey owners, G-account guardians, enforcing auth, measured transactions"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

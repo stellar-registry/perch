@@ -61,9 +61,12 @@ checks what every declaration actually depends on.
   `delegated` signers, `all`/`threshold`/`self-authenticating` principals,
   every arg predicate, an optional exact `auth-root` (contract and
   function), caps, expiries, and the optional `recovery` member (both
-  profiles; `guardian-only`, `zk-only`, and `combined` modes with every
-  guardian and ZK field; controller; optional baseline; replaceable ids; the
-  three ledger counts). The proofs hold at any size; the doc compiler's
+  profiles; the `guardian-only` mode with every guardian field; controller;
+  optional baseline; replaceable ids; the three ledger counts). The model
+  also keeps the retired `zk-only` and `combined` modes, which
+  `perch_ir` no longer emits
+  ([`formal-verification-impact.md`](../docs/recovery/formal-verification-impact.md)).
+  The proofs hold at any size; the doc compiler's
   caps (`MAX_DOC_*`) only narrow the domain. `canonical_bytes_identity`:
   parsing a document's canonical bytes returns that document, so its
   identity preimage is those same bytes. That is why a recovery target's

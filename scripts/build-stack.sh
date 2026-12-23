@@ -4,8 +4,9 @@
 #
 #   tier 0  perch-doc-compiler perch-interpreter perch-spending-limit
 #           perch-ed25519-verifier perch-webauthn-verifier perch-zk-pool
-#           perch-zk-adapter perch-recovery      (pin nothing), and each
-#           --released name (fetched, never built)
+#           perch-zk-adapter perch-recovery      (pin nothing), then
+#           perch-mldsa-verifier (pinned by nothing) unless --released
+#           names it, and each --released name (fetched, never built)
 #   tier 1  perch-account                        (pins compiler, interpreter,
 #                                                 spending limit)
 #   tier 2  perch-account-factory                (pins the account wasm and the
@@ -55,13 +56,12 @@
 #               into a registry that already holds those names (the infra the
 #               release pipeline published there) pins those bytes. Reads the
 #               chain at $STELLAR_RPC_URL with a throwaway identity, no key.
-#   --released  space-separated names the stack carries only as their own
-#               release's bytes, at tier 0: another toolchain builds them,
-#               so they are never built here (perch-mldsa-verifier is on
-#               soroban-sdk 30). Each is fetched like a --reuse name. Nothing
-#               pins them; they are in the stack so that deploy-stack.sh
-#               publishes each verifier among them into perch/verifiers and
-#               records it.
+#   --released  space-separated names the stack carries as their own
+#               release's bytes, at tier 0, instead of building them (a
+#               deployment carries perch-mldsa-verifier's release). Each is
+#               fetched like a --reuse name. Nothing pins them; they are in
+#               the stack so that deploy-stack.sh publishes each verifier
+#               among them into perch/verifiers and records it.
 #
 # build.json records each artifact's package, version, sha256, size, tier, and
 # the pins it was built against, plus the commit, builder, and toolchain.
@@ -96,6 +96,8 @@ command -v jq >/dev/null || { echo "error: jq not found" >&2; exit 1; }
 
 TIER0=(perch-doc-compiler perch-interpreter perch-spending-limit perch-ed25519-verifier
        perch-webauthn-verifier perch-zk-pool perch-zk-adapter perch-recovery)
+# Built at tier 0 after TIER0 unless --released names them; nothing pins them.
+UNPINNED=(perch-mldsa-verifier)
 ACCOUNT_PINS=(perch-doc-compiler perch-interpreter perch-spending-limit)
 FACTORY_PINS=(perch-account perch-webauthn-verifier)
 
@@ -199,7 +201,11 @@ stage() { # crate-dir packages...
     done
 }
 
-for pkg in "${TIER0[@]}" $released; do build "$pkg" 0 '{}'; done
+own=""
+for pkg in "${UNPINNED[@]}"; do
+    case " $released " in *" $pkg "*) ;; *) own="$own $pkg" ;; esac
+done
+for pkg in "${TIER0[@]}" $own $released; do build "$pkg" 0 '{}'; done
 build perch-constructorless-registry -1 '{}'
 stage perch-smart-account "${ACCOUNT_PINS[@]}"
 build perch-account 1 "$staged"

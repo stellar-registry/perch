@@ -4,22 +4,21 @@ test:
 build:
     cargo build --workspace
 
-# Builds every cdylib package (the deployable contracts and bench-rpn) but
-# perch-mldsa-verifier to target/stellar/$STELLAR_NETWORK/ ("local" when
+# Builds every cdylib package (the deployable contracts and bench-rpn) to
+# target/stellar/$STELLAR_NETWORK/ ("local" when
 # unset). The deployable crates carry [package.metadata.stellar] cargo_inherit,
 # so scaffold injects their name/binver wasm meta; bench-rpn has no metadata
 # section (it is never published) and builds meta-less. Plain
 # `stellar contract build` would produce meta-less wasm for ALL of them — don't
-# mix. perch-mldsa-verifier is on soroban-sdk 30 and builds only with
-# stellar-cli >= 30: `stellar contract build --package perch-mldsa-verifier`.
+# mix. soroban-sdk 30's build script refuses a build system older than
+# stellar-cli 30.
 build-contracts:
     #!/usr/bin/env bash
     set -euo pipefail
     packages=$(cargo metadata --no-deps --format-version 1 | jq -r '
       .packages[]
       | select(any(.targets[]; .crate_types | index("cdylib")))
-      | .name
-      | select(. != "perch-mldsa-verifier")')
+      | .name')
     for package in $packages; do
       stellar scaffold build --package "$package"
     done

@@ -57,6 +57,7 @@ export {
   RuleBuilder,
   type SignerSpec,
   type CapSpec,
+  type KeyGuardianSpec,
   type RecoveryModeSpec,
   type RecoverySpec,
 } from './builder.js';

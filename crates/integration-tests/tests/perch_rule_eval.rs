@@ -335,6 +335,7 @@ impl<'w> Names<'w> {
                     guardians: (0..2)
                         .map(|_| strkey(&Address::generate(&self.w.env)))
                         .collect(),
+                    key_guardians: Vec::new(),
                     quorum: 2,
                 });
                 Some(RecoveryConfig {

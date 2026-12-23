@@ -149,6 +149,30 @@ describe('recovery configuration', () => {
     ).toThrow();
   });
 
+  const keyGuardian = {
+    'verifier-name': 'perch-mldsa-verifier@0.2.0',
+    verifier: 'CCYWLNWRYDCAEM2A2EMTWAMIGWESQGUJNDTRRFIOS5CBPRO54EZ27ABG',
+    key: 'ab'.repeat(32),
+  };
+  const withMode = (mode: Record<string, unknown>) => ({
+    ...valid,
+    recovery: { ...guardianOnlyRecovery, mode: { type: 'guardian-only', ...mode } },
+  });
+
+  it('accepts key guardians beside or instead of address guardians', () => {
+    const { guardians } = guardianOnlyRecovery.mode;
+    expect(() => parsePolicyDoc(withMode({ guardians, 'key-guardians': [keyGuardian], quorum: 2 }))).not.toThrow();
+    expect(() => parsePolicyDoc(withMode({ 'key-guardians': [keyGuardian], quorum: 1 }))).not.toThrow();
+  });
+
+  it('rejects an empty guardian list (omitted, not empty) and a malformed key guardian', () => {
+    expect(() => parsePolicyDoc(withMode({ guardians: [], 'key-guardians': [keyGuardian], quorum: 1 }))).toThrow();
+    expect(() => parsePolicyDoc(withMode({ guardians: guardianOnlyRecovery.mode.guardians, 'key-guardians': [], quorum: 1 }))).toThrow();
+    const { 'verifier-name': _name, ...unnamed } = keyGuardian;
+    expect(() => parsePolicyDoc(withMode({ 'key-guardians': [unnamed], quorum: 1 }))).toThrow();
+    expect(() => parsePolicyDoc(withMode({ 'key-guardians': [{ ...keyGuardian, extra: 1 }], quorum: 1 }))).toThrow();
+  });
+
   it('accepts a guardian-only recovery config with baseline', () => {
     expect(() =>
       parsePolicyDoc({

@@ -447,15 +447,37 @@ pub enum RecoveryMode {
 }
 
 /// An M-of-N guardian quorum: independent principals (not document signers)
-/// that approve a recovery statement by their own on-chain authorization.
+/// that approve a recovery statement. An address guardian approves by its own
+/// on-chain authorization, a key guardian by a signature its verifier accepts.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GuardianSet {
-    /// Guardian addresses (G- or C-address strkey). Must be non-empty and
-    /// contain no address twice.
+    /// Address guardians (G- or C-address strkey), no address twice. Omitted
+    /// from the canonical form when empty.
     pub guardians: Vec<String>,
-    /// How many of `guardians` must authorize. Must satisfy
-    /// `1 <= quorum <= guardians.len()`.
+    /// Key guardians, no key twice. Omitted from the canonical form when
+    /// empty, so a document without key guardians keeps its canonical bytes.
+    pub key_guardians: Vec<KeyGuardian>,
+    /// How many guardians, address or key, must approve. Must satisfy
+    /// `1 <= quorum <= guardians.len() + key_guardians.len()`.
     pub quorum: u32,
+}
+
+/// A guardian that is a key rather than an account (spec D17): a verifier
+/// published in Perch's `perch/verifiers` registry and that verifier's
+/// canonical key data. Its evidence is a signature over the recovery
+/// statement's digest that the verifier accepts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeyGuardian {
+    /// The verifier's name in `perch/verifiers`, as `<name>@<version>` with
+    /// an exact version ([`crate::verifier::parse_verifier_name`]). The doc
+    /// compiler resolves it on-chain and refuses the document unless it
+    /// resolves to [`Self::verifier`], as for a named external signer.
+    pub verifier_name: String,
+    /// The verifier's contract address (C-address strkey).
+    pub verifier: String,
+    /// The verifier's canonical key data, 32 bytes as 64 lowercase hex: for
+    /// `perch-mldsa-verifier`, `sha256` of the ML-DSA-65 public key.
+    pub key: String,
 }
 
 /// Commitment to a policy document that compromise recovery restores (with

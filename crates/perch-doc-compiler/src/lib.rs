@@ -44,7 +44,8 @@ use soroban_sdk_tools::scerr;
 /// `perch-recovery-interface` and re-exported here for the compiler's
 /// consumers.
 pub use perch_recovery_interface::config::{
-    CompiledGuardianSet, CompiledRecoveryConfig, CompiledRecoveryMode, RecoveryProfile,
+    CompiledGuardianSet, CompiledKeyGuardian, CompiledRecoveryConfig, CompiledRecoveryMode,
+    RecoveryProfile,
 };
 
 #[cfg(feature = "contract")]
@@ -601,7 +602,7 @@ fn compile_parsed(e: &Env, doc: &perch_ir::PolicyDoc) -> Result<CompiledDoc, Doc
     if perch_ir::unverified_reuse(doc).is_some() {
         return Err(DocCompilerError::DocInvalid);
     }
-    let verifier_names = resolve_verifier_names(e, &doc.signers)?;
+    let verifier_names = resolve_verifier_names(e, doc)?;
 
     let mut rules: Vec<CompiledRule> = Vec::new(e);
     for rule in &doc.rules {
@@ -640,19 +641,20 @@ fn compile_parsed(e: &Env, doc: &perch_ir::PolicyDoc) -> Result<CompiledDoc, Doc
     })
 }
 
-/// Resolve every signer's `verifier-name` in `perch/verifiers`: the wasm
-/// hash published under the name and exact version, whose content address
-/// there must be the signer's `verifier` (`DocInvalid` otherwise). One
-/// `fetch_hash` per distinct name. Returns each signer's name, empty where
-/// it has none.
+/// Resolve every `verifier-name` in `perch/verifiers`, each signer's and
+/// each key guardian's: the wasm hash published under the name and exact
+/// version, whose content address there must be the declared `verifier`
+/// (`DocInvalid` otherwise). One `fetch_hash` per distinct name. Returns
+/// each signer's name, empty where it has none; a key guardian always has
+/// one and is checked but not listed.
 #[cfg(feature = "contract")]
 fn resolve_verifier_names(
     e: &Env,
-    signers: &[perch_ir::SignerDecl],
+    doc: &perch_ir::PolicyDoc,
 ) -> Result<Vec<String>, DocCompilerError> {
     let mut resolved: Map<String, Address> = Map::new(e);
     let mut names = Vec::new(e);
-    for s in signers {
+    for s in &doc.signers {
         let perch_ir::SignerMethod::External {
             verifier,
             verifier_name: Some(full),
@@ -662,31 +664,49 @@ fn resolve_verifier_names(
             names.push_back(String::from_str(e, ""));
             continue;
         };
-        let full_name = String::from_str(e, full);
-        let address = match resolved.get(full_name.clone()) {
-            Some(address) => address,
-            None => {
-                let (name, version) =
-                    perch_ir::parse_verifier_name(full).ok_or(DocCompilerError::DocInvalid)?;
-                let registry = verifiers::registry(e);
-                let hash = VerifierRegistryClient::new(e, &registry)
-                    .try_fetch_hash(
-                        &String::from_str(e, name),
-                        &Some(String::from_str(e, version)),
-                    )
-                    .map_err(|_| DocCompilerError::DocInvalid)?
-                    .map_err(|_| DocCompilerError::DocInvalid)?;
-                let address = e.deployer().with_address(registry, hash).deployed_address();
-                resolved.set(full_name.clone(), address.clone());
-                address
-            }
-        };
-        if address != Address::from_str(e, verifier) {
-            return Err(DocCompilerError::DocInvalid);
+        names.push_back(resolve_verifier_name(e, &mut resolved, full, verifier)?);
+    }
+    if let Some(r) = &doc.recovery {
+        let perch_ir::RecoveryMode::GuardianOnly(g) = &r.mode;
+        for k in &g.key_guardians {
+            resolve_verifier_name(e, &mut resolved, &k.verifier_name, &k.verifier)?;
         }
-        names.push_back(full_name);
     }
     Ok(names)
+}
+
+/// Resolve one `verifier-name` (cached in `resolved`) and require that it
+/// names `verifier`. Returns the name.
+#[cfg(feature = "contract")]
+fn resolve_verifier_name(
+    e: &Env,
+    resolved: &mut Map<String, Address>,
+    full: &str,
+    verifier: &str,
+) -> Result<String, DocCompilerError> {
+    let full_name = String::from_str(e, full);
+    let address = match resolved.get(full_name.clone()) {
+        Some(address) => address,
+        None => {
+            let (name, version) =
+                perch_ir::parse_verifier_name(full).ok_or(DocCompilerError::DocInvalid)?;
+            let registry = verifiers::registry(e);
+            let hash = VerifierRegistryClient::new(e, &registry)
+                .try_fetch_hash(
+                    &String::from_str(e, name),
+                    &Some(String::from_str(e, version)),
+                )
+                .map_err(|_| DocCompilerError::DocInvalid)?
+                .map_err(|_| DocCompilerError::DocInvalid)?;
+            let address = e.deployer().with_address(registry, hash).deployed_address();
+            resolved.set(full_name.clone(), address.clone());
+            address
+        }
+    };
+    if address != Address::from_str(e, verifier) {
+        return Err(DocCompilerError::DocInvalid);
+    }
+    Ok(full_name)
 }
 
 /// The credentials `signers` declare, with every external key canonicalized
@@ -717,27 +737,7 @@ fn canonical_credentials(
     }
     let mut canonical: Map<Address, Vec<Bytes>> = Map::new(e);
     for (verifier, batch) in batches.iter() {
-        let keys = KeyCanonicalizerClient::new(e, &verifier)
-            .try_batch_canonicalize_key(&batch)
-            .map_err(|_| DocCompilerError::KeyNotCanonicalizable)?
-            .map_err(|_| DocCompilerError::KeyNotCanonicalizable)?;
-        if keys.len() != batch.len() {
-            return Err(DocCompilerError::KeyNotCanonicalizable);
-        }
-        // Refuse a key that is not already its verifier-canonical form, rather
-        // than silently canonicalizing it. The declared bytes are what the
-        // document hash — and a recovery attempt's `replacements_hash` — bind;
-        // a non-canonical spelling would bind bytes the installed (canonical)
-        // credential ignores, and could hide a second signer that resolves to
-        // the same physical key. CANON refuses non-canonical input.
-        // Regression: integration-tests/tests/key_canonicalization.rs.
-        for i in 0..batch.len() {
-            let declared = Bytes::try_from_val(e, &batch.get_unchecked(i))
-                .map_err(|_| DocCompilerError::KeyNotCanonicalizable)?;
-            if declared != keys.get_unchecked(i) {
-                return Err(DocCompilerError::KeyNotCanonicalizable);
-            }
-        }
+        let keys = require_canonical_keys(e, &verifier, &batch)?;
         canonical.set(verifier, keys);
     }
     let mut out = Vec::new(e);
@@ -754,6 +754,38 @@ fn canonical_credentials(
         });
     }
     Ok(out)
+}
+
+/// `verifier`'s `batch_canonicalize_key` of `batch`, refused
+/// (`KeyNotCanonicalizable`) unless every declared key is already its
+/// verifier-canonical form. Refusing rather than silently canonicalizing:
+/// the declared bytes are what the document hash — and a recovery attempt's
+/// `replacements_hash` — bind; a non-canonical spelling would bind bytes the
+/// installed (canonical) credential ignores, and could hide a second signer
+/// or key guardian that resolves to the same physical key. CANON refuses
+/// non-canonical input. Regression:
+/// integration-tests/tests/key_canonicalization.rs.
+#[cfg(feature = "contract")]
+fn require_canonical_keys(
+    e: &Env,
+    verifier: &Address,
+    batch: &Vec<Val>,
+) -> Result<Vec<Bytes>, DocCompilerError> {
+    let keys = KeyCanonicalizerClient::new(e, verifier)
+        .try_batch_canonicalize_key(batch)
+        .map_err(|_| DocCompilerError::KeyNotCanonicalizable)?
+        .map_err(|_| DocCompilerError::KeyNotCanonicalizable)?;
+    if keys.len() != batch.len() {
+        return Err(DocCompilerError::KeyNotCanonicalizable);
+    }
+    for i in 0..batch.len() {
+        let declared = Bytes::try_from_val(e, &batch.get_unchecked(i))
+            .map_err(|_| DocCompilerError::KeyNotCanonicalizable)?;
+        if declared != keys.get_unchecked(i) {
+            return Err(DocCompilerError::KeyNotCanonicalizable);
+        }
+    }
+    Ok(keys)
 }
 
 /// The fingerprint of each credential (what revocation compares).
@@ -813,7 +845,7 @@ fn to_compiled_recovery(
     };
     let mode = match &r.mode {
         perch_ir::RecoveryMode::GuardianOnly(g) => {
-            CompiledRecoveryMode::GuardianOnly(to_compiled_guardian_set(e, g))
+            CompiledRecoveryMode::GuardianOnly(to_compiled_guardian_set(e, g)?)
         }
     };
     let baseline = match &r.baseline {
@@ -838,16 +870,37 @@ fn to_compiled_recovery(
     })
 }
 
+/// A validated guardian set → its wire form. Every key guardian's key must
+/// already be its verifier-canonical form ([`require_canonical_keys`], one
+/// batch call per verifier); its `verifier-name` was resolved with the
+/// signers' ([`resolve_verifier_names`]).
 #[cfg(feature = "contract")]
-fn to_compiled_guardian_set(e: &Env, g: &perch_ir::GuardianSet) -> CompiledGuardianSet {
+fn to_compiled_guardian_set(
+    e: &Env,
+    g: &perch_ir::GuardianSet,
+) -> Result<CompiledGuardianSet, DocCompilerError> {
     let mut guardians: Vec<Address> = Vec::new(e);
     for addr in &g.guardians {
         guardians.push_back(Address::from_str(e, addr));
     }
-    CompiledGuardianSet {
-        guardians,
-        quorum: g.quorum,
+    let mut keys: Vec<CompiledKeyGuardian> = Vec::new(e);
+    let mut batches: Map<Address, Vec<Val>> = Map::new(e);
+    for k in &g.key_guardians {
+        let verifier = Address::from_str(e, &k.verifier);
+        let key = hex_bytes_32(e, &k.key)?;
+        let mut batch = batches.get(verifier.clone()).unwrap_or(Vec::new(e));
+        batch.push_back(key.to_val());
+        batches.set(verifier.clone(), batch);
+        keys.push_back(CompiledKeyGuardian { verifier, key });
     }
+    for (verifier, batch) in batches.iter() {
+        require_canonical_keys(e, &verifier, &batch)?;
+    }
+    Ok(CompiledGuardianSet {
+        guardians,
+        keys,
+        quorum: g.quorum,
+    })
 }
 
 /// A validated document rule → wire rule (resolved soroban types). Refuses

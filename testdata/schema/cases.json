@@ -262,10 +262,65 @@
       "doc": { "version": 1, "signers": [{ "id": "admin", "verifier": "CD4IF75DNQJKCT35PAJAQDPW3K337EK6SJZDMQEVLXAH65K7ZVZMLXYN", "key": "ab" }], "rules": [{ "name": "r", "scope": { "type": "self-admin" }, "principals": { "type": "all", "signers": ["admin"] } }], "recovery": { "profile": "loss", "mode": { "type": "guardian-only", "guardians": ["GALZMP2YGMVP6N57D2E6YVKMK3AONEOSC3F2RAXPOAKRIQVTSHJOOBVH"], "quorum": 1 }, "controller": "CC5QACNC45UM2FLTKPXD2TME7647YHUPF4PGHQBFRP26PHHDQ6LWAPBF", "baseline": { "doc-hash": "0a1b2c3d4e5f60718293a4b5c6d7e8f90112233445566778899aabbccddeeff" }, "replaceable": ["admin"], "delay-ledgers": 100, "expiry-ledgers": 1000, "max-cancels": 3 } }
     },
     {
-      "name": "constraint/recovery-empty-guardians",
+      "name": "constraint/recovery-no-guardians",
       "expect": "reject-constraint",
       "category": "empty-collection",
-      "doc": { "version": 1, "signers": [{ "id": "admin", "verifier": "CD4IF75DNQJKCT35PAJAQDPW3K337EK6SJZDMQEVLXAH65K7ZVZMLXYN", "key": "ab" }], "rules": [{ "name": "r", "scope": { "type": "self-admin" }, "principals": { "type": "all", "signers": ["admin"] } }], "recovery": { "profile": "loss", "mode": { "type": "guardian-only", "guardians": [], "quorum": 1 }, "controller": "CC5QACNC45UM2FLTKPXD2TME7647YHUPF4PGHQBFRP26PHHDQ6LWAPBF", "replaceable": ["admin"], "delay-ledgers": 100, "expiry-ledgers": 1000, "max-cancels": 3 } }
+      "note": "No guardian of either kind. The schema's recoveryMode anyOf requires one member; the validator rejects (EmptyGuardianSet).",
+      "doc": { "version": 1, "signers": [{ "id": "admin", "verifier": "CD4IF75DNQJKCT35PAJAQDPW3K337EK6SJZDMQEVLXAH65K7ZVZMLXYN", "key": "ab" }], "rules": [{ "name": "r", "scope": { "type": "self-admin" }, "principals": { "type": "all", "signers": ["admin"] } }], "recovery": { "profile": "loss", "mode": { "type": "guardian-only", "quorum": 1 }, "controller": "CC5QACNC45UM2FLTKPXD2TME7647YHUPF4PGHQBFRP26PHHDQ6LWAPBF", "replaceable": ["admin"], "delay-ledgers": 100, "expiry-ledgers": 1000, "max-cancels": 3 } }
+    },
+    {
+      "name": "structural/recovery-empty-guardians-member",
+      "expect": "reject-structural",
+      "category": "empty-collection",
+      "note": "An empty member is spelled by omitting it, so the parser refuses `guardians: []`; the schema's minItems rejects too.",
+      "doc": { "version": 1, "signers": [{ "id": "admin", "verifier": "CD4IF75DNQJKCT35PAJAQDPW3K337EK6SJZDMQEVLXAH65K7ZVZMLXYN", "key": "ab" }], "rules": [{ "name": "r", "scope": { "type": "self-admin" }, "principals": { "type": "all", "signers": ["admin"] } }], "recovery": { "profile": "loss", "mode": { "type": "guardian-only", "guardians": [], "key-guardians": [{ "verifier-name": "perch-mldsa-verifier@0.2.0", "verifier": "CCYWLNWRYDCAEM2A2EMTWAMIGWESQGUJNDTRRFIOS5CBPRO54EZ27ABG", "key": "abababababababababababababababababababababababababababababababab" }], "quorum": 1 }, "controller": "CC5QACNC45UM2FLTKPXD2TME7647YHUPF4PGHQBFRP26PHHDQ6LWAPBF", "replaceable": ["admin"], "delay-ledgers": 100, "expiry-ledgers": 1000, "max-cancels": 3 } }
+    },
+    {
+      "name": "accept/recovery-key-guardians-only",
+      "expect": "accept",
+      "category": "variant",
+      "doc": { "version": 1, "signers": [{ "id": "admin", "verifier": "CD4IF75DNQJKCT35PAJAQDPW3K337EK6SJZDMQEVLXAH65K7ZVZMLXYN", "key": "ab" }], "rules": [{ "name": "r", "scope": { "type": "self-admin" }, "principals": { "type": "all", "signers": ["admin"] } }], "recovery": { "profile": "loss", "mode": { "type": "guardian-only", "key-guardians": [{ "verifier-name": "perch-mldsa-verifier@0.2.0", "verifier": "CCYWLNWRYDCAEM2A2EMTWAMIGWESQGUJNDTRRFIOS5CBPRO54EZ27ABG", "key": "abababababababababababababababababababababababababababababababab" }, { "verifier-name": "perch-mldsa-verifier@0.2.0", "verifier": "CCYWLNWRYDCAEM2A2EMTWAMIGWESQGUJNDTRRFIOS5CBPRO54EZ27ABG", "key": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd" }], "quorum": 2 }, "controller": "CC5QACNC45UM2FLTKPXD2TME7647YHUPF4PGHQBFRP26PHHDQ6LWAPBF", "replaceable": ["admin"], "delay-ledgers": 100, "expiry-ledgers": 1000, "max-cancels": 3 } }
+    },
+    {
+      "name": "accept/recovery-address-and-key-guardians",
+      "expect": "accept",
+      "category": "variant",
+      "doc": { "version": 1, "signers": [{ "id": "admin", "verifier": "CD4IF75DNQJKCT35PAJAQDPW3K337EK6SJZDMQEVLXAH65K7ZVZMLXYN", "key": "ab" }], "rules": [{ "name": "r", "scope": { "type": "self-admin" }, "principals": { "type": "all", "signers": ["admin"] } }], "recovery": { "profile": "loss", "mode": { "type": "guardian-only", "guardians": ["GALZMP2YGMVP6N57D2E6YVKMK3AONEOSC3F2RAXPOAKRIQVTSHJOOBVH"], "key-guardians": [{ "verifier-name": "perch-mldsa-verifier@0.2.0", "verifier": "CCYWLNWRYDCAEM2A2EMTWAMIGWESQGUJNDTRRFIOS5CBPRO54EZ27ABG", "key": "abababababababababababababababababababababababababababababababab" }], "quorum": 2 }, "controller": "CC5QACNC45UM2FLTKPXD2TME7647YHUPF4PGHQBFRP26PHHDQ6LWAPBF", "replaceable": ["admin"], "delay-ledgers": 100, "expiry-ledgers": 1000, "max-cancels": 3 } }
+    },
+    {
+      "name": "constraint/recovery-quorum-exceeds-address-and-key-count",
+      "expect": "reject-constraint",
+      "category": "bad-range",
+      "note": "quorum=3 over one address and one key guardian: the schema's pair chain caps quorum at 2; the validator rejects (InvalidGuardianQuorum).",
+      "doc": { "version": 1, "signers": [{ "id": "admin", "verifier": "CD4IF75DNQJKCT35PAJAQDPW3K337EK6SJZDMQEVLXAH65K7ZVZMLXYN", "key": "ab" }], "rules": [{ "name": "r", "scope": { "type": "self-admin" }, "principals": { "type": "all", "signers": ["admin"] } }], "recovery": { "profile": "loss", "mode": { "type": "guardian-only", "guardians": ["GALZMP2YGMVP6N57D2E6YVKMK3AONEOSC3F2RAXPOAKRIQVTSHJOOBVH"], "key-guardians": [{ "verifier-name": "perch-mldsa-verifier@0.2.0", "verifier": "CCYWLNWRYDCAEM2A2EMTWAMIGWESQGUJNDTRRFIOS5CBPRO54EZ27ABG", "key": "abababababababababababababababababababababababababababababababab" }], "quorum": 3 }, "controller": "CC5QACNC45UM2FLTKPXD2TME7647YHUPF4PGHQBFRP26PHHDQ6LWAPBF", "replaceable": ["admin"], "delay-ledgers": 100, "expiry-ledgers": 1000, "max-cancels": 3 } }
+    },
+    {
+      "name": "constraint/recovery-key-guardian-key-uppercase",
+      "expect": "reject-constraint",
+      "category": "bad-format",
+      "note": "A key guardian key is 64 lowercase hex; the validator rejects (InvalidKeyGuardianKey).",
+      "doc": { "version": 1, "signers": [{ "id": "admin", "verifier": "CD4IF75DNQJKCT35PAJAQDPW3K337EK6SJZDMQEVLXAH65K7ZVZMLXYN", "key": "ab" }], "rules": [{ "name": "r", "scope": { "type": "self-admin" }, "principals": { "type": "all", "signers": ["admin"] } }], "recovery": { "profile": "loss", "mode": { "type": "guardian-only", "key-guardians": [{ "verifier-name": "perch-mldsa-verifier@0.2.0", "verifier": "CCYWLNWRYDCAEM2A2EMTWAMIGWESQGUJNDTRRFIOS5CBPRO54EZ27ABG", "key": "ABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABAB" }], "quorum": 1 }, "controller": "CC5QACNC45UM2FLTKPXD2TME7647YHUPF4PGHQBFRP26PHHDQ6LWAPBF", "replaceable": ["admin"], "delay-ledgers": 100, "expiry-ledgers": 1000, "max-cancels": 3 } }
+    },
+    {
+      "name": "constraint/recovery-key-guardian-verifier-name-without-version",
+      "expect": "reject-constraint",
+      "category": "bad-format",
+      "note": "verifier-name needs an exact version; the validator rejects (InvalidKeyGuardianVerifierName).",
+      "doc": { "version": 1, "signers": [{ "id": "admin", "verifier": "CD4IF75DNQJKCT35PAJAQDPW3K337EK6SJZDMQEVLXAH65K7ZVZMLXYN", "key": "ab" }], "rules": [{ "name": "r", "scope": { "type": "self-admin" }, "principals": { "type": "all", "signers": ["admin"] } }], "recovery": { "profile": "loss", "mode": { "type": "guardian-only", "key-guardians": [{ "verifier-name": "perch-mldsa-verifier", "verifier": "CCYWLNWRYDCAEM2A2EMTWAMIGWESQGUJNDTRRFIOS5CBPRO54EZ27ABG", "key": "abababababababababababababababababababababababababababababababab" }], "quorum": 1 }, "controller": "CC5QACNC45UM2FLTKPXD2TME7647YHUPF4PGHQBFRP26PHHDQ6LWAPBF", "replaceable": ["admin"], "delay-ledgers": 100, "expiry-ledgers": 1000, "max-cancels": 3 } }
+    },
+    {
+      "name": "semantic/recovery-duplicate-key-guardian-key",
+      "expect": "accept-semantic-invalid",
+      "category": "cross-reference",
+      "note": "One key under two verifiers: distinct objects, so uniqueItems accepts; the validator rejects (DuplicateKeyGuardian).",
+      "doc": { "version": 1, "signers": [{ "id": "admin", "verifier": "CD4IF75DNQJKCT35PAJAQDPW3K337EK6SJZDMQEVLXAH65K7ZVZMLXYN", "key": "ab" }], "rules": [{ "name": "r", "scope": { "type": "self-admin" }, "principals": { "type": "all", "signers": ["admin"] } }], "recovery": { "profile": "loss", "mode": { "type": "guardian-only", "key-guardians": [{ "verifier-name": "perch-mldsa-verifier@0.2.0", "verifier": "CCYWLNWRYDCAEM2A2EMTWAMIGWESQGUJNDTRRFIOS5CBPRO54EZ27ABG", "key": "abababababababababababababababababababababababababababababababab" }, { "verifier-name": "perch-mldsa-verifier@0.2.0", "verifier": "CD4IF75DNQJKCT35PAJAQDPW3K337EK6SJZDMQEVLXAH65K7ZVZMLXYN", "key": "abababababababababababababababababababababababababababababababab" }], "quorum": 1 }, "controller": "CC5QACNC45UM2FLTKPXD2TME7647YHUPF4PGHQBFRP26PHHDQ6LWAPBF", "replaceable": ["admin"], "delay-ledgers": 100, "expiry-ledgers": 1000, "max-cancels": 3 } }
+    },
+    {
+      "name": "semantic/recovery-key-guardian-is-a-signer",
+      "expect": "accept-semantic-invalid",
+      "category": "cross-reference",
+      "note": "The key guardian is the document's external signer (same verifier and key); the validator rejects (KeyGuardianIsSigner).",
+      "doc": { "version": 1, "signers": [{ "id": "admin", "verifier": "CD4IF75DNQJKCT35PAJAQDPW3K337EK6SJZDMQEVLXAH65K7ZVZMLXYN", "key": "abababababababababababababababababababababababababababababababab" }], "rules": [{ "name": "r", "scope": { "type": "self-admin" }, "principals": { "type": "all", "signers": ["admin"] } }], "recovery": { "profile": "loss", "mode": { "type": "guardian-only", "key-guardians": [{ "verifier-name": "perch-mldsa-verifier@0.2.0", "verifier": "CD4IF75DNQJKCT35PAJAQDPW3K337EK6SJZDMQEVLXAH65K7ZVZMLXYN", "key": "abababababababababababababababababababababababababababababababab" }], "quorum": 1 }, "controller": "CC5QACNC45UM2FLTKPXD2TME7647YHUPF4PGHQBFRP26PHHDQ6LWAPBF", "replaceable": ["admin"], "delay-ledgers": 100, "expiry-ledgers": 1000, "max-cancels": 3 } }
     },
     {
       "name": "constraint/recovery-quorum-zero",

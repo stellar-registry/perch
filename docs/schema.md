@@ -100,10 +100,12 @@ Structural shape and the representable data constraints:
 - **ranges:** `u32` bounds, and the non-zero minimums perch-ir refuses at `0`
   (`not-after-ledger`, `m`, `period-ledgers`, `quorum`, the recovery
   `*-ledgers` and `max-cancels`); the referenced-count bounds `m <= N`
-  (threshold) and guardian `quorum <= guardian count`, encoded as an `allOf`
-  `if`/`then` chain enumerated up to `MAX_DOC_SIGNERS`;
+  (threshold) and guardian `quorum <= guardian count` (address and key
+  guardians together), encoded as an `allOf` `if`/`then` chain enumerated up
+  to `MAX_DOC_SIGNERS` (signers; guardians of both kinds in total);
 - **collections:** non-empty and no-duplicate lists where perch-ir requires
-  them (`functions`, `string-in` values, principal/guardian/replaceable lists);
+  them (`functions`, `string-in` values, principal/guardian/key-guardian/
+  replaceable lists), and at least one guardian list in a recovery mode;
 - **per-document caps the compiler enforces (`perch-doc-compiler`):** at most
   `MAX_DOC_SIGNERS` signers and `MAX_DOC_RULES` rules (`maxItems`), and a rule
   `name` at most `MAX_RULE_NAME_BYTES` bytes. Because JSON Schema's `maxLength`
@@ -126,12 +128,15 @@ substitute:
   `CANONICAL.md`.
 - **Cross-reference and semantic invariants.** Principal/replaceable references
   resolving to a declared signer; cap `token` matching the contract scope;
-  unique signer ids and rule names; and the **exact** `i128` upper bound on
-  `cap.limit` (the schema caps the *digit width* but not the precise maximum
-  value). These are perch-ir's `validate` (and the compiler's lowering). The
+  unique signer ids and rule names; distinct key-guardian keys and no key
+  guardian that is also an external signer of the document; and the
+  **exact** `i128` upper bound on `cap.limit` (the schema caps the *digit
+  width* but not the precise maximum value). These are perch-ir's `validate`
+  (and the compiler's lowering, which also resolves a key guardian's
+  `verifier-name` and refuses a non-canonical key). The
   `m <= N` and guardian `quorum <= count` ranges are now *mostly* encoded (see
   above); they stay with the validator only for guardian sets larger than
-  `MAX_DOC_SIGNERS`, which the `if`/`then` chain does not enumerate (guardians
+  `MAX_DOC_SIGNERS` in total, which the `if`/`then` chain does not enumerate (guardians
   have no dedicated cap constant — a guardian-count cap would let the schema
   cover them fully; recorded as CANON v2 follow-up).
 - **Value checks the schema does not encode.** The CRC16 checksum of every

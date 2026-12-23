@@ -56,6 +56,7 @@ Other documents cite these requirements by ID.
 | D14 | ZK boundary | Retired: no recovery mode calls a ZK adapter. | §13 |
 | D15 | Pool | Retired: no recovery mode inserts into or reads a membership pool. | §14 |
 | D16 | No re-entry | Soroban refuses to re-enter a contract already on the call stack. No hook calls back into the account; the account passes what hooks need. The `Protected` freeze is a mirror in the account's own storage, set by the controller through the account's invoker-only `rcv_gate`, never a cross-contract read from `__check_auth`. | §9, §15 |
+| D17 | Key guardians | A guardian may be a key: a verifier published in `perch/verifiers` and that verifier's canonical key data (for ML-DSA-65, `sha256` of the public key). It counts toward the same quorum as address guardians, and is never also a signer of the same document. Its evidence is a signature over `digest(S)` that its verifier accepts. This controller does not collect that evidence yet, so it refuses a configuration with key guardians (`InvalidConfiguration`). | §3.1 |
 
 ## 1. Scope and vocabulary
 
@@ -142,7 +143,8 @@ it enrolls no recovery, and its canonical form has no `recovery` key
 ```text
 recovery: {
   profile:        "loss" | "protected",
-  mode:           { type: "guardian-only", guardians: [addr], quorum: u32 },
+  mode:           { type: "guardian-only", guardians?: [addr],
+                    key-guardians?: [key-guardian], quorum: u32 },
   controller:     C-address,
   baseline?:      { doc-hash: hex32 },
   replaceable:    [signer id],          // non-empty, declared signers
@@ -150,13 +152,15 @@ recovery: {
   expiry-ledgers: u32 > 0,
   max-cancels:    u32 > 0
 }
+key-guardian: { verifier-name: "<name>@<version>", verifier: C-address, key: hex32 }
 ```
 
 | Field | Meaning and constraints |
 | --- | --- |
 | `profile` | `loss` or `protected` (§2). Independent of `mode`: every mode pairs with either profile. |
 | `mode` | A tagged variant. `guardian-only` is the one mode; the `zk-only` and `combined` modes of earlier revisions are refused (`DocCompilerError::DocParse`). |
-| `guardians`, `quorum` | Non-empty, distinct `G...` or `C...` addresses; `1 ≤ quorum ≤` the number of guardians. The account may not list itself (§15). |
+| `guardians`, `key-guardians`, `quorum` | At least one guardian in total. `guardians`: distinct `G...` or `C...` addresses; the account may not list itself (§15). `key-guardians`: distinct by `key`, so one key under two verifiers is one guardian and is refused. `1 ≤ quorum ≤ |guardians| + |key-guardians|`. Each list is omitted when empty, and a present list is non-empty (`DocParse` otherwise), so a document without key guardians keeps its canonical bytes and its `config_hash`. |
+| `key-guardian` | A guardian that is a key, not an account (D17). `verifier-name` and `verifier` name a verifier published in `perch/verifiers`, resolved exactly as for a named external signer ([`account-interface.md`](../account-interface.md), "By name"); the name is required. `key` is that verifier's canonical key data, byte for byte: the compiler refuses a key its verifier's `batch_canonicalize_key` would change (`KeyNotCanonicalizable`). For `perch-mldsa-verifier` it is `sha256` of the 1,952-byte ML-DSA-65 public key. A key guardian whose `(verifier, key)` is also an external signer of the same document is refused (`DocInvalid`). |
 | `controller` | The adopted recovery controller, a `C...` address. |
 | `baseline` | Optional. The canonical hash of the baseline document compromise recovery restores (§3.5). Without it only lost-key recovery is available. |
 | `replaceable` | Non-empty, distinct ids of declared signers a recovery may replace. The compiled form keeps signer ids, not credential fingerprints, so rotating a key is not a reconfiguration (§3.2). Revocation fingerprints credentials separately (§8). |
@@ -169,7 +173,13 @@ refuses a document that breaks these constraints
 account applies it, so only the controller refuses a self-listing account.
 The controller re-checks the timing terms and the quorum range in
 `rcv_sync` as well (`RecoveryError::InvalidConfiguration`), because any
-contract can call `rcv_sync` for itself.
+contract can call `rcv_sync` for itself. It also refuses a configuration
+with key guardians, whose evidence it does not collect (D17).
+
+A key guardian's `key` is public: it is in the applied document. The
+public key itself appears on chain only when the guardian first submits
+evidence. A key guardian is a commitment to a key, not a secret, so it
+needs no entropy requirement beyond the signature scheme's own.
 
 Through `config_hash` (§3.2), the owner's signature on `doc_json`, every
 reconfiguration approval, and every attempt's derived target bind the whole
@@ -189,10 +199,12 @@ returns it with the compiled configuration. Evidence providers compute it
 from the document they are shown.
 
 Configuration identity is therefore the reviewed text: profile, mode,
-guardians, quorum, controller, baseline hash, replaceable signer ids, and
-timing. Rotating a
-signer's key elsewhere in the document does not change it. Renaming a
-replaceable signer id does. [`formal-verification-impact.md`](formal-verification-impact.md)
+guardians, key guardians (verifier name and version, address, and key),
+quorum, controller, baseline hash, replaceable signer ids, and timing.
+Rotating a signer's key elsewhere in the document does not change it.
+Renaming a replaceable signer id does. A key guardian's key is
+configuration text: replacing it is a reconfiguration, unlike rotating a
+signer's key. [`formal-verification-impact.md`](formal-verification-impact.md)
 states what the Lean model proves about this preimage and the canonical
 recovery member.
 

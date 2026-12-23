@@ -198,11 +198,33 @@ fn recovery_mode_to_cv(mode: &RecoveryMode) -> Cv<'_> {
     }
 }
 
+/// An empty `guardians` or `key-guardians` member is omitted, so a set
+/// without key guardians keeps the canonical bytes it had before key
+/// guardians existed.
 fn push_guardian_fields<'a>(o: &mut Vec<(&'static str, Cv<'a>)>, g: &'a GuardianSet) {
-    o.push((
-        "guardians",
-        Cv::Arr(g.guardians.iter().map(|s| Cv::Str(s)).collect()),
-    ));
+    if !g.guardians.is_empty() {
+        o.push((
+            "guardians",
+            Cv::Arr(g.guardians.iter().map(|s| Cv::Str(s)).collect()),
+        ));
+    }
+    if !g.key_guardians.is_empty() {
+        o.push((
+            "key-guardians",
+            Cv::Arr(
+                g.key_guardians
+                    .iter()
+                    .map(|k| {
+                        Cv::Obj(vec![
+                            ("verifier-name", Cv::Str(&k.verifier_name)),
+                            ("verifier", Cv::Str(&k.verifier)),
+                            ("key", Cv::Str(&k.key)),
+                        ])
+                    })
+                    .collect(),
+            ),
+        ));
+    }
     o.push(("quorum", Cv::U32(g.quorum)));
 }
 

@@ -993,13 +993,19 @@ fn statement_error(err: StatementError) -> RecoveryError {
 /// itself out of approving its own recovery), the quorum is reachable, and
 /// the timing terms are non-zero. The doc compiler already validates all of
 /// this; the controller checks again because any contract can call
-/// `rcv_sync` for itself.
+/// `rcv_sync` for itself. Key guardians are refused: this controller
+/// collects no key-guardian evidence, so a quorum counting them could never
+/// be met.
 fn check_config(account: &Address, config: &CompiledRecoveryConfig) -> Result<(), RecoveryError> {
     if config.delay_ledgers == 0 || config.expiry_ledgers == 0 || config.max_cancels == 0 {
         return Err(RecoveryError::InvalidConfiguration);
     }
     let set = config.guardians();
-    if set.guardians.contains(account) || set.quorum == 0 || set.quorum > set.guardians.len() {
+    if !set.keys.is_empty()
+        || set.guardians.contains(account)
+        || set.quorum == 0
+        || set.quorum > set.guardians.len()
+    {
         return Err(RecoveryError::InvalidConfiguration);
     }
     Ok(())

@@ -61,7 +61,8 @@ checks what every declaration actually depends on.
   `delegated` signers, `all`/`threshold`/`self-authenticating` principals,
   every arg predicate, an optional exact `auth-root` (contract and
   function), caps, expiries, and the optional `recovery` member (both
-  profiles; the `guardian-only` mode with every guardian field; controller;
+  profiles; the `guardian-only` mode with its address and key guardians,
+  each list omitted when empty; controller;
   optional baseline; replaceable ids; the three ledger counts). The model
   also keeps the retired `zk-only` and `combined` modes, which
   `perch_ir` no longer emits

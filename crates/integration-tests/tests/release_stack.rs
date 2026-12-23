@@ -207,6 +207,25 @@ fn repo() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
+/// The ML-DSA verifier's wasm and version: the stack's own copy when it
+/// carries one (a deployment's stack holds the released bytes), else the
+/// release wasm `stellar contract build --package perch-mldsa-verifier`
+/// writes, at this source's version.
+fn mldsa_verifier(stack: &Stack) -> (std::vec::Vec<u8>, String) {
+    let package = support::mldsa::VERIFIER_PACKAGE;
+    if let Some(wasm) = stack.wasm.get(package) {
+        return (wasm.clone(), stack.versions[package].clone());
+    }
+    let path = repo().join("target/wasm32v1-none/release/perch_mldsa_verifier.wasm");
+    let wasm = std::fs::read(&path).unwrap_or_else(|e| {
+        panic!(
+            "{}: {e} (stellar contract build --package {package})",
+            path.display()
+        )
+    });
+    (wasm, support::mldsa::VERIFIER_VERSION.into())
+}
+
 /// The built (or fetched) stack: `build.json` and the wasm it names.
 struct Stack {
     registry: String,
@@ -298,7 +317,7 @@ struct World {
     /// `verifier-name` a document names it by.
     webauthn: Address,
     webauthn_name: String,
-    /// perch-mldsa-verifier 0.1.1 as released, published and
+    /// perch-mldsa-verifier ([`mldsa_verifier`]), published and
     /// `deploy_stateless`'d through `perch/verifiers` like the WebAuthn
     /// verifier: what an ML-DSA key guardian names.
     mldsa: Address,
@@ -395,11 +414,10 @@ fn world() -> World {
         reg.deploy_stateless(&name, &Some(version), &None)
     };
     let mldsa = {
+        let (wasm, version) = mldsa_verifier(&stack);
         let name = soroban_sdk::String::from_str(&env, support::mldsa::VERIFIER_PACKAGE);
-        let version = soroban_sdk::String::from_str(&env, support::mldsa::VERIFIER_VERSION);
-        let hash = env
-            .deployer()
-            .upload_contract_wasm(support::mldsa::VERIFIER);
+        let version = soroban_sdk::String::from_str(&env, &version);
+        let hash = env.deployer().upload_contract_wasm(wasm.as_slice());
         let reg =
             perch_constructorless_registry::ConstructorlessRegistryClient::new(&env, &verifiers);
         reg.publish_hash(&name, &manager, &hash, &version);
@@ -1315,9 +1333,8 @@ fn protected_guardian_freeze_and_cancellation() {
 
 /// Key guardians under `Protected`, the same flow as
 /// [`protected_guardian_freeze_and_cancellation`]: three ML-DSA-65 key
-/// guardians, quorum 2, whose signatures anyone submits and the released
-/// perch-mldsa-verifier 0.1.1 checks in guest wasm (the costliest published
-/// ML-DSA verifier; 0.2.0's host-function verification is cheaper).
+/// guardians, quorum 2, whose signatures anyone submits and
+/// perch-mldsa-verifier checks with the protocol-30 host function.
 #[test]
 #[ignore = "needs the built stack"]
 fn protected_key_guardian_freeze_and_cancellation() {

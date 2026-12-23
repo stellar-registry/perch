@@ -3,12 +3,10 @@
 //! signature, and it counts toward the same quorum as address guardians once
 //! the key guardian's verifier accepts it.
 //!
-//! The verifier is perch-mldsa-verifier 0.1.1 as released, which verifies in
-//! guest wasm; the crate's own source verifies with the protocol-30 host
-//! function, which this workspace's protocol-29 test host cannot run (see
-//! `mldsa_signer.rs`). Its key commitment, signature encoding and context are
-//! the same. The account, compiler and controller are the real contracts, and
-//! address guardians authorize through enforcing auth (`support/mod.rs`).
+//! The verifier is perch-mldsa-verifier, which verifies with the protocol-30
+//! host function (`support/mldsa.rs`). The account, compiler and controller
+//! are the real contracts, and address guardians authorize through enforcing
+//! auth (`support/mod.rs`).
 
 mod support;
 

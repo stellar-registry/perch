@@ -5,7 +5,7 @@
 //!
 //! Every account call runs the account's real `__check_auth` with hand-built
 //! auth entries (`support/mod.rs`). Key guardians sign with ML-DSA-65 and
-//! the released perch-mldsa-verifier 0.1.1 checks them (`support/mldsa.rs`).
+//! perch-mldsa-verifier checks them (`support/mldsa.rs`).
 
 mod support;
 

@@ -86,7 +86,7 @@ are public by design.
 | Spending records and grant records | The account's own storage (`SpendRecords`, `Grants`, `GrantTags`, `RuleSet`) | A cap is only as good as its record: lost or reset history is unspent budget (L3, adversary 11). |
 | `perch/constructorless` and `perch/verifiers` registry keys | The registries' admin and manager: one human-held key, backed up in 1Password ([DEFERRED](./DEFERRED.md#contract-admin-governance-behind-a-multisig-and-timelock)) | Which verifiers count as verified, which names resolve, the registry's own code, and, on a network where a pinned address is still empty, what lands there (adversary 6). |
 | Build-time pins | `crates/*/wasm/*.sha256`, `registry.path`, `verifiers.path`, baked into the account and factory | Which compiler, verifier, and account bytes every account built from this source trusts (adversary 7). |
-| rule-core | `stellar-registry/soroban-rule-core` at rev `3e181a5`, a git dependency | The evaluator that decides every authorization but a recovery completion (adversary 8). |
+| rule-core | `stellar-registry/soroban-rule-core` at rev `1f9fe74`, a git dependency | The evaluator that decides every authorization but a recovery completion (adversary 8). |
 | Release and npm publishing credentials | GitHub Actions (`release.yml`, `release-mainnet.yml`), npm | What gets published under Perch's names: contract wasm and the JS packages wallets sign with (adversary 7). |
 
 ## Adversaries

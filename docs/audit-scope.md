@@ -41,7 +41,7 @@ jq -r '.contracts | to_entries[] | [.key, .value.version, .value.tier, .value.sh
 | Deployed | `deployed_at`, `deployed_ledger` | 2026-10-22T13:41:43Z, from ledger 5330546 |
 | Build toolchain | `toolchain` | rustc 1.99.1 (58cf8f9c3 2026-10-13), stellar 28.0.0-aha.0 (the `theahaco/stellar-cli` fork), scaffold 0.0.27 (`builder`: `scaffold`) |
 | Registry | `registry.id`, `registry.wasm_hash` | `CDZGU4AIND6QRCGAN72I7DCS2EKRZ76JSKYY7KKJR4CG5IR2AMFIBZTM`, the canonical `constructorless` registry ([`testnet-deployment.md`](testnet-deployment.md)) |
-| ZK circuit | `zk.circuit_id`, `zk.tree_depth` | the circuit in `circuits/manifest.json`, tree depth 32 |
+| ZK circuit | `zk.circuit_id`, `zk.tree_depth` | the circuit the deployed ZK adapter and pool compiled in (at tags `perch-zk-adapter-v0.2.1`, `perch-zk-pool-v0.2.1`), tree depth 32 |
 | Contracts | `contracts.<name>.version`, `.sha256`, `.address`, `.pins` | the eleven below |
 
 | Tier | Contracts | Pins |
@@ -53,7 +53,9 @@ jq -r '.contracts | to_entries[] | [.key, .value.version, .value.tier, .value.sh
 These deployments predate the retirement of ZK recovery
 ([`recovery/spec.md`](recovery/spec.md) §13): they include the ZK pool and
 adapter, and their controller and account accept the ZK modes. The reviewed
-source's contracts refuse those modes and call neither.
+source has no ZK code: its contracts refuse those modes, and the ZK crates,
+circuits, and vendored verifier are gone from it. The deployed ones' source
+is at the tags that built them.
 
 A redeploy rewrites the manifest, and the third column of the first table
 changes with it. [`deployments/mainnet.json`](../deployments/mainnet.json)
@@ -126,19 +128,12 @@ evidence does not.
 | rule-core | `rule-eval`, `soroban-facade`, and `rule-eval-conformance` (tests only) at stellar-registry/soroban-rule-core `1f9fe7468776558e71bb7f383d3cb3568f2d7f08`, one rev for all three; `soroban-facade` pins `soroban-sdk` `=30.1.0` | `Cargo.toml`, `Cargo.lock` |
 | Lean | `leanprover/lean4:v4.33.0` | `formal/lean-toolchain` |
 
-The retired ZK recovery's own inputs (nargo and bb, the JS prover
-packages, the vendored UltraHonk verifier, `soroban-poseidon`, and the ZK
-adapter's 128 KiB stack) stay pinned for the ZK code still in the
-workspace, which is outside the review units
-([Outside the review units](#outside-the-review-units)).
-
 ### Packages
 
 | npm package | Path | Manifest version | Published |
 | --- | --- | --- | --- |
 | `@stellar-registry/perch` | `packages/perch-js` | 0.4.0 | 0.4.0 (2026-10-15), from tag `perch-js-v0.4.0`; `src/` there equals this source |
 | `@stellar-registry/perch-interpreter` | `packages/perch-interpreter-js` | 0.1.0 | 0.1.0 (2026-09-09) |
-| `@stellar-registry/perch-zk` | `packages/perch-zk` | 0.1.0 | 0.1.0 (2026-10-15), from tag `perch-zk-v0.1.0`; `src/` there equals this source |
 | `@stellar-registry/perch-relay` | `packages/perch-relay` | 0.1.0 | 0.1.0 (2026-10-15), from tag `perch-relay-v0.1.0`; `src/` there equals this source |
 | `@stellar-registry/perch-contracts` | `packages/perch-contracts` | 0.1.0 | 0.1.0 (2026-10-15), from tag `perch-contracts-v0.1.0`, which predates the current deployment: its bindings and manifest name the previous one, so it differs from this source |
 | `@stellar-registry/perch-artifacts` | `packages/perch-artifacts` | 0.1.0 | 0.1.0 (2026-10-15), from tag `perch-artifacts-v0.1.0`, which predates the current deployment: its `deployments/testnet.json` is the previous one, so it differs from this source |
@@ -172,7 +167,6 @@ backend needs no integration review with the core paths it touches
 | rule-core: `rule-eval` and `soroban-facade` | stellar-registry/soroban-rule-core `1f9fe746` | Explicit dependency review |
 | OpenZeppelin `stellar-accounts`: `verifiers::{ed25519, webauthn}`, `policies::spending_limit`, the `Policy` and `Verifier` traits | OpenZeppelin/stellar-contracts `bb10b0a5` | Explicit dependency review |
 | `@stellar-registry/perch` | `packages/perch-js` | Explicit dependency review |
-| Retired ZK recovery | the ZK crates and circuits, `vendor/ultrahonk-soroban-verifier`, `packages/perch-zk` | Named exclusion (see [Outside the review units](#outside-the-review-units)) |
 | Artifact selection | `scripts/fetch-infra-wasm.sh`, `scripts/build-stack.sh`, `scripts/verify-deployment.sh`, `scripts/manifest-view.py`, `.github/actions/fetch-infra-wasm`, `testnet_pins` | Explicit dependency review |
 | Generated contract clients | `packages/perch-contracts`, `packages/perch-interpreter-js` | Named exclusion (see [Outside the review units](#outside-the-review-units)) |
 | Guardian-approval relay | `packages/perch-relay` | Named exclusion (see [Outside the review units](#outside-the-review-units)) |
@@ -184,7 +178,7 @@ backend needs no integration review with the core paths it touches
 | Path | What |
 | --- | --- |
 | `crates/perch-recovery/**` | The controller: attempts, evidence, promotion, cancellation, `rcv_complete` and `rcv_sync`, completion, the two-digest target binding, configuration changes |
-| `crates/perch-recovery-interface/**` except the `zk` module (`src/zk.rs`, `src/zk/`) | The statement and its encoding; the controller, account, and configuration interfaces; credential fingerprints; `rule_hash` and `config_hash` |
+| `crates/perch-recovery-interface/**` | The statement and its encoding; the controller, account, and configuration interfaces; credential fingerprints; `rule_hash` and `config_hash` |
 | `crates/perch-ir/**`, [`CANONICAL.md`](../CANONICAL.md) | The document schema, validation, and CANON v1 canonical bytes |
 | `crates/perch-doc-compiler/**` except the caps | `compile_doc`, `derive_target`, `config_hash`, credential canonicalization |
 | `crates/perch-compile/**`, `crates/perch-interpreter/**`, `crates/perch-program/**` | Lowering rules to interpreter programs (with per-rule provenance) and the interpreter policy |
@@ -355,15 +349,6 @@ checked by hash. They are not reviewed line by line.
   `crates/perch-conformance`, `crates/perch-golden`, `crates/perch-analyze`,
   `crates/integration-tests`): evidence and tools, not deployed contract
   code.
-- **Retired ZK recovery** (`crates/perch-zk-primitives`,
-  `crates/perch-zk-pool`, `crates/perch-zk-adapter`,
-  `crates/perch-zk-prover`, the `zk` module of `perch-recovery-interface`,
-  `circuits/**`, `vendor/ultrahonk-soroban-verifier`, `packages/perch-zk`,
-  `docs/zk/`): ZK recovery is retired ([spec](recovery/spec.md) §13). The
-  doc compiler refuses its modes, and no in-scope contract links or calls
-  this code; the interface's `zk` module compiles only under a feature the
-  ZK crates alone enable. It stays in the workspace, still built and tested,
-  for the deployments that predate the retirement, until it is removed.
 - **Documentation and slides** (`docs/**`, `*.md`). The recovery spec is
   normative for both Perch units.
 - **The fee-refill budget contract** (`crates/perch-fee-budget`,
@@ -371,7 +356,7 @@ checked by hash. They are not reviewed line by line.
   unit, pending an audit-scope decision. Unlike the items above it is
   contract code, so it is listed here only because it is unreviewed.
 
-## Generated and vendored content
+## Generated content
 
 Checked for provenance, not read line by line. `.gitattributes` collapses
 the generated paths in GitHub diffs.
@@ -381,9 +366,6 @@ the generated paths in GitHub diffs.
 | `Cargo.lock`, `**/package-lock.json` | cargo, npm | `--locked` builds, `npm ci` |
 | `packages/perch-contracts/src/**` | `scripts/bindings-contracts.sh` from the deployed Wasm | `packages/perch-contracts/test` (`WASM_SHA256` equals the manifest's) |
 | `deployments/**` | `scripts/deploy-stack.sh`, `cargo run -p perch-testnet` | `scripts/verify-deployment.sh`, `testnet_pins` |
-| `circuits/artifacts/**`, `circuits/manifest.json`, `packages/perch-zk/artifacts/**`, `testdata/zk/**` (retired ZK recovery) | `nargo`/`bb` with the pinned toolchain, `perch-zk-fixtures` | CI's `zk` job (`perch-zk-fixtures check`) |
-| `vendor/ultrahonk-soroban-verifier/**` except the delta (retired ZK recovery) | NethermindEth's audited UltraHonk verifier | `UPSTREAM.sha256`, `CHECKSUMS.sha256`, `crates/perch-zk-adapter/tests/vendor.rs` |
-| `circuits/vendor/poseidon/**` (retired ZK recovery) | upstream Noir Poseidon, including generated constants | `CHECKSUMS.sha256`, `crates/perch-zk-adapter/tests/vendor.rs` |
 
 ## Known limitations at this revision
 

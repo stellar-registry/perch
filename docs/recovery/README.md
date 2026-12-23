@@ -17,8 +17,9 @@ it is retired (`spec.md` §13).
 | [`implementation.md`](implementation.md) | Where each part of the spec is implemented and which tests pin it. |
 | [`formal-verification-impact.md`](formal-verification-impact.md) | What the Lean model proves about recovery documents and `config_hash`, and what has no formal model. |
 
-The retired ZK circuit, pool, and adapter are documented in
-[`../zk/`](../zk/README.md).
+The retired ZK circuit, pool, and adapter are gone from this source. Their
+code and documentation (`docs/zk/`) are at the tags that built the deployed
+ones, `perch-zk-adapter-v0.2.1` and `perch-zk-pool-v0.2.1`.
 
 Contracts built before and after the retirement are not supported
 together: an account must run the new account Wasm before it adopts the new

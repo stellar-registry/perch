@@ -139,7 +139,7 @@ separates proofs, differential evidence, and components covered by tests only.
 | Off-chain authorization review | [`perch-review-core`](./crates/perch-review-core/README.md): snapshot-based verdicts and cap budgets, with a private TypeScript wrapper |
 | Legacy policies and differential tests | [`perch-compile`](./crates/perch-compile) · [`perch-program`](./crates/perch-program) · [`perch-interpreter`](./crates/perch-interpreter) · [`perch-spending-limit`](./crates/perch-spending-limit) |
 | Recovery | [Implementation map](./docs/recovery/implementation.md) |
-| Retired ZK recovery | [ZK circuit, pool, and adapter](./docs/zk/README.md) · [`circuits/`](./circuits) · [Vendored verifier](./vendor/ultrahonk-soroban-verifier/README.md) |
+| Retired ZK recovery | Removed from this source. The deployed ZK adapter and pool, their circuit, and the vendored verifier are at the tags that built them: `perch-zk-adapter-v0.2.1`, `perch-zk-pool-v0.2.1` |
 | Deployment and infrastructure pins | [`scripts/`](./scripts) · [`deployments/`](./deployments) · [Build order and pin verification](./docs/deploy/README.md) |
 | Verification and tests | [`formal/`](./formal) · [`fuzz/`](./fuzz) · [`komet/`](./komet) · [`integration-tests`](./crates/integration-tests) · [Shared vectors](./testdata/README.md) |
 
@@ -150,9 +150,8 @@ Client packages each have their own API and usage guide:
 | [`@stellar-registry/perch`](./packages/perch-js/README.md) | Policy builder, schema, canonical JSON, hashes, and account lifecycle |
 | [`@stellar-registry/perch-contracts`](./packages/perch-contracts/README.md) | Stack bindings for recorded deployments and explicitly undeployed builds, plus manifests |
 | [`@stellar-registry/perch-interpreter`](./packages/perch-interpreter-js/README.md) | Interpreter contract bindings |
-| [`@stellar-registry/perch-zk`](./packages/perch-zk/README.md) | Proof helpers and a pool indexer for the retired ZK recovery |
 | [`@stellar-registry/perch-relay`](./packages/perch-relay/README.md) | Store-and-forward relay for signed guardian approvals |
-| [`@stellar-registry/perch-artifacts`](./packages/perch-artifacts/README.md) | Deployment manifests, circuit artifacts, vectors, limits, and tooling |
+| [`@stellar-registry/perch-artifacts`](./packages/perch-artifacts/README.md) | Deployment manifests, vectors, limits, and tooling |
 
 ## Development
 
@@ -199,10 +198,8 @@ Additional checks are in the [`justfile`](./justfile): `just formal` and
 `just drt` for Lean proofs and differential conformance (requires elan),
 `just fuzz` for fuzzing (cargo-fuzz and nightly), `just mutants` for mutation
 testing (cargo-mutants), and `just coverage` for branch coverage (cargo-llvm-cov).
-`just zk-artifacts check` rebuilds pinned circuit artifacts and fails on drift;
-`just zk-bench` measures proving and on-chain costs. See
-[verification coverage](./docs/verification/PLAN.md) and
-[ZK measurements](./docs/zk/measurements.md) for scope and prerequisites.
+See [verification coverage](./docs/verification/PLAN.md) for scope and
+prerequisites.
 
 ## License
 

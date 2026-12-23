@@ -40,9 +40,9 @@ exactly as `crates/perch-ir/src/canon.rs` emits it: both profiles; the
 key guardian's `verifier-name`, `verifier` and `key`, each list omitted when
 empty, and `quorum`); the
 controller; the optional baseline `doc-hash`; the replaceable signer ids;
-and the three ledger counts. The model also keeps the retired `zk-only` and
-`combined` modes, which the Rust side no longer parses (spec §13); the
-proofs below hold for every mode the model has. It also models every other document shape the canonical
+and the three ledger counts. The retired `zk-only` and `combined` modes
+(spec §13) are gone from the model, as they are from the Rust side. It also
+models every other document shape the canonical
 form covers, `threshold` principals included.
 
 Proved in `formal/PerchFormal/CanonProofs.lean`, with no `sorry`
@@ -71,13 +71,11 @@ together.
 
 - **Lean emitter ↔ `canon.rs`.** `lake exe drt` (CI's `formal` job in
   `.github/workflows/assurance.yml`) parses and re-emits byte-identically
-  every `testdata/*.canonical.json` document, the two recovery documents
-  (`ci-publish-recovery{,-combined}.canonical.json`) included, and the
-  recovery members `testdata/recovery/config-{guardian-only,zk-only,combined}.canonical.json`.
-  The Rust side still emits only the guardian-only ones
-  (`crates/perch-ir/tests/recovery.rs` regenerates and checks
-  `config-guardian-only{,-loss}.canonical.json`); the combined document and
-  the ZK modes' members are the retired modes, kept for the Lean replay.
+  every `testdata/*.canonical.json` document, the recovery document
+  (`ci-publish-recovery.canonical.json`) included, and the recovery members
+  `testdata/recovery/config-{guardian-only,guardian-only-loss,key-guardians,key-guardians-only}.canonical.json`,
+  which `crates/perch-ir/tests/recovery.rs` regenerates from Rust and
+  checks.
 - **Rust parse ↔ emit.** The fuzz targets `ir_parse_roundtrip` and
   `recovery_canonical_roundtrip` check, on the Rust side, that every
   recovery configuration round-trips through the parser, that

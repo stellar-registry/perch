@@ -8,8 +8,7 @@ no longer apply to recovery.
 
 Where each number lives:
 
-- **The network limits**:
-  [`docs/zk/measurements.md`, Network limits](../zk/measurements.md#network-limits).
+- **The network limits**: [Network limits](#network-limits), below.
 - **Full transactions on testnet**, against the deployed wasm:
   [`docs/deploy/testnet-exercise.md`](../deploy/testnet-exercise.md), from
   the raw record `deployments/testnet-exercise.json`.
@@ -23,12 +22,32 @@ Where each number lives:
   network's config settings. Budgets below are fractions of those limits,
   not absolute numbers, so a limit change moves the threshold with it.
 
+## Network limits
+
+`stellar network settings` on testnet, 2026-12-23, at protocol 30. Every
+value equals what testnet and mainnet both reported at protocol 29 on
+2026-10-03, and soroban-sdk 30's test environment enforces the same
+per-transaction limits. Every per-transaction budget in this file is a
+fraction of these.
+
+| Limit | Value |
+| --- | --- |
+| `tx_max_instructions` | 400,000,000 |
+| `tx_memory_limit` | 41,943,040 B (40 MiB) |
+| `tx_max_size_bytes` | 132,096 B |
+| `contract_max_size_bytes` | 131,072 B |
+| `tx_max_write_ledger_entries` / `tx_max_write_bytes` | 200 / 132,096 B |
+| `tx_max_footprint_entries` (distinct ledger keys, read-only plus read-write) | 400 |
+| `tx_max_contract_events_size_bytes` | 16,384 B |
+| `max_entry_ttl` | 3,110,400 ledgers (about 180 days) |
+
 ## 1. Proving (retired)
 
 No recovery flow proves anything: a guardian approval is a signature the
 guardian's own authorization checks. The proving budgets and results of the
-retired ZK mode are in
-[`docs/zk/measurements.md`, Proving](../zk/measurements.md#proving).
+retired ZK mode are in `docs/zk/measurements.md` at the tag that built the
+deployed ZK adapter
+([`perch-zk-adapter-v0.2.1`, Proving](https://github.com/stellar-registry/perch/blob/perch-zk-adapter-v0.2.1/docs/zk/measurements.md#proving)).
 
 ## 2. Full transactions (on-chain)
 
@@ -130,7 +149,7 @@ real passkeys, G-account guardians, and real proofs over witnesses rebuilt
 from the deployed pool. Every row is within budget. The deployed adapter's
 `circuit_id()` is
 `9e39c41f4f35aad43e64b255dfe3ba13f10e8c9d36d6f56fce23c2d97c0a0b4a`, the
-`vk_sha256` of `perch_zk_recovery` in `circuits/manifest.json`. The
+`vk_sha256` of `perch_zk_recovery` in that commit's `circuits/manifest.json`. The
 release-stack suite passed 18 of 18 (every test but `cap_sweep`) against
 the bytes fetched back from that deployment, and CI reruns it on those
 bytes whenever the deployment's commit is in the branch's history. That
@@ -162,7 +181,7 @@ current source.
 "At the caps" rows use the costliest document the caps admit
 ([Document caps](#document-caps)). Percentages are of the per-transaction
 limits the SDK's tests enforce, the same in soroban-sdk 29 and 30
-([measurements.md, Network limits](../zk/measurements.md#network-limits)).
+([Network limits](#network-limits)).
 
 | Row | Instructions | Memory | Footprint | Written | Write bytes | Events |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -347,7 +366,8 @@ measurement.
 ### Wasm stack
 
 Every stack contract links a 64 KiB wasm stack (`build.rs`,
-`-zstack-size=65536`; 2 pages), and the ZK adapter 128 KiB (3 pages). The
+`-zstack-size=65536`; 2 pages); the retired ZK adapter linked 128 KiB
+(3 pages). The
 host charges every cross-contract call's VM its whole initial linear
 memory, and rustc's default 1 MiB stack makes that 17 pages (1 088 KiB) per
 VM. A completion makes dozens of cross-contract calls (OZ canonicalizes
@@ -359,13 +379,11 @@ takes about a quarter of the default's memory (the largest row then
 measured: 17 MB with the default, 4.5 MB with 64 KiB).
 
 The stack is laid out first, so an overflow wraps below address 0 and
-traps instead of corrupting data. The UltraHonk verifier is the deepest
-code: the ZK-flavor verifier traps at a 32 KiB stack (the retired ZK
-recovery then failed closed) and passes at 48 KiB, so the
-adapter links more than twice that, at one VM per ZK transaction. The
-verifier's stack use does not depend on its input, and the compiler's only
-input-driven recursion (JSON nesting) refuses cleanly at its depth limit on
-the 64 KiB stack.
+traps instead of corrupting data. The compiler's only input-driven
+recursion (JSON nesting) refuses cleanly at its depth limit on the 64 KiB
+stack. The retired ZK adapter's UltraHonk verifier, the deepest code the
+stack ever ran, trapped at a 32 KiB stack and passed at 48 KiB, which is
+why that adapter linked 128 KiB.
 
 ### Signer transitions
 

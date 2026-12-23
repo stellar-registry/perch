@@ -498,7 +498,7 @@
 <span class="pn">}</span>
 
 <span class="k">impl</span> SmartAccount <span class="k">for</span> <span class="fn">PerchAccount</span> <span class="pn">{}</span>  <span class="cm">// implemented, NOT exported — these entry points don't exist on-chain (slide 16)</span></pre>
-      <p class="code-cap">crates/perch-account/src/lib.rs — the OZ core, abridged (apply_doc: slide 16; the rest: slide 31)</p>
+      <p class="code-cap">crates/perch-account/src/lib.rs — the OZ core, abridged (apply_doc: slide 16; the rest: slide 30)</p>
       <p class="lead" style="margin-top:1.6rem">This account deploys as is. After deployment its rules, signers, and policies are storage written through its own entry points, and nothing records which reviewed configuration that storage should match.</p>
     </div>
   </section>
@@ -716,7 +716,7 @@ perch_ir<span class="pn">::</span><span class="fn">validate</span><span class="p
           <li><span class="f">one invocation</span><span class="d">The reviewed JSON replaces the whole rule set in one invocation, with no intermediate state. <code>doc_hash</code> is over the canonical form, so formatting does not change it.</span></li>
           <li><span class="f">anti-brick</span><span class="d"><code>admin_survives</code>: a document with no working self-admin rule returns <code>AdminLockout</code> before any rule changes.</span></li>
           <li><span class="f">pinned infra</span><span class="d">The compiler and interpreter are <strong>not arguments</strong>: their addresses are baked in at build time and reported by <code>infra()</code>. Using a newer compiler requires a new account build.</span></li>
-          <li><span class="f">shipped</span><span class="d">A <strong>46,701-byte</strong> account wasm with <strong>22 exports</strong> (slide 31); the compiler, 104,767 bytes, exports <code>compile_doc</code> and <code>derive_target</code>.</span></li>
+          <li><span class="f">shipped</span><span class="d">A <strong>46,701-byte</strong> account wasm with <strong>22 exports</strong> (slide 30); the compiler, 104,767 bytes, exports <code>compile_doc</code> and <code>derive_target</code>.</span></li>
         </ul>
       </div>
 <pre style="margin-top:1rem"><span class="cm"># perch-deploy signs the admin's smart-account approval, which the stock CLI cannot yet:</span>
@@ -774,7 +774,7 @@ w<span class="pn">.</span>env<span class="pn">.</span><span class="fn">set_auths
         </div>
         <div class="card">
           <h3>With perch</h3>
-          <p><strong>Shared contracts with no admin or upgrade path, audited once</strong>: the interpreter (evaluation — its semantics proved in a Lean model, 16,989 bytes) and the doc compiler (parsing + compiling — stateless, 104,767 bytes); for recovery, one controller, one pool, and one adapter (slides 30–31). None has an admin or an upgrade path. The account is a <strong>46,701-byte</strong> wasm with <strong>zero policy logic of its own</strong>.</p>
+          <p><strong>Shared contracts with no admin or upgrade path, audited once</strong>: the interpreter (evaluation — its semantics proved in a Lean model, 16,989 bytes) and the doc compiler (parsing + compiling — stateless, 104,767 bytes); for recovery, one controller (slide 30). None has an admin or an upgrade path. The account is a <strong>46,701-byte</strong> wasm with <strong>zero policy logic of its own</strong>.</p>
           <p>The interpreter refuses by default: no program installed → deny; no signer authenticated → deny; a malformed program, or an install over an existing one → refused.</p>
         </div>
       </div>
@@ -802,7 +802,7 @@ w<span class="pn">.</span>env<span class="pn">.</span><span class="fn">set_auths
     <span class="pn">}</span>
 <span class="pn">}</span></pre>
       <p class="code-cap">crates/perch-ed25519-verifier/src/lib.rs — the deployed contract minus two key-canonicalization functions</p>
-      <p class="code-cap">perch-webauthn-verifier (11,801 bytes, no admin) implements the same trait for WebAuthn assertions over secp256r1; the factory pins it (slide 31)</p>
+      <p class="code-cap">perch-webauthn-verifier (11,801 bytes, no admin) implements the same trait for WebAuthn assertions over secp256r1; the factory pins it (slide 30)</p>
     </div>
   </section>
 
@@ -828,7 +828,7 @@ w<span class="pn">.</span>env<span class="pn">.</span><span class="fn">set_auths
         <ul class="callouts">
           <li><span class="f">key_data: a commitment</span><span class="d">An ML-DSA-44 public key is 1,312 bytes; a document's signer key is at most 256 bytes (<code>perch-ir</code>). <code>key_data</code> is the 32-byte sha256 of the public key; <code>perch-ir</code>'s key-size comment names "commitment-style keys".</span></li>
           <li><span class="f">sig_data</span><span class="d">Carries the public key and the signature. <code>verify</code> checks the hash against <code>key_data</code>, then the signature.</span></li>
-          <li><span class="f">status</span><span class="d">The same <code>Verifier</code> trait as ed25519. Not implemented; on the roadmap (slide 35).</span></li>
+          <li><span class="f">status</span><span class="d">The same <code>Verifier</code> trait as ed25519. Not implemented; on the roadmap (slide 34).</span></li>
         </ul>
       </div>
     </div>
@@ -906,8 +906,7 @@ w<span class="pn">.</span>env<span class="pn">.</span><span class="fn">set_auths
       <p class="lead">A document's optional <code>recovery</code> member enrolls the account at a recovery controller: a profile, a mode, timing in ledgers, and the signer ids a recovery may replace. <code>docs/recovery/spec.md</code> (decisions D1–D16) specifies the states, the transitions, and the authorization each one needs. Evidence types:</p>
       <ul class="biglist" style="margin-top:1rem">
         <li><strong>Guardians</strong> — any Stellar addresses, <code>G…</code> or <code>C…</code>, and a quorum of them.</li>
-        <li><strong>A ZK credential</strong> — a proof of knowing a secret whose commitment the account enrolled in a membership pool, without revealing which leaf.</li>
-        <li><strong>Both</strong> — a quorum and a proof.</li>
+        <li><strong>Key guardians</strong> — a key, not an account: the sha256 of an ML-DSA-65 public key under a verifier published in <code>perch/verifiers</code>. It approves by signing, and counts toward the same quorum.</li>
       </ul>
       <p class="lead" style="margin-top:1.6rem">A recovery installs a target document the controller derives on-chain from the account's current state (slide 27); no caller supplies a target hash.</p>
     </div>
@@ -917,7 +916,7 @@ w<span class="pn">.</span>env<span class="pn">.</span><span class="fn">set_auths
   <section class="slide" aria-label="Slide 25">
     <div class="wrap">
       <p class="eyebrow"><span class="n">25</span> · Recovery · profiles and modes</p>
-      <h2>Profiles (<code>loss</code>, <code>protected</code>) and modes</h2>
+      <h2>Profiles (<code>loss</code>, <code>protected</code>) and the <code>guardian-only</code> mode</h2>
       <div class="tblwrap">
         <table class="tbl">
           <tr><th></th><th>Loss</th><th>Protected</th></tr>
@@ -929,12 +928,11 @@ w<span class="pn">.</span>env<span class="pn">.</span><span class="fn">set_auths
           <tr><td>Cancel</td><td>the owner, never capped — or the condition</td><td>the condition only</td></tr>
         </table>
       </div>
-      <div class="cards" style="margin-top:1.4rem">
-        <div class="card"><h3><code>guardian-only</code></h3><p>A quorum of guardians. No ZK enrollment, no proof, no pool access anywhere on the path.</p></div>
-        <div class="card"><h3><code>zk-only</code></h3><p>One UltraHonk proof per statement, from the enrolled credential.</p></div>
-        <div class="card"><h3><code>combined</code></h3><p>The quorum and a proof, in either order.</p></div>
+      <div class="cards two" style="margin-top:1.4rem">
+        <div class="card"><h3>Address guardians</h3><p><code>G…</code> or <code>C…</code> addresses. Each approves by authorizing the statement digest.</p></div>
+        <div class="card"><h3>Key guardians</h3><p>An ML-DSA-65 key hash under a published verifier. Anyone submits its signature over the statement digest.</p></div>
       </div>
-      <p class="code-cap">docs/recovery/spec.md §2, §5, §6, §9, §12 — an evidence cancellation of an authorized attempt counts toward max-cancels in both; all six combinations exercised on testnet (slide 33)</p>
+      <p class="code-cap">docs/recovery/spec.md §2, §5, §6, §9, §12 — one quorum over both kinds of guardian; an evidence cancellation of an authorized attempt counts toward max-cancels in both profiles</p>
     </div>
   </section>
 
@@ -959,8 +957,8 @@ w<span class="pn">.</span>env<span class="pn">.</span><span class="fn">set_auths
 
 <span class="k">digest</span> <span class="pn">=</span> <span class="fn">sha256</span><span class="pn">(</span>encoding<span class="pn">)</span></pre>
         <ul class="callouts">
-          <li><span class="f">guardians</span><span class="d">Authorize exactly the digest: <code>require_auth_for_args((digest,))</code> inside <code>submit_guardian</code> or <code>approve_change</code>.</span></li>
-          <li><span class="f">the circuit</span><span class="d">Binds the same digest, with the account and enrollment id, into its third public input.</span></li>
+          <li><span class="f">address guardians</span><span class="d">Authorize exactly the digest: <code>require_auth_for_args((digest,))</code> inside <code>submit_guardian</code> or <code>approve_change</code>.</span></li>
+          <li><span class="f">key guardians</span><span class="d">Sign the same digest. The controller passes <code>(digest, key, sig_data)</code> to the key guardian's verifier.</span></li>
           <li><span class="f">ledgers, not seconds</span><span class="d">All timing is native ledger counts. No approximate conversion anywhere.</span></li>
           <li><span class="f">three implementations</span><span class="d">Rust (the interface crate), Python (writes <code>testdata/recovery/statement-v2.json</code>), and TypeScript (<code>perch-js</code>) agree on every vector, byte for byte ; a guardian's wallet can recompute the digest it signs.</span></li>
         </ul>
@@ -1035,7 +1033,7 @@ w<span class="pn">.</span>env<span class="pn">.</span><span class="fn">set_auths
   <section class="slide" aria-label="Slide 29">
     <div class="wrap">
       <p class="eyebrow"><span class="n">29</span> · Recovery · invoker-only hooks</p>
-      <h2>Invoker-only hooks and the compile-time scope rule</h2>
+      <h2>Invoker-only hooks and controller-scoped rules</h2>
       <div class="grants">
         <div class="grant danger">
           <h3>The account never authorizes</h3>
@@ -1047,11 +1045,9 @@ w<span class="pn">.</span>env<span class="pn">.</span><span class="fn">set_auths
           <p class="note">On any contract, through <code>__check_auth</code> or <code>execute</code>. The hooks are reachable only from the account's own flows, which closes direct configuration writes (#90).</p>
         </div>
         <div class="grant">
-          <h3>The compiler refuses (narrowed rule)</h3>
+          <h3>The compiler allows</h3>
           <ul>
-            <li><span class="bad">▸</span>a rule scoped to the document's own ZK <strong>adapter</strong></li>
-            <li><span class="bad">▸</span>a rule scoped to the document's own <strong>pool</strong></li>
-            <li><span class="ok">▸</span>a rule scoped to its own <strong>controller</strong> — allowed</li>
+            <li><span class="ok">▸</span>a rule scoped to its own <strong>controller</strong></li>
           </ul>
           <p class="note">A perch account that guards others at its own controller must sign <code>submit_guardian</code> and <code>approve_change</code> there. The reserved-name guard, not the scope rule, protects the controller's hooks.</p>
         </div>
@@ -1060,38 +1056,10 @@ w<span class="pn">.</span>env<span class="pn">.</span><span class="fn">set_auths
     </div>
   </section>
 
-  <!-- 30 ▸ recovery: zk -->
+  <!-- 30 ▸ recovery: controller + account -->
   <section class="slide" aria-label="Slide 30">
     <div class="wrap">
-      <p class="eyebrow"><span class="n">30</span> · Recovery · ZK</p>
-      <h2>Membership pool and ZK adapter: reproducible builds</h2>
-      <div class="cards">
-        <div class="card">
-          <span class="tag">perch-zk-pool</span>
-          <h3>Depth-32 trees with rollover</h3>
-          <p>No constructor, admin, or upgrade. An account inserts its own leaf through the invoker-only <code>rcv_insert</code>; the pool binds it to that account and enrollment id.</p>
-          <p>2<sup>32</sup> leaves per tree. The insertion that fills a tree seals it; the next opens a new one. Every root a tree has ever had stays acceptable.</p>
-        </div>
-        <div class="card">
-          <span class="tag">perch-zk-adapter</span>
-          <h3>UltraHonk verifier with the VK compiled in</h3>
-          <p>NethermindEth's UltraHonk verifier (internally reviewed and audited by OpenZeppelin), vendored unmodified at <code>c2160987</code>, with the circuit's verification key compiled in. <code>circuit_id</code> = sha256 of that key.</p>
-          <p>It checks the circuit, field canonicality, the root against the enrolled pool, and the 14,592-byte proof.</p>
-        </div>
-        <div class="card">
-          <span class="tag">circuits/manifest.json</span>
-          <h3>Pinned artifacts</h3>
-          <p>Pins the Noir sources, ACIR, VKs, every fixture proof, and the toolchain (nargo 1.0.0-beta.9, bb 0.87.0). <code>just zk-artifacts check</code> rebuilds all of it and fails on any byte of drift; CI does it on Linux.</p>
-          <p>One circuit (5,685 gates) serves every action, including reconfiguration.</p>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- 31 ▸ recovery: controller + account -->
-  <section class="slide" aria-label="Slide 31">
-    <div class="wrap">
-      <p class="eyebrow"><span class="n">31</span> · Recovery · controller and account</p>
+      <p class="eyebrow"><span class="n">30</span> · Recovery · controller and account</p>
       <h2><code>perch-recovery</code> and the account's entry points</h2>
       <div class="cards two" style="margin-top:.6rem">
         <div class="card">
@@ -1110,15 +1078,15 @@ w<span class="pn">.</span>env<span class="pn">.</span><span class="fn">set_auths
     </div>
   </section>
 
-  <!-- 32 ▸ release: pin order -->
-  <section class="slide" aria-label="Slide 32">
+  <!-- 31 ▸ release: pin order -->
+  <section class="slide" aria-label="Slide 31">
     <div class="wrap">
-      <p class="eyebrow"><span class="n">32</span> · Release · pin order</p>
+      <p class="eyebrow"><span class="n">31</span> · Release · pin order</p>
       <h2>Build order: tier 0, then the account, then the factory</h2>
       <ol class="steps">
         <li>
           <h3>Tier 0 — pins nothing</h3>
-          <p>Compiler, interpreter, spending limit, both verifiers, pool, adapter, controller. Each deployed content-addressed: address = <code>deployer(registry, sha256(wasm))</code>, known before deployment.</p>
+          <p>Compiler, interpreter, spending limit, the signature verifiers, controller. Each deployed content-addressed: address = <code>deployer(registry, sha256(wasm))</code>, known before deployment.</p>
         </li>
         <li>
           <h3>Tier 1 — the account</h3>
@@ -1137,10 +1105,10 @@ w<span class="pn">.</span>env<span class="pn">.</span><span class="fn">set_auths
     </div>
   </section>
 
-  <!-- 33 ▸ release: testnet -->
-  <section class="slide" aria-label="Slide 33">
+  <!-- 32 ▸ release: testnet -->
+  <section class="slide" aria-label="Slide 32">
     <div class="wrap">
-      <p class="eyebrow"><span class="n">33</span> · Release · testnet</p>
+      <p class="eyebrow"><span class="n">32</span> · Release · testnet</p>
       <h2>Measured testnet runs</h2>
       <p class="lead">Nine contracts content-addressed under a fresh registry instance (<code>CDOTZIJU…</code>), and the account wasm installed for the factory. Six profile/mode scenarios plus compromise recovery: passkey owners from the factory, G-account guardians, real proofs over the pool's on-chain leaves, enforcing authorization. <strong>70 transactions, 28 refusals checked, 0 failures.</strong></p>
       <div class="tblwrap">
@@ -1160,40 +1128,36 @@ w<span class="pn">.</span>env<span class="pn">.</span><span class="fn">set_auths
     </div>
   </section>
 
-  <!-- 34 ▸ ownership -->
-  <section class="slide" aria-label="Slide 34">
+  <!-- 33 ▸ ownership -->
+  <section class="slide" aria-label="Slide 33">
     <div class="wrap">
-      <p class="eyebrow"><span class="n">34</span> · Ownership</p>
+      <p class="eyebrow"><span class="n">33</span> · Ownership</p>
       <h2>Ownership: Perch and Nido</h2>
       <div class="cards two" style="margin-top:.6rem">
         <div class="card">
           <span class="tag">perch</span>
           <h3>Contracts, packages, tooling</h3>
-          <p>The shared smart account — execution, full document reads, policy management, controlled upgrades. The WebAuthn verifier and the account factory. One recovery controller and statement specification. The circuit, verifier, adapter, pool, proof SDK, and reproducible artifacts. Indexer and relay software, bindings, integration tests, deployment tooling, audit-facing documentation.</p>
+          <p>The shared smart account — execution, full document reads, policy management, controlled upgrades. The WebAuthn verifier and the account factory. One recovery controller and statement specification. The ML-DSA verifier key guardians use. Relay software, bindings, integration tests, deployment tooling, audit-facing documentation.</p>
         </div>
         <div class="card">
           <span class="tag">nido</span>
           <h3>Wallet and hosted services</h3>
-          <p>Wallet UI, account naming, product defaults, and the passkey and recovery experience. Operating the hosted services. Integrating the published Perch contracts and packages — <code>@stellar-registry/perch-contracts</code>, <code>perch-zk</code> and its indexer, <code>perch-relay</code> — from the manifest.</p>
+          <p>Wallet UI, account naming, product defaults, and the passkey and recovery experience. Operating the hosted services. Integrating the published Perch contracts and packages — <code>@stellar-registry/perch-contracts</code> and <code>perch-relay</code> — from the manifest.</p>
         </div>
       </div>
       <p class="code-cap">epic #99 — Nido's own account, recovery, and crypto implementations are retired once it uses this stack</p>
     </div>
   </section>
 
-  <!-- 35 ▸ roadmap -->
-  <section class="slide" aria-label="Slide 35">
+  <!-- 34 ▸ roadmap -->
+  <section class="slide" aria-label="Slide 34">
     <div class="wrap">
-      <p class="eyebrow"><span class="n">35</span> · Roadmap</p>
+      <p class="eyebrow"><span class="n">34</span> · Roadmap</p>
       <h2>Roadmap</h2>
       <ol class="steps">
         <li>
           <h3>Nido on the shared stack <span class="now">now</span></h3>
           <p>Fresh wallet accounts from the factory; onboarding and every recovery combination through <code>apply_doc</code>.</p>
-        </li>
-        <li>
-          <h3>Client proving budgets</h3>
-          <p>Proving on the reference phone and laptop is unmeasured; native proving and every on-chain row are measured.</p>
         </li>
         <li>
           <h3>Canonical publication</h3>
@@ -1215,16 +1179,16 @@ w<span class="pn">.</span>env<span class="pn">.</span><span class="fn">set_auths
     </div>
   </section>
 
-  <!-- 36 ▸ CTA -->
-  <section class="slide" aria-label="Slide 36">
+  <!-- 35 ▸ CTA -->
+  <section class="slide" aria-label="Slide 35">
     <div class="wrap">
-      <p class="eyebrow"><span class="n">36</span> · Repository and entry points</p>
+      <p class="eyebrow"><span class="n">35</span> · Repository and entry points</p>
       <h2>Where to start in the repository</h2>
       <a class="repo" href="https://github.com/stellar-registry/perch">github.com/stellar-registry/perch</a>
       <p class="code-cap">status: deployed to testnet — deployments/testnet.json</p>
       <ul class="biglist" style="margin-top:1.6rem">
         <li><strong>Documents</strong> — <code>CANONICAL.md</code> (the canonical form, normative), <code>testdata/</code> (example documents and vectors), <code>docs/recovery/spec.md</code> (recovery).</li>
-        <li><strong>Packages</strong> — <code>perch-js</code> (documents, canonical bytes, statement digests), <code>perch-contracts</code> (bindings from the deployed wasm), <code>perch-zk</code> (proving and the pool indexer), <code>perch-relay</code> (guardian approvals).</li>
+        <li><strong>Packages</strong> — <code>perch-js</code> (documents, canonical bytes, statement digests), <code>perch-contracts</code> (bindings from the deployed wasm), <code>perch-relay</code> (guardian approvals).</li>
         <li><strong>Deployment</strong> — <code>deployments/testnet.json</code>, <code>docs/deploy/README.md</code>, <code>docs/deploy/testnet-exercise.md</code>.</li>
         <li><strong>Upstream work</strong> — CAP-0071 delegated signers in <code>stellar-accounts</code>; smart-account signing in the stock stellar CLI.</li>
       </ul>
@@ -1238,7 +1202,7 @@ w<span class="pn">.</span>env<span class="pn">.</span><span class="fn">set_auths
 
 <footer class="chrome">
   <div id="ribbon" title="testdata/ci-publish.doc-hash — the deck fills in the hash as you go" aria-hidden="true"></div>
-  <div id="counter">1 / 36</div>
+  <div id="counter">1 / 35</div>
 </footer>
 
 <script>

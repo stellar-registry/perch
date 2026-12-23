@@ -1243,7 +1243,8 @@ UltraHonk verifier) and a circuit, and accept a proof as recovery evidence,
 alone (`zk-only`) or with a guardian quorum (`combined`). This revision
 retires both modes: the doc compiler refuses them (§3.1), the controller
 has no ZK entry point, and the account calls no adapter. The ZK crates
-remain in the workspace for deployments built before the retirement and
+and circuits are removed from the source. The deployed ZK adapter and pool,
+built from the tags `perch-zk-adapter-v0.2.1` and `perch-zk-pool-v0.2.1`,
 are not part of this specification.
 
 ## 14. Membership pool (retired)

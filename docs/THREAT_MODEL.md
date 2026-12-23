@@ -318,12 +318,13 @@ are public by design.
     every charge fails until spends leave the window, so a grantee with many
     small transfers can exhaust its own rule (L6).
 12. **Retired ZK recovery.** ZK recovery is retired (spec §13): the doc
-    compiler refuses the ZK modes, and no contract built from this source
-    calls a ZK adapter. An account built before the retirement and enrolled
-    in a ZK mode runs its own build's controller and the deployed adapter,
-    whose verifier (NethermindEth's audited UltraHonk verifier plus Perch's
-    unaudited delta for the ZK flavor) is outside this audit
-    ([audit-scope.md](./audit-scope.md#outside-the-review-units)).
+    compiler refuses the ZK modes, no contract built from this source calls
+    a ZK adapter, and the ZK code is removed from this source. An account
+    built before the retirement and enrolled in a ZK mode runs its own
+    build's controller and the deployed adapter, whose verifier
+    (NethermindEth's audited UltraHonk verifier plus Perch's unaudited delta
+    for the ZK flavor, at tag `perch-zk-adapter-v0.2.1`) is outside this
+    audit.
 
 ## Several account builds
 

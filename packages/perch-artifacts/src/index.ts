@@ -1,5 +1,5 @@
-// Perch's consumable artifacts as files: the deployment manifests, the ZK
-// recovery circuits, the test vectors, and the program and compiler limits.
+// Perch's consumable artifacts as files: the deployment manifests, the test
+// vectors, and the program and compiler limits.
 // Import a JSON file directly
 // (`@stellar-registry/perch-artifacts/deployments/testnet.json`), or take a
 // path from here for tools that want one on disk.
@@ -22,14 +22,10 @@ const json = <T>(rel: string): T => JSON.parse(readFileSync(join(root, rel), 'ut
 export const paths = {
   /** `deployments/<network>.json`, one manifest per network. */
   deployments: join(root, 'deployments'),
-  /** The Noir workspace (`nargo compile --workspace` runs here), with `manifest.json` and the compiled `artifacts/`. */
-  circuits: join(root, 'circuits'),
   vectors: join(root, 'vectors'),
   constants: join(root, 'constants.json'),
   /** The repository's scripts/fetch-infra-wasm.sh (`perch-fetch-infra-wasm`). */
   fetchInfraWasm: join(root, 'scripts', 'fetch-infra-wasm.sh'),
-  /** The repository's scripts/zk-toolchain.sh (`perch-zk-toolchain`). */
-  zkToolchain: join(root, 'scripts', 'zk-toolchain.sh'),
 };
 
 /** The vectors under `vectors/`, each a copy of one in the repository's testdata/. */
@@ -98,38 +94,15 @@ export interface Deployment {
     root: string;
     contracts: Record<string, DeployedVerifier>;
   };
-  zk: { circuit_id: string; tree_depth: number; circuit_manifest: string };
+  /** The circuit an earlier deployment's retired ZK adapter and pool
+   * compiled in; a stack without them has none. */
+  zk?: { circuit_id: string; tree_depth: number; circuit_manifest: string };
   contracts: Record<string, DeployedContract>;
 }
 
 /** The manifest for `network`, as its view: every address derived from its
  * hashes ({@link deploymentView}). */
 export const deployment = (network = 'testnet'): Deployment => deploymentView(json(`deployments/${network}.json`));
-
-/** `circuits/manifest.json`. Its paths are repository-relative: the
- * `circuits/` ones resolve against {@link root}; the `vk` files are not
- * shipped (the ZK adapter compiles them in). */
-export interface CircuitManifest {
-  circuits: Record<
-    string,
-    {
-      acir_bytecode_sha256: string;
-      artifact: string;
-      artifact_sha256: string;
-      circuit_size: number;
-      depth: number;
-      public_inputs: string[];
-      vk: string;
-      vk_sha256: string;
-    }
-  >;
-  fixtures: Record<string, { action: string; proof_sha256: string; public_inputs_sha256: string }>;
-  /** sha256 of every circuit source file, by repository path. */
-  sources: Record<string, string>;
-  toolchain: Record<string, string>;
-}
-
-export const circuitManifest: CircuitManifest = json('circuits/manifest.json');
 
 /** Limits no contract view reports, written from the crates' own constants
  * by crates/integration-tests/tests/artifact_constants.rs. */

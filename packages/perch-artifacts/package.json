@@ -1,7 +1,7 @@
 {
   "name": "@stellar-registry/perch-artifacts",
   "version": "0.4.2",
-  "description": "Perch's consumable artifacts as files: deployment manifests, the Noir ZK recovery circuits and their manifest, test vectors, document and program limits, and the scripts that fetch the deployed wasm and install the pinned ZK toolchain",
+  "description": "Perch's consumable artifacts as files: deployment manifests, test vectors, document and program limits, and the script that fetches the deployed wasm",
   "license": "Apache-2.0",
   "type": "module",
   "main": "./dist/index.js",
@@ -9,8 +9,7 @@
   "bin": {
     "perch-derive-id": "./dist/cli/derive-id.js",
     "perch-fetch-infra-wasm": "./dist/cli/fetch-infra-wasm.js",
-    "perch-manifest-view": "./dist/cli/manifest-view.js",
-    "perch-zk-toolchain": "./dist/cli/zk-toolchain.js"
+    "perch-manifest-view": "./dist/cli/manifest-view.js"
   },
   "exports": {
     ".": {
@@ -19,7 +18,6 @@
     },
     "./constants.json": "./constants.json",
     "./deployments/*": "./deployments/*",
-    "./circuits/*": "./circuits/*",
     "./vectors/*": "./vectors/*",
     "./package.json": "./package.json"
   },
@@ -27,7 +25,6 @@
     "dist",
     "constants.json",
     "deployments",
-    "circuits",
     "vectors",
     "scripts",
     "README.md"

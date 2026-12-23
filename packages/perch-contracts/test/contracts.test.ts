@@ -12,8 +12,6 @@ const MODULES = {
   account: { module: contracts.account, contract: 'perch-account' },
   factory: { module: contracts.factory, contract: 'perch-account-factory' },
   recovery: { module: contracts.recovery, contract: 'perch-recovery' },
-  pool: { module: contracts.pool, contract: 'perch-zk-pool' },
-  adapter: { module: contracts.adapter, contract: 'perch-zk-adapter' },
   webauthnVerifier: { module: contracts.webauthnVerifier, contract: 'perch-webauthn-verifier' },
   docCompiler: { module: contracts.docCompiler, contract: 'perch-doc-compiler' },
 };
@@ -55,7 +53,6 @@ describe('generated from the deployment', () => {
     expect(fns(contracts.recovery)).toEqual(
       expect.arrayContaining(['begin_lost_key', 'submit_guardian', 'submit_zk', 'approve_change', 'submit_zk_change', 'statement']),
     );
-    expect(fns(contracts.pool)).toEqual(expect.arrayContaining(['leaves', 'is_known_root', 'enrollment', 'tree']));
   });
 
   it('addresses come from the manifest', () => {
@@ -92,10 +89,5 @@ describe.runIf(process.env.PERCH_LIVE)('the deployed testnet stack, through the 
     expect(infra.doc_compiler).toBe(manifest.contracts['perch-doc-compiler'].address);
     expect(infra.interpreter).toBe(manifest.contracts['perch-interpreter'].address);
     expect(infra.spending_limit).toBe(manifest.contracts['perch-spending-limit'].address);
-  });
-
-  it('the adapter verifies the manifest circuit', async () => {
-    const ad = new contracts.adapter.Client(opts(contracts.addressOf(contracts.testnet, 'perch-zk-adapter')));
-    expect(Buffer.from((await ad.circuit_id()).result).toString('hex')).toBe(manifest.zk.circuit_id);
   });
 });

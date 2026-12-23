@@ -54,7 +54,9 @@ export interface Deployment {
     root: string;
     contracts: Record<string, DeployedVerifier>;
   };
-  zk: { circuit_id: string; tree_depth: number; circuit_manifest: string };
+  /** The circuit an earlier deployment's retired ZK adapter and pool
+   * compiled in; a stack without them has none. */
+  zk?: { circuit_id: string; tree_depth: number; circuit_manifest: string };
   contracts: Record<string, DeployedContract>;
 }
 

@@ -448,7 +448,8 @@ fn a_key_is_one_guardian_and_never_a_signer_of_the_same_document() {
         },
     );
 
-    let k = key_guardian(7);
+    // A key with hex letters, so its upper-case spelling differs.
+    let k = key_guardian(0x7c);
     let mut doc = with_guardians(vec![], vec![k.clone()], 1);
     doc.signers.push(SignerDecl {
         id: "mldsa".into(),
@@ -458,6 +459,16 @@ fn a_key_is_one_guardian_and_never_a_signer_of_the_same_document() {
             verifier_name: Some(k.verifier_name.clone()),
         },
     });
+    assert_rejects(
+        &doc,
+        &ValidationError::KeyGuardianIsSigner { key: k.key.clone() },
+    );
+    // A signer's key may be written in upper case; it is the same key.
+    doc.signers[1].method = SignerMethod::External {
+        verifier: k.verifier.clone(),
+        key: k.key.to_ascii_uppercase(),
+        verifier_name: Some(k.verifier_name.clone()),
+    };
     assert_rejects(
         &doc,
         &ValidationError::KeyGuardianIsSigner { key: k.key.clone() },

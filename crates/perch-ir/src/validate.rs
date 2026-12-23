@@ -419,8 +419,9 @@ pub enum ValidationError {
         key: String,
     },
     /// A key guardian is also an external signer of the same document (the
-    /// same verifier and key). A key guardian is never a signer of the
-    /// document it guards (spec D17), so its signatures cannot serve both.
+    /// same verifier and the same key bytes: a signer's key may be written in
+    /// either hex case). A key guardian is never a signer of the document it
+    /// guards (spec D17), so its signatures cannot serve both.
     KeyGuardianIsSigner {
         /// The shared key.
         key: String,
@@ -1159,9 +1160,11 @@ fn validate_guardian_set(
         if !seen_keys.insert(&k.key) {
             errors.push(ValidationError::DuplicateKeyGuardian { key: k.key.clone() });
         }
+        // A signer's key is hex in either case, a key guardian's lowercase:
+        // equal ignoring ASCII case is equal bytes.
         let is_signer = signers.iter().any(|s| {
             matches!(&s.method, SignerMethod::External { verifier, key, .. }
-                if verifier == &k.verifier && key == &k.key)
+                if verifier == &k.verifier && key.eq_ignore_ascii_case(&k.key))
         });
         if is_signer {
             errors.push(ValidationError::KeyGuardianIsSigner { key: k.key.clone() });

@@ -323,6 +323,13 @@
       "doc": { "version": 1, "signers": [{ "id": "admin", "verifier": "CD4IF75DNQJKCT35PAJAQDPW3K337EK6SJZDMQEVLXAH65K7ZVZMLXYN", "key": "abababababababababababababababababababababababababababababababab" }], "rules": [{ "name": "r", "scope": { "type": "self-admin" }, "principals": { "type": "all", "signers": ["admin"] } }], "recovery": { "profile": "loss", "mode": { "type": "guardian-only", "key-guardians": [{ "verifier-name": "perch-mldsa-verifier@0.2.0", "verifier": "CD4IF75DNQJKCT35PAJAQDPW3K337EK6SJZDMQEVLXAH65K7ZVZMLXYN", "key": "abababababababababababababababababababababababababababababababab" }], "quorum": 1 }, "controller": "CC5QACNC45UM2FLTKPXD2TME7647YHUPF4PGHQBFRP26PHHDQ6LWAPBF", "replaceable": ["admin"], "delay-ledgers": 100, "expiry-ledgers": 1000, "max-cancels": 3 } }
     },
     {
+      "name": "semantic/recovery-key-guardian-is-an-uppercase-signer",
+      "expect": "accept-semantic-invalid",
+      "category": "cross-reference",
+      "note": "The external signer writes the key guardian's key in upper case, which a signer key may use: it is the same credential, and the validator rejects (KeyGuardianIsSigner).",
+      "doc": { "version": 1, "signers": [{ "id": "admin", "verifier": "CD4IF75DNQJKCT35PAJAQDPW3K337EK6SJZDMQEVLXAH65K7ZVZMLXYN", "key": "ABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABAB" }], "rules": [{ "name": "r", "scope": { "type": "self-admin" }, "principals": { "type": "all", "signers": ["admin"] } }], "recovery": { "profile": "loss", "mode": { "type": "guardian-only", "key-guardians": [{ "verifier-name": "perch-mldsa-verifier@0.2.0", "verifier": "CD4IF75DNQJKCT35PAJAQDPW3K337EK6SJZDMQEVLXAH65K7ZVZMLXYN", "key": "abababababababababababababababababababababababababababababababab" }], "quorum": 1 }, "controller": "CC5QACNC45UM2FLTKPXD2TME7647YHUPF4PGHQBFRP26PHHDQ6LWAPBF", "replaceable": ["admin"], "delay-ledgers": 100, "expiry-ledgers": 1000, "max-cancels": 3 } }
+    },
+    {
       "name": "constraint/recovery-quorum-zero",
       "expect": "reject-constraint",
       "category": "bad-range",

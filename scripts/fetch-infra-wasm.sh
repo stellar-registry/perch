@@ -35,7 +35,8 @@
 #               (the manifest's registry.wasm_hash, which perch/verifiers
 #               runs too), into <dir> and write <dir>/build.json, so
 #               tests/release_stack.rs runs against the deployed bytes; it
-#               keeps the manifest's zk circuit, which those bytes compile in
+#               keeps an earlier deployment's zk circuit record, which its
+#               ZK adapter and pool compiled in
 #
 # Requires the Stellar CLI. After a redeploy, run
 # `cargo test -p perch-integration-tests --test testnet_pins`.

@@ -17,9 +17,8 @@
 #
 # "A deployable contract's source" is the union of release.yml's paths_for()
 # over every published contract, plus the build inputs no crate tree holds
-# (the workspace manifest, the lockfile, the cargo config, the toolchain), the
-# circuits the zk adapter compiles in, and the vendored crates (vendor/) the
-# contracts link. KEEP THIS LIST
+# (the workspace manifest, the lockfile, the cargo config, the toolchain).
+# KEEP THIS LIST
 # IN STEP WITH release.yml's paths_for()/CONTRACTS — a deployable crate (or its
 # dependency) missing here would let a contract change read as `current` and
 # gate HEAD's expectations against older bytes.
@@ -43,8 +42,7 @@ manifest="${1:-$repo_root/deployments/${STELLAR_NETWORK:-testnet}.json}"
 
 # The union of paths_for() over CONTRACTS in release.yml, plus the global build
 # inputs (release-deps.py: locked deps, workspace pins, [profile], [patch],
-# toolchain), the zk adapter's compiled-in circuits, and the vendored crates
-# the contracts link.
+# toolchain).
 paths=(
     crates/perch-interpreter crates/perch-program
     crates/perch-doc-compiler crates/perch-ir
@@ -57,12 +55,8 @@ paths=(
     crates/perch-constructorless-registry
     crates/perch-recovery
     crates/perch-webauthn-verifier
-    crates/perch-zk-pool crates/perch-zk-primitives
-    crates/perch-zk-adapter
     crates/perch-account-factory
     crates/perch-fee-budget crates/perch-fee-budget-core
-    vendor/ultrahonk-soroban-verifier
-    circuits
     Cargo.toml Cargo.lock rust-toolchain.toml .cargo
 )
 

@@ -148,10 +148,14 @@ else
     webauthn="$(addr_of perch-webauthn-verifier)"
 fi
 check "factory webauthn verifier" "$webauthn" "$(view "$factory" webauthn_verifier)"
-adapter="$(addr_of perch-zk-adapter)"
-check "adapter circuit id" "$(m .zk.circuit_id)" "$(view "$adapter" circuit_id)"
-check "adapter depth" "$(m .zk.tree_depth)" "$(view "$adapter" tree_depth)"
-check "pool depth" "$(m .zk.tree_depth)" "$(view "$(addr_of perch-zk-pool)" depth)"
+# An earlier deployment's stack also holds the retired ZK adapter and pool,
+# with the circuit they compiled in; one built from this checkout has neither.
+if [ "$(m '.contracts | has("perch-zk-adapter")')" = true ]; then
+    adapter="$(addr_of perch-zk-adapter)"
+    check "adapter circuit id" "$(m .zk.circuit_id)" "$(view "$adapter" circuit_id)"
+    check "adapter depth" "$(m .zk.tree_depth)" "$(view "$adapter" tree_depth)"
+    check "pool depth" "$(m .zk.tree_depth)" "$(view "$(addr_of perch-zk-pool)" depth)"
+fi
 accounts=""
 if [ -f "$exercise" ]; then
     if [ "$(jq -r .manifest_commit "$exercise")" = "$(m .source.commit)" ]; then

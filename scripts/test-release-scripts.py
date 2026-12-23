@@ -1153,8 +1153,6 @@ class NidoDispatchPlan(unittest.TestCase):
 class SourceDirty(unittest.TestCase):
     INPUTS = [
         "crates/a/src/lib.rs",
-        "vendor/ultrahonk-soroban-verifier/src/lib.rs",
-        "circuits/recovery/src/main.nr",
         "scripts/build.sh",
         ".cargo/config.toml",
         "Cargo.toml",
@@ -1186,7 +1184,7 @@ class SourceDirty(unittest.TestCase):
             self.assertEqual(self.dirty(), "false", path)
 
     def test_an_untracked_file_in_a_build_input_is_dirty(self):
-        self.repo.write("vendor/ultrahonk-soroban-verifier/src/extra.rs", "new\n")
+        self.repo.write("crates/a/src/extra.rs", "new\n")
         self.assertEqual(self.dirty(), "true")
 
     def test_docs_and_ignored_files_are_not(self):
@@ -2743,7 +2741,7 @@ class BuildStack(unittest.TestCase):
     --released, the ML-DSA verifier is built at tier 0."""
 
     TIER0 = ("perch-doc-compiler", "perch-interpreter", "perch-spending-limit", "perch-ed25519-verifier",
-             "perch-webauthn-verifier", "perch-zk-pool", "perch-zk-adapter", "perch-recovery")
+             "perch-webauthn-verifier", "perch-recovery")
 
     def setUp(self):
         self.repo = Repo()
@@ -2976,6 +2974,9 @@ class DeployStack(unittest.TestCase):
                 self.assertEqual(c.get("address"), None if pkg == "perch-account" else self.content[pkg])
                 self.assertNotIn("package", c)
         self.assertEqual(m["contracts"]["perch-account-factory"]["pins"]["perch-account"], self.hash["perch-account"])
+        # A stack built from this checkout holds no ZK adapter or pool, so the
+        # manifest records no circuit.
+        self.assertNotIn("zk", m)
         self.assertEqual([r["status"] for r in self.receipts()], ["reused", "published", "installed", "published"])
         # Idempotent: a second run sends nothing new.
         before = len(self.sent())
@@ -3286,11 +3287,11 @@ class DeployStack(unittest.TestCase):
 
     def test_a_promoted_stack_records_its_deployments_circuit(self):
         # A mainnet promotion: scripts/fetch-infra-wasm.sh --stack takes a
-        # testnet deployment's bytes, then deploy-stack.sh records them. The
-        # zk adapter and pool compile their circuit in, so the record keeps
-        # that deployment's circuit (depth 32), never the checkout's, which
-        # has moved on (depth 33). Both run from a scratch checkout, against
-        # a ledger already serving the stack.
+        # testnet deployment's bytes, then deploy-stack.sh records them. An
+        # earlier deployment's ZK adapter and pool compiled their circuit in,
+        # so the record keeps that deployment's circuit, which the checkout
+        # no longer has. Both run from a scratch checkout, against a ledger
+        # already serving the stack.
         checkout = os.path.join(self.dir, "checkout")
         for f in ("scripts/fetch-infra-wasm.sh", "scripts/deploy-stack.sh", "scripts/publish-wasm.sh",
                   "scripts/derive-id.py", "scripts/manifest-view.py", "scripts/manifest-registry.sh",
@@ -3299,9 +3300,6 @@ class DeployStack(unittest.TestCase):
             os.makedirs(os.path.dirname(os.path.join(checkout, f)), exist_ok=True)
             shutil.copy2(os.path.join(REPO, f), os.path.join(checkout, f))
         open(os.path.join(checkout, "Cargo.toml"), "w").close()
-        os.makedirs(os.path.join(checkout, "circuits"))
-        with open(os.path.join(checkout, "circuits", "manifest.json"), "w") as f:
-            json.dump({"circuits": {"perch_zk_recovery": {"vk_sha256": "0x" + "33" * 32, "depth": 33}}}, f)
         circuit = {"circuit_id": "32" * 32, "tree_depth": 32, "circuit_manifest": "circuits/manifest.json"}
         # Every name the fetch pins, each served at its content address.
         with open(os.path.join(self.stack, "build.json")) as f:
@@ -3485,6 +3483,22 @@ class VerifyDeployment(unittest.TestCase):
                       "manifest: perch/verifiers records the stack's perch-mldsa-verifier",
                       "perch-mldsa-verifier code in perch/verifiers"):
             self.assertIn("ok    " + label, out.stdout)
+        # An earlier deployment's ZK adapter and pool are checked against
+        # the circuit the record keeps.
+        for label in ("adapter circuit id", "adapter depth", "pool depth"):
+            self.assertIn("ok    " + label, out.stdout)
+
+    def test_a_stack_without_the_zk_contracts_passes_without_checking_them(self):
+        # A stack built from this source holds no ZK adapter or pool, and its
+        # record no circuit.
+        def drop(m):
+            for p in ("perch-zk-adapter", "perch-zk-pool"):
+                m["contracts"].pop(p)
+            m.pop("zk")
+        out = self.verify(self.copy(self.manifest, drop))
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        self.assertNotIn("adapter", out.stdout)
+        self.assertNotIn("pool depth", out.stdout)
 
     def test_a_record_without_a_verifier_the_stack_deploys_fails(self):
         # A record whose `verifiers` lacks one: consumers read a document's

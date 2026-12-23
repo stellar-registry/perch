@@ -3,8 +3,8 @@
 # next tier's build-time pins:
 #
 #   tier 0  perch-doc-compiler perch-interpreter perch-spending-limit
-#           perch-ed25519-verifier perch-webauthn-verifier perch-zk-pool
-#           perch-zk-adapter perch-recovery      (pin nothing), then
+#           perch-ed25519-verifier perch-webauthn-verifier
+#           perch-recovery                       (pin nothing), then
 #           perch-mldsa-verifier (pinned by nothing) unless --released
 #           names it, and each --released name (fetched, never built)
 #   tier 1  perch-account                        (pins compiler, interpreter,
@@ -95,7 +95,7 @@ command -v stellar >/dev/null || { echo "error: stellar CLI not found" >&2; exit
 command -v jq >/dev/null || { echo "error: jq not found" >&2; exit 1; }
 
 TIER0=(perch-doc-compiler perch-interpreter perch-spending-limit perch-ed25519-verifier
-       perch-webauthn-verifier perch-zk-pool perch-zk-adapter perch-recovery)
+       perch-webauthn-verifier perch-recovery)
 # Built at tier 0 after TIER0 unless --released names them; nothing pins them.
 UNPINNED=(perch-mldsa-verifier)
 ACCOUNT_PINS=(perch-doc-compiler perch-interpreter perch-spending-limit)

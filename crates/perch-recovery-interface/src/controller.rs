@@ -251,12 +251,16 @@ mod test {
         assert_eq!(RecoveryError::NotEnrolled as u32, 1);
         assert_eq!(RecoveryError::AlreadyCounted as u32, 9);
         assert_eq!(RecoveryError::Retired10 as u32, 10);
+        assert_eq!(RecoveryError::Retired11 as u32, 11);
+        // Taken in place of the ZK adapter's refusal, so no later code moves.
+        assert_eq!(RecoveryError::KeyEvidenceRejected as u32, 12);
         assert_eq!(RecoveryError::Retired13 as u32, 13);
         assert_eq!(RecoveryError::EvidenceExpired as u32, 14);
         assert_eq!(RecoveryError::CredentialRevoked as u32, 20);
         assert_eq!(RecoveryError::Retired21 as u32, 21);
         assert_eq!(RecoveryError::NoBaseline as u32, 22);
         assert_eq!(RecoveryError::BaselineMismatch as u32, 24);
+        assert_eq!(RecoveryError::Retired25 as u32, 25);
         assert_eq!(RecoveryError::Retired26 as u32, 26);
         assert_eq!(RecoveryError::InvalidConfiguration as u32, 27);
         assert_eq!(RecoveryError::ReplacedCredentialRetained as u32, 31);

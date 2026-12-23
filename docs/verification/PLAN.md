@@ -77,7 +77,7 @@ the release-stack suite, and the testnet exercise cover them.
 - **The recovery controller's state machine** (`crates/perch-recovery`,
   [spec](../recovery/spec.md) §6): attempt lifecycle, the `Protected` freeze
   across authorization paths, cancellation and the cancel cap, evidence
-  freshness and expiry, epochs, nullifier spending, baselines, upgrade
+  freshness and expiry, epochs, baselines, upgrade
   approvals, and the two-digest target binding. The controller's two checks
   are not modeled: `enforce` comparing `sha256` of the completing
   `apply_doc` bytes with `target_bytes_hash`, and `rcv_sync` comparing the
@@ -94,10 +94,6 @@ the release-stack suite, and the testnet exercise cover them.
   (`apply_delta.rs`, the `apply_doc_delta` fuzz target), not proved. The
   revision is account state outside the document, so no proved hash covers
   it: after A → B → A the same `doc_hash` returns at a later revision.
-- **The ZK circuit, verifier, adapter, and pool** (`circuits/`,
-  `vendor/ultrahonk-soroban-verifier`, `crates/perch-zk-adapter`,
-  `crates/perch-zk-pool`): real-proof tests and cross-implementation
-  Poseidon2 vectors ([`docs/zk/README.md`](../zk/README.md)).
 - **The document compiler beyond canonical bytes and `config_hash`**:
   validation, `derive_target` (spec §7), and the rest of the compiled
   recovery configuration.

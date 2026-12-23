@@ -56,7 +56,7 @@ use crate::doc::{
     BaselineCommitment, CapConstraint, ContractScope, GuardianSet, IsSelfPred, PolicyDoc,
     Principals, RecoveryConfig, RecoveryMode, RecoveryProfile, Rule, Scope, SelfAdminScope,
     SelfAuthenticatingPrincipals, SignerDecl, SignerMethod, StringInPred, StringPrefixPred,
-    ThresholdPrincipals, U32EqPred, ZkFactor,
+    ThresholdPrincipals, U32EqPred,
 };
 
 /// Maximum JSON nesting depth accepted by [`from_json`]. A valid `PolicyDoc`
@@ -610,39 +610,6 @@ fn recovery_mode_from_value<N: AsRef<str>, S: AsRef<str>>(
             deny_unknown(obj, &["type", "guardians", "quorum"])?;
             Ok(RecoveryMode::GuardianOnly(guardian_set_from_fields(obj)?))
         }
-        "zk-only" => {
-            deny_unknown(
-                obj,
-                &[
-                    "type",
-                    "adapter",
-                    "circuit-id",
-                    "pool",
-                    "enrollment-id",
-                    "commitment",
-                ],
-            )?;
-            Ok(RecoveryMode::ZkOnly(zk_factor_from_fields(obj)?))
-        }
-        "combined" => {
-            deny_unknown(
-                obj,
-                &[
-                    "type",
-                    "guardians",
-                    "quorum",
-                    "adapter",
-                    "circuit-id",
-                    "pool",
-                    "enrollment-id",
-                    "commitment",
-                ],
-            )?;
-            Ok(RecoveryMode::Combined(
-                guardian_set_from_fields(obj)?,
-                zk_factor_from_fields(obj)?,
-            ))
-        }
         other => Err(json_err(format!(
             "unknown variant `{other}` for recovery mode type"
         ))),
@@ -658,18 +625,6 @@ fn guardian_set_from_fields<N: AsRef<str>, S: AsRef<str>>(
             .map(|e| as_str(e, "guardian address"))
             .collect::<Result<Vec<_>, _>>()?,
         quorum: as_u32(req_field(obj, "quorum")?, "guardian quorum")?,
-    })
-}
-
-fn zk_factor_from_fields<N: AsRef<str>, S: AsRef<str>>(
-    obj: Members<'_, N, S>,
-) -> Result<ZkFactor, ParseError> {
-    Ok(ZkFactor {
-        adapter: as_str(req_field(obj, "adapter")?, "zk adapter")?,
-        circuit_id: as_str(req_field(obj, "circuit-id")?, "zk circuit-id")?,
-        pool: as_str(req_field(obj, "pool")?, "zk pool")?,
-        enrollment_id: as_str(req_field(obj, "enrollment-id")?, "zk enrollment-id")?,
-        commitment: as_str(req_field(obj, "commitment")?, "zk commitment")?,
     })
 }
 

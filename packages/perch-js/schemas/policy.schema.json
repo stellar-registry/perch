@@ -161,21 +161,6 @@
       ],
       "type": "object"
     },
-    "circuitId": {
-      "description": "sha256 of the verifier's verification key (64 lowercase hex).",
-      "pattern": "^[0-9a-f]{64}$",
-      "type": "string"
-    },
-    "commitment": {
-      "description": "The credential's inner commitment (64 lowercase hex). That it encodes a CANONICAL BN254 field element (below the scalar modulus) is a semantic range check enforced by perch-ir's validator, outside this schema.",
-      "pattern": "^[0-9a-f]{64}$",
-      "type": "string"
-    },
-    "enrollmentId": {
-      "description": "32 random bytes naming the enrolled credential (64 lowercase hex).",
-      "pattern": "^[0-9a-f]{64}$",
-      "type": "string"
-    },
     "guardians": {
       "description": "The guardian set: independent principals (not document signers). Non-empty, no duplicates.",
       "items": {
@@ -662,6 +647,7 @@
       "type": "object"
     },
     "recoveryMode": {
+      "additionalProperties": false,
       "allOf": [
         {
           "if": {
@@ -832,103 +818,22 @@
           }
         }
       ],
-      "description": "How a recovery attempt is authorized, tagged by `type`. `combined` requires BOTH a valid proof and a guardian quorum against the same statement.",
-      "oneOf": [
-        {
-          "additionalProperties": false,
-          "properties": {
-            "guardians": {
-              "$ref": "#/$defs/guardians"
-            },
-            "quorum": {
-              "$ref": "#/$defs/quorum"
-            },
-            "type": {
-              "const": "guardian-only"
-            }
-          },
-          "required": [
-            "type",
-            "guardians",
-            "quorum"
-          ],
-          "title": "guardian-only",
-          "type": "object"
+      "description": "How a recovery attempt is authorized, tagged by `type`: a guardian quorum.",
+      "properties": {
+        "guardians": {
+          "$ref": "#/$defs/guardians"
         },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "adapter": {
-              "$ref": "#/$defs/zkAdapter"
-            },
-            "circuit-id": {
-              "$ref": "#/$defs/circuitId"
-            },
-            "commitment": {
-              "$ref": "#/$defs/commitment"
-            },
-            "enrollment-id": {
-              "$ref": "#/$defs/enrollmentId"
-            },
-            "pool": {
-              "$ref": "#/$defs/zkPool"
-            },
-            "type": {
-              "const": "zk-only"
-            }
-          },
-          "required": [
-            "type",
-            "adapter",
-            "circuit-id",
-            "pool",
-            "enrollment-id",
-            "commitment"
-          ],
-          "title": "zk-only",
-          "type": "object"
+        "quorum": {
+          "$ref": "#/$defs/quorum"
         },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "adapter": {
-              "$ref": "#/$defs/zkAdapter"
-            },
-            "circuit-id": {
-              "$ref": "#/$defs/circuitId"
-            },
-            "commitment": {
-              "$ref": "#/$defs/commitment"
-            },
-            "enrollment-id": {
-              "$ref": "#/$defs/enrollmentId"
-            },
-            "guardians": {
-              "$ref": "#/$defs/guardians"
-            },
-            "pool": {
-              "$ref": "#/$defs/zkPool"
-            },
-            "quorum": {
-              "$ref": "#/$defs/quorum"
-            },
-            "type": {
-              "const": "combined"
-            }
-          },
-          "required": [
-            "type",
-            "guardians",
-            "quorum",
-            "adapter",
-            "circuit-id",
-            "pool",
-            "enrollment-id",
-            "commitment"
-          ],
-          "title": "combined",
-          "type": "object"
+        "type": {
+          "const": "guardian-only"
         }
+      },
+      "required": [
+        "type",
+        "guardians",
+        "quorum"
       ],
       "type": "object"
     },
@@ -1115,7 +1020,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Every contract except the document's recovery contracts (its controller, and its ZK factor's adapter and pool), the account itself included, and every function except the guardian approvals and token-admin functions: the any-contract shape of the account's admin rule. Only an admin rule may have it (`all` principals, no functions, args, not-after-ledger, cap or auth-root), and a grant document refuses it.",
+          "description": "Every contract except the document's recovery controller, the account itself included, and every function except the guardian approvals and token-admin functions: the any-contract shape of the account's admin rule. Only an admin rule may have it (`all` principals, no functions, args, not-after-ledger, cap or auth-root), and a grant document refuses it.",
           "properties": {
             "type": {
               "const": "any-contract"
@@ -1186,16 +1091,6 @@
         }
       ],
       "type": "object"
-    },
-    "zkAdapter": {
-      "description": "The ZK adapter the controller calls (C-address).",
-      "pattern": "^C[A-Z2-7]{55}$",
-      "type": "string"
-    },
-    "zkPool": {
-      "description": "The membership pool whose roots proofs must use (C-address).",
-      "pattern": "^C[A-Z2-7]{55}$",
-      "type": "string"
     }
   },
   "$id": "https://unpkg.com/@stellar-registry/perch/schemas/policy.schema.json",

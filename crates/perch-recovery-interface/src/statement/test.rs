@@ -84,7 +84,7 @@ fn encoding_starts_with_domain_version_and_action() {
     }
 }
 
-/// The property guardian signatures and ZK proofs rely on: the digest moves
+/// The property guardian signatures rely on: the digest moves
 /// with every field, so evidence for one statement can't be replayed for a
 /// statement that differs anywhere.
 #[test]

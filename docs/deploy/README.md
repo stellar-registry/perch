@@ -40,11 +40,12 @@ Tier-0 and tier-2 contracts are constructorless, hold no admin, and are
 deployed content-addressed (`deploy_stateless`, salt = wasm hash), so an
 address is a function of `(network, registry, wasm)` and is known before
 anything is deployed. The account has a constructor and per-user state; it is
-installed (uploaded) for the factory, never deployed on its own. Recovery
-controller, adapter, and pool addresses are not build-time pins at all: the
-account's applied document names them (`recovery.controller`, `adapter`,
-`pool`), and the controller checks the adapter's circuit and depth against
-the pool when a ZK factor is enrolled.
+installed (uploaded) for the factory, never deployed on its own. The
+recovery controller's address is not a build-time pin at all: the account's
+applied document names it (`recovery.controller`). The ZK pool and adapter
+are still built and deployed for the accounts that predate the retirement of
+ZK recovery (`docs/recovery/spec.md` §13); no account built from this source
+calls either.
 
 Every stack contract links a 64 KiB wasm stack (128 KiB for the ZK
 adapter) instead of rustc's 1 MiB default (its `build.rs`): the host charges

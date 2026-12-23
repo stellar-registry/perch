@@ -46,8 +46,8 @@ limits; **Accepted**, inherent in the design at this revision.
 | Admin-key thief installs grants for their own keys | E | 1 | D1; `grant_generation`, `WipedCredential` | none | Mitigated: grant rules are frozen with the account, wiped by a completion, and their credentials can never be named again. |
 | Grant-key thief reaches beyond the grant | E | 2, L7 | `GrantEscalation` at apply and in `__check_auth`; D12; argument 0 pinned for `OWNER_FNS` | none | Partial: account powers, recovery, guardian approvals, and token-admin functions are refused on chain; unpinned functions, unverified verifiers, and listing grants rely on the wallet (L7, cases 1–3). |
 | Grant-key thief exceeds an intended total | E | 2 | `cap` on `transfer` only | none | Accepted: argument bounds are per call; only a cap is cumulative. |
-| Colluding guardians or a ZK-secret thief | S, E | 3 | D5, D6, D7 | none | Accepted: indistinguishable from the owner's factor; bounded by the delay, the uncapped `Loss` veto, and `Combined`. |
-| Griefer: evidence-free attempts, stale evidence, replayed proofs or approvals | D | 4 | D2, D9, D10, D13 | none | Mitigated. |
+| Colluding guardians | S, E | 3 | D5, D6, D7 | none | Accepted: indistinguishable from the owner's factor; bounded by the delay and the uncapped `Loss` veto. |
+| Griefer: evidence-free attempts, stale evidence, replayed approvals | D | 4 | D2, D10, D13 | none | Mitigated. |
 | Verifier that accepts any signature | S, E | 5 | `is_verified_verifier`, `UnverifiedVerifier`, `Compiler_DocInvalid`; one signer per unverified verifier per rule | none | Partial: admin rules and recovery credentials use only verified, admin-free verifiers; grants may use unverified ones; the ML-DSA verifier's 0.1 releases verify with the unaudited `fips204` crate. |
 | Registry admin or manager approves a hostile verifier, replaces the registry's code, or fills an empty pinned address | T, E, D | 6 | §16 content addressing; no upgrade on deployed contracts; a resolved `verifier-name` must equal the signer's `verifier` | [contract-admin governance](./DEFERRED.md#contract-admin-governance-behind-a-multisig-and-timelock) | Open: one human-held key, changes take effect at once; the account checks verifiers' code but not its compiler's, interpreter's, or spending limit's; a broken or replaced `perch/verifiers` refuses every account document and recovery target that names a verifier until it is fixed. |
 | Supply-chain attacker or wrong artifacts | T | 7 | §16 pinned hashes; `fetch-infra-wasm.sh`, `check-pins.sh`, `testnet_pins`, `verify-deployment.sh` | Packaging rule | Partial: pins are hash- and address-checked; the deployed builds are unreproduced, npm integrity is the consumer's, and five crates are pinned to unreleased commits that move them to soroban-sdk 29. |
@@ -57,8 +57,7 @@ limits; **Accepted**, inherent in the design at this revision.
 | Indexer, relay, or RPC withholds data | D | 10 | §2 | none | Accepted: availability only; nothing they return is trusted without on-chain checks. |
 | Storage expiry | D | 11 | §3.6 (archived, never reset) | none | Partial: `renew` does not extend rule records; restoring is the client's job. |
 | Spending record reaches the entry-size limit | D | 11, L6 | rule-eval's history limit | none | Accepted: about 900 spends a window; further charges fail until spends age out. |
-| A ZK proof reveals the secret | I | 12 | D14; `UltraKeccakZKFlavor` only | none | Mitigated, subject to the delta below. |
-| Unsound ZK verifier delta | E | 12 | D14 | none | Open: the delta is unaudited until the audit audit-scope.md prepares. |
+| ZK recovery on an account built before its retirement | S, E | 12 | the deployed build's own controller and adapter | none | Out of scope: this source refuses the ZK modes and calls no adapter. |
 | Allowances granted before a freeze or grant wipe stay usable | E | L2 | D1 | none | Accepted: no account code can revoke them. |
 | Replacing a capped rule resets its record | E | L3 | none | [persistent spending budgets](./DEFERRED.md#persistent-spending-budgets-across-replacements) | Accepted. |
 | Ordinary and grant signatures are not revision-bound | T | L4 | `ContextRuleNotFound` on replaced rules | [revision-bound ordinary signatures](./DEFERRED.md#revision-bound-ordinary-signatures) | Accepted. |
@@ -72,18 +71,18 @@ signature checked by the account, and every rule change is recorded by
 `DocApplied` or `GrantApplied` with the applied document. The one off-chain
 step, a guardian's out-of-band check of whose key a replacement is (§2),
 leaves no record, and nothing in the protocol depends on proving it took
-place. Information disclosure is limited to the ZK secret: documents,
-rules, attempts, and approvals are public by design, and hiding which
-accounts use ZK recovery is out of scope.
+place. No threat is listed under information disclosure either: the
+protocol handles no secret, and documents, rules, attempts, and approvals
+are public by design.
 
 ## Assets
 
 | Asset | Where it lives | If compromised |
 | --- | --- | --- |
 | Funds | The `perch-account` | Theft. |
-| Admin credentials (the signers of the account document's admin rule, `self-admin` or `any-contract`) | The owner's passkey, ed25519 or ML-DSA key, or a delegated G-account (CAP-0071) | Full owner authority under `Loss`; ordinary activity, including granting and spending, under `Protected` (adversary 1). An any-contract admin rule (the constructor's, or one a document keeps) also authorizes their signature on any contract but the account's recovery contracts directly, not only through `execute`, and never a guardian approval or token-admin function: no authority `execute` did not already give. |
+| Admin credentials (the signers of the account document's admin rule, `self-admin` or `any-contract`) | The owner's passkey, ed25519 or ML-DSA key, or a delegated G-account (CAP-0071) | Full owner authority under `Loss`; ordinary activity, including granting and spending, under `Protected` (adversary 1). An any-contract admin rule (the constructor's, or one a document keeps) also authorizes their signature on any contract but the account's recovery controller directly, not only through `execute`, and never a guardian approval or token-admin function: no authority `execute` did not already give. |
 | Grant credentials (session keys, CI keys, dApp keys) | Wherever the grantee keeps them: a browser, a CI secret, a server | Exactly what the grant's rules allow, within their caps and expiries, until the owner removes the grant or a recovery completion wipes it (adversary 2). |
-| Recovery factors | Guardians' own accounts; the ZK secret in the owner's recovery kit | A guardian quorum or the secret is the owner as far as recovery can tell (§2; adversary 3). |
+| Recovery factors | Guardians' own accounts | A guardian quorum is the owner as far as recovery can tell (§2; adversary 3). |
 | Spending records and grant records | The account's own storage (`SpendRecords`, `Grants`, `GrantTags`, `RuleSet`) | A cap is only as good as its record: lost or reset history is unspent budget (L3, adversary 11). |
 | `perch/constructorless` and `perch/verifiers` registry keys | The registries' admin and manager: one human-held key, backed up in 1Password ([DEFERRED](./DEFERRED.md#contract-admin-governance-behind-a-multisig-and-timelock)) | Which verifiers count as verified, which names resolve, the registry's own code, and, on a network where a pinned address is still empty, what lands there (adversary 6). |
 | Build-time pins | `crates/*/wasm/*.sha256`, `registry.path`, `verifiers.path`, baked into the account and factory | Which compiler, verifier, and account bytes every account built from this source trusts (adversary 7). |
@@ -129,12 +128,11 @@ accounts use ZK recovery is out of scope.
    - **Never the account's own powers.** `apply_grant` refuses
      (`GrantEscalation`) a `recovery` member, an admin rule (`self-admin`
      or `any-contract`), a rule
-     scoped to the account itself, its recovery controller, or its ZK
-     adapter or pool, and a rule naming a guardian approval or a token-admin
-     function (`mint`, `clawback`, `set_admin`, `set_authorized`).
-     `__check_auth` refuses the same calls again for any rule a grant
-     installed, so a controller or pool adopted after the grant was applied
-     is covered too. Grant rules must be contract-scoped.
+     scoped to the account itself or its recovery controller, and a rule
+     naming a guardian approval or a token-admin function (`mint`,
+     `clawback`, `set_admin`, `set_authorized`). `__check_auth` refuses the
+     same calls again for any rule a grant installed, so a controller
+     adopted after the grant was applied is covered too. Grant rules must be contract-scoped.
    - **Own funds only, for the standard token functions.** A capped rule,
      and any grant rule for `transfer`, `transfer_from`, `approve`, `burn`,
      or `burn_from`, acts only when argument 0 is the account (matched by
@@ -151,19 +149,18 @@ accounts use ZK recovery is out of scope.
      completed recovery wipes all grants (adversary 1).
    - A signed, unsubmitted transaction outlives an in-place edit of its rule
      (L4).
-3. **Colluding guardians or a ZK-secret thief.** Indistinguishable from the
-   owner's own factor (§2). Under `Loss` the owner's veto is never capped
-   (D5). `Combined` requires both factors. Every attempt waits out the delay
+3. **Colluding guardians.** Indistinguishable from the owner's own factor
+   (§2). Under `Loss` the owner's veto is never capped (D5). Every attempt
+   waits out the delay
    before it can complete, which is the owner's window to notice. A
    completion's target is derived on chain from the source and the declared
    replacement set (D6), and replaced credentials are revoked permanently
    (D7).
 4. **Griefer.** Opens attempts without evidence, submits stale evidence, or
-   replays proofs or approvals. Opening an attempt is permissionless and
-   blocks nothing until its condition is met (D2). Guardian approvals and
-   proofs bind one statement: network, account, controller, epoch, action,
-   and attempt (D13); epoch bumps kill older evidence (D10). Only a
-   completion spends a nullifier, and nothing un-spends one (D9).
+   replays approvals. Opening an attempt is permissionless and blocks
+   nothing until its condition is met (D2). Guardian approvals bind one
+   statement: network, account, controller, epoch, action, and attempt
+   (D13); epoch bumps kill older evidence (D10).
    `perch-relay` admits an approval only after an enforcing simulation of
    the whole controller call, so forged entries cannot displace a guardian's
    slot.
@@ -297,9 +294,8 @@ accounts use ZK recovery is out of scope.
      its rules; read `capabilities` first ([AGENTS.md](../AGENTS.md),
      "Generated TypeScript bindings").
 10. **Compromised indexer, relay, or RPC.** Availability only for
-    recovery: a wrong pool witness makes a proof the pool refuses, and a
-    relay can delay or drop approvals but never make the controller accept
-    one (§2). Off-chain review is different: `perch-review-core` trusts the
+    recovery: a relay can delay or drop approvals but never make the
+    controller accept one (§2). Off-chain review is different: `perch-review-core` trusts the
     snapshot it is given, so an RPC that serves stale or chosen ledger
     entries can make the sign dialog's verdict and remaining budgets wrong.
     The chain still decides.
@@ -312,13 +308,13 @@ accounts use ZK recovery is out of scope.
     but the network's 64 KiB entry limit is reached at about 900; past that
     every charge fails until spends leave the window, so a grantee with many
     small transfers can exhaust its own rule (L6).
-12. **The ZK verifier.** Proofs are Barretenberg's zero-knowledge flavor
-    (`UltraKeccakZKFlavor`). The verifier is NethermindEth's audited
-    UltraHonk verifier plus Perch's delta for that flavor. **No audit
-    covered the delta before the one audit-scope.md prepares**, and the
-    adapter still exports a raw `verify_proof` nothing in Perch calls.
-    Until the delta is audited, recovery's ZK factor rests on unaudited
-    code.
+12. **Retired ZK recovery.** ZK recovery is retired (spec §13): the doc
+    compiler refuses the ZK modes, and no contract built from this source
+    calls a ZK adapter. An account built before the retirement and enrolled
+    in a ZK mode runs its own build's controller and the deployed adapter,
+    whose verifier (NethermindEth's audited UltraHonk verifier plus Perch's
+    unaudited delta for the ZK flavor) is outside this audit
+    ([audit-scope.md](./audit-scope.md#outside-the-review-units)).
 
 ## Several account builds
 
@@ -345,7 +341,7 @@ a build-time-pinned wasm hash"). So:
   from this source have. Generated clients for the new interface are marked
   undeployed; `legacyAccount` and `legacyDocCompiler` keep the deployed ABI.
 - **Recovery generations are as before.** Each Perch redeploy puts the
-  controller, pool, and adapter at new addresses; an account calls the
+  controller at a new address; an account calls the
   controller its own document names and moves only by applying a document
   that names another, gated as a reconfiguration (§10, §16).
 
@@ -387,7 +383,7 @@ entry in [DEFERRED.md](./DEFERRED.md).
   Within the same ledger and authorized window, an owner-authorized
   `apply_doc` carrying a differently formatted spelling of the authorized
   canonical target can consume a leftover marker and run the completion's
-  revocation, nullifier, and epoch effects. The installed document is still
+  revocation and epoch effects. The installed document is still
   the authorized target. Adversary 1. Requirement: D8. Deferred:
   [completion input-byte binding](./DEFERRED.md#completion-input-byte-binding).
 - **L6. Capped rules are bounded by entry size before rule-eval's history
@@ -487,7 +483,7 @@ entry in [DEFERRED.md](./DEFERRED.md).
 - The OZ fork at `42089fc`, for the code that still links it: the
   verifiers' key handling (`webauthn::verify`), the legacy interpreter and
   spending-limit policies.
-- Perch's controller, pool, adapter, doc compiler, verifiers, and factory
+- Perch's controller, doc compiler, verifiers, and factory
   behave as their source says. None has an admin or an upgrade entry point
   (§16; the factory is constructorless and storage-free), so this is trust
   in code at a content-addressed address, not in a party.
@@ -509,4 +505,4 @@ entry in [DEFERRED.md](./DEFERRED.md).
 - A consumer's wallet, factory, relayer, and hosting (Nido's own threat
   model).
 - The deployed OZ-era accounts' behaviour (the audit of the build they run).
-- Hiding which accounts use ZK recovery (§1).
+- ZK recovery on accounts built before its retirement (adversary 12).

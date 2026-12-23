@@ -169,9 +169,9 @@ fn address_strkey_shape_matches_is_address_shape() {
     }
 }
 
-/// A recovery document whose zk-only commitment is `commitment`; everything
+/// A recovery document whose baseline `doc-hash` is `doc_hash`; everything
 /// else is a known-valid canonical value.
-fn recovery_doc_with_commitment(commitment: &str) -> Value {
+fn recovery_doc_with_baseline(doc_hash: &str) -> Value {
     json!({
         "version": 1,
         "signers": [{ "id": "admin", "verifier": VALID_C, "key": "ab" }],
@@ -179,14 +179,12 @@ fn recovery_doc_with_commitment(commitment: &str) -> Value {
         "recovery": {
             "profile": "loss",
             "mode": {
-                "type": "zk-only",
-                "adapter": "CBIRQ266AYZMRM4XFEUR4CHXLIZVHSCK7HWX674P37V4BLTREEH35OHZ",
-                "circuit-id": "21d53d237ccdb61c57f0b128d9efaf6d96b844b224c2c19a973eaf7b5ee18bbb",
-                "pool": "CDGGTZJDHAPV3S5LD36GAETRHWZ6ASCEZ5YRH7O5JOK3WXW55RRHOLL5",
-                "enrollment-id": "6f0d1c2b3a49586776859483a2b1c0dfeefdfcfbfaf9f8f7f6f5f4f3f2f1f0e1",
-                "commitment": commitment,
+                "type": "guardian-only",
+                "guardians": [VALID_G],
+                "quorum": 1,
             },
             "controller": "CC5QACNC45UM2FLTKPXD2TME7647YHUPF4PGHQBFRP26PHHDQ6LWAPBF",
+            "baseline": { "doc-hash": doc_hash },
             "replaceable": ["admin"],
             "delay-ledgers": 100,
             "expiry-ledgers": 1000,
@@ -198,36 +196,35 @@ fn recovery_doc_with_commitment(commitment: &str) -> Value {
 #[test]
 fn sha256_hex_shape_matches_the_validator() {
     let v = validator();
-    // A canonical 64-lowercase-hex commitment (well below the BN254 modulus):
-    // both accept.
-    let canonical = "0a1b2c3d4e5f60718293a4b5c6d7e8f90112233445566778899aabbccddeeff0";
+    // A 64-lowercase-hex digest: both accept.
+    let digest = "0a1b2c3d4e5f60718293a4b5c6d7e8f90112233445566778899aabbccddeeff0";
     agree(
         &v,
-        &recovery_doc_with_commitment(canonical),
+        &recovery_doc_with_baseline(digest),
         true,
-        "commitment-64-hex",
+        "doc-hash-64-hex",
     );
     // 63 chars: both reject (schema pattern, validator length).
     agree(
         &v,
-        &recovery_doc_with_commitment(&canonical[..63]),
+        &recovery_doc_with_baseline(&digest[..63]),
         false,
-        "commitment-63-hex",
+        "doc-hash-63-hex",
     );
     // 65 chars: both reject.
     agree(
         &v,
-        &recovery_doc_with_commitment(&format!("{canonical}a")),
+        &recovery_doc_with_baseline(&format!("{digest}a")),
         false,
-        "commitment-65-hex",
+        "doc-hash-65-hex",
     );
     // Uppercase hex: both reject (is_sha256_hex requires lowercase; schema
     // pattern is [0-9a-f]).
     agree(
         &v,
-        &recovery_doc_with_commitment(&canonical.to_ascii_uppercase()),
+        &recovery_doc_with_baseline(&digest.to_ascii_uppercase()),
         false,
-        "commitment-uppercase",
+        "doc-hash-uppercase",
     );
 }
 

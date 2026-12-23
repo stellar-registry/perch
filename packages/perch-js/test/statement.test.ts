@@ -12,7 +12,6 @@ import {
   replacementsHash,
   sortReplacements,
   statementDigest,
-  zkStatementFields,
   type Credential,
   type RecoveryStatement,
   type ReplacementSet,
@@ -74,17 +73,10 @@ function statement(v: Json): RecoveryStatement {
 
 describe('recovery statement parity with statement-v2.json', () => {
   for (const v of vectors.statements as Json[]) {
-    it(`${v.name}: encoding, digest, and ZK fields`, () => {
+    it(`${v.name}: encoding and digest`, () => {
       const s = statement(v);
       expect(bytesToHex(encodeStatement(s))).toBe(v.encoding);
       expect(bytesToHex(statementDigest(s))).toBe(v.digest);
-      const f = zkStatementFields(s, h(v.zk_fields.enrollment_id));
-      expect(bytesToHex(f.accountHi)).toBe(v.zk_fields.account_hi);
-      expect(bytesToHex(f.accountLo)).toBe(v.zk_fields.account_lo);
-      expect(bytesToHex(f.enrollmentHi)).toBe(v.zk_fields.enrollment_hi);
-      expect(bytesToHex(f.enrollmentLo)).toBe(v.zk_fields.enrollment_lo);
-      expect(bytesToHex(f.digestHi)).toBe(v.zk_fields.digest_hi);
-      expect(bytesToHex(f.digestLo)).toBe(v.zk_fields.digest_lo);
     });
   }
 
@@ -99,7 +91,6 @@ describe('recovery statement parity with statement-v2.json', () => {
     const r = vectors.replacements as Json;
     const set: ReplacementSet = {
       signers: r.signers.map((s: Json) => ({ signerId: s.signer_id, credential: credential(s.credential) })),
-      zkEnrollment: r.zk_enrollment && { id: h(r.zk_enrollment.id), commitment: h(r.zk_enrollment.commitment) },
     };
     expect(bytesToHex(encodeReplacementSet(set))).toBe(r.encoding);
     expect(bytesToHex(replacementsHash(set))).toBe(r.hash);

@@ -2,7 +2,6 @@
 //! what every transaction cost.
 //!
 //! ```text
-//! eval "$(scripts/zk-toolchain.sh)"
 //! npm --prefix packages/perch-relay ci && npm --prefix packages/perch-relay run build
 //! cargo run -p perch-testnet -- --manifest deployments/testnet.json \
 //!     --out deployments/testnet-exercise.json
@@ -11,9 +10,8 @@
 //! Every key is fresh for the run, derived from OS randomness that is never
 //! recorded, and funded by friendbot: the fee payer, the
 //! G-account guardians, and the passkeys (software secp256r1 keys signing
-//! real WebAuthn assertions). Accounts come from the deployed factory. Proofs
-//! are real UltraHonk proofs from the pinned nargo/bb over the deployed
-//! pool's on-chain leaves. Nothing is mocked: every transaction runs the
+//! real WebAuthn assertions). Accounts come from the deployed factory.
+//! Nothing is mocked: every transaction runs the
 //! deployed wasm under enforcing authorization, and every refusal is a
 //! simulation of the deployed wasm against live state.
 
@@ -44,8 +42,8 @@ struct Cli {
     /// Where to write the report.
     #[arg(long, default_value = "deployments/testnet-exercise.json")]
     out: std::path::PathBuf,
-    /// Run only these scenarios (comma-separated): zk-loss, combined,
-    /// zk-protected, guardian-loss, combined-loss, compromise, relay.
+    /// Run only these scenarios (comma-separated): guardian-protected,
+    /// guardian-changes, guardian-loss, compromise, relay.
     #[arg(long, value_delimiter = ',')]
     only: Vec<String>,
 }
@@ -82,15 +80,13 @@ fn main() -> Result<()> {
     let chain = Chain::new(rpc_url, passphrase, payer);
     chain.friendbot(&chain.payer.account())?;
     let stack = Stack::from_manifest(&manifest, native_asset_contract(passphrase)?)?;
-    let w = World::new(&chain, stack, run.clone(), secret);
+    let w = World::new(&chain, stack, secret);
     let started_ledger = chain.latest_ledger()?;
 
-    let all: [(&str, Scenario); 7] = [
-        ("zk-loss", scenarios::zk_lost_key),
-        ("combined", scenarios::combined_protected),
-        ("zk-protected", scenarios::zk_protected_changes),
+    let all: [(&str, Scenario); 5] = [
+        ("guardian-protected", scenarios::guardian_protected),
+        ("guardian-changes", scenarios::guardian_protected_changes),
         ("guardian-loss", scenarios::guardian_loss),
-        ("combined-loss", scenarios::combined_loss),
         ("compromise", scenarios::guardian_protected_compromise),
         ("relay", scenarios::relayed_delegated_guardian),
     ];
@@ -105,12 +101,6 @@ fn main() -> Result<()> {
         }
     }
 
-    let proving: Vec<_> = w
-        .proving
-        .borrow()
-        .iter()
-        .map(|(x, p, rss)| serde_json::json!({"execute_ms": x, "prove_ms": p, "peak_rss_bytes": rss}))
-        .collect();
     let accounts: Vec<_> = w
         .accounts
         .borrow()
@@ -137,7 +127,6 @@ fn main() -> Result<()> {
             "source": "stellar network settings, testnet, 2026-10-03 (protocol 29)",
         },
         "accounts": accounts,
-        "native_proving": proving,
         "failures": failures,
         "steps": *chain.steps.borrow(),
     });

@@ -18,7 +18,7 @@ path = "src/bin/fixtures.rs"
 # permutation natively, so witnesses are computed by the exact code the
 # contracts run on-chain rather than a second Poseidon2 implementation.
 soroban-sdk = { workspace = true, features = ["testutils"] }
-perch-recovery-interface = { version = "0.1.0", path = "../perch-recovery-interface" }
+perch-recovery-interface = { version = "0.1.0", path = "../perch-recovery-interface", features = ["zk"] }
 perch-zk-primitives = { version = "0.1.0", path = "../perch-zk-primitives" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

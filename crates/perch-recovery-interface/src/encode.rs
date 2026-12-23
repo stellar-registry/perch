@@ -1,7 +1,7 @@
-//! Fixed-width address encoding shared by the statement, credential, and ZK
-//! projections. Derived from `Address::to_xdr` (no `hazmat-address` feature
+//! Fixed-width address encoding shared by the statement and credential
+//! encodings. Derived from `Address::to_xdr` (no `hazmat-address` feature
 //! needed), and specified byte-for-byte in `docs/recovery/statement.md` so a
-//! TypeScript or Noir implementation can reproduce it without an XDR library.
+//! TypeScript implementation can reproduce it without an XDR library.
 
 use soroban_sdk::{xdr::ToXdr, Address, Env};
 

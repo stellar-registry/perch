@@ -11,26 +11,20 @@ it relies on (`crates/perch-smart-account`).
 | --- | --- | --- |
 | §3.1 schema, §3.2 `config_hash` | `perch-ir` (`doc.rs`, `parse.rs`, `canon.rs::recovery_canonical_json`, `validate.rs`); `perch-doc-compiler::to_compiled_recovery` | `crates/perch-ir/tests/recovery.rs`; `crates/integration-tests/tests/config_hash.rs`; Lean T7/T8 and `drt` ([`formal-verification-impact.md`](formal-verification-impact.md)); `fuzz/fuzz_targets/recovery_canonical_roundtrip.rs` |
 | §3.2 per-rule hash | `perch_ir::{rule_canonical_json, rule_hash}`; `perch_compile::rule_hash_onchain`; `perch_recovery_interface::fragment::rule_hash`; perch-js `ruleHash`, `configHash` | `crates/perch-ir/tests/rule_hash.rs`, `fragment_hashes.rs`, `packages/perch-js/test/fragment.test.ts` |
-| §3.3 epoch, §5 evidence, §6 state machine, §10 `rcv_sync`, §11 nullifiers, §12 `rcv_upgrade` | `crates/perch-recovery/src/contract.rs` | `crates/integration-tests/tests/recovery.rs` |
-| §3.4 enrollment ids, §8 revocation, §9 freeze, §12 upgrades, §15 reserved names, `execute`, `applied_doc` | `crates/perch-smart-account/src/lib.rs` | `recovery.rs`, `account_capabilities.rs` |
+| §3.3 epoch, §5 evidence, §6 state machine, §10 `rcv_sync`, §12 `rcv_upgrade` | `crates/perch-recovery/src/contract.rs` | `crates/integration-tests/tests/recovery.rs` |
+| §8 revocation, §9 freeze, §12 upgrades, §15 reserved names, `execute`, `applied_doc` | `crates/perch-smart-account/src/lib.rs` | `recovery.rs`, `account_capabilities.rs` |
 | §7 permitted changes | `perch_ir::recovery::derive_target`; `PerchDocCompiler::derive_target` | `crates/perch-ir/tests/recovery.rs`, `recovery.rs` |
 | §7.5 delta apply | `crates/perch-smart-account/src/rules.rs` (`desired`, `reconcile`) | [below](#delta-apply-tests) |
 | §7.5 document caps | `perch_doc_compiler::{MAX_DOC_SIGNERS, MAX_DOC_RULES, MAX_DOC_CANONICAL_BYTES, MAX_RULE_NAME_BYTES}` | `doc_caps.rs`; `release_stack.rs` `worst_case_*` |
-| §13 ZK adapter, §14 membership pool | `crates/perch-zk-adapter`, `crates/perch-zk-pool` | [`docs/zk/README.md`](../zk/README.md#what-is-tested-and-how) |
 | §15 revision binding and the consumer interface: the `revision`/`configuration`/`document`/`capabilities` views, `apply_doc`'s `expected_revision`; the compiler's `limits`/`capabilities` | `PerchSmartAccount::{apply_doc, revision, configuration, document, capabilities}`, `apply` and `execute_upgrade` (`advance_revision`); `PerchDocCompiler::{limits, capabilities}` | `revision.rs`; `auth_vectors.rs` (signing digest and `AuthPayload` vectors for perch-js) |
 
 Every test in `recovery.rs` and `account_capabilities.rs` runs under
 enforcing authorization (`set_auths` with hand-built entries, see
 `tests/support/mod.rs`), so the account's real `__check_auth`, OZ rule
-selection, and the controller's `enforce` all run. The one exception is
-`the_controller_itself_refuses_a_zk_factor_changed_in_place`, which mocks
-the authorization of a plain address standing in for a non-Perch account
-that calls `rcv_sync` directly. The world uses the real account, compiler,
-interpreter, controller, and membership pool. Keys and guardians are
-stand-in custom accounts. The ZK adapter is a mock that accepts only a
-proof bound to the exact statement digest, enrollment id, and nullifier,
-against a root the enrolled pool knows. Flows with real proofs on the
-release wasm are in `release_stack.rs` ([`budgets.md`](budgets.md)).
+selection, and the controller's `enforce` all run. The world uses the real
+account, compiler, interpreter, and controller. Keys and guardians are
+stand-in custom accounts. Flows on the release wasm, with real passkeys,
+are in `release_stack.rs` ([`budgets.md`](budgets.md)).
 
 ## Spec requirements, code, and tests
 
@@ -48,20 +42,19 @@ is named.
 | Two-digest target binding: `target_doc_hash` and `target_bytes_hash` from one `derive_target`; `enforce` checks the bytes, `rcv_sync` the identity | [§6.3](spec.md#63-transitions) T1, T5 | controller `begin_*`, `enforce`, `rcv_sync` | `target_binding.rs`, `completion_must_submit_exactly_the_target_inside_its_window` |
 | Completion marker: temporary, bound to `(attempt_id, target_doc_hash, ledger)`; a marker left by an unexecuted sub-invocation is ignored | [§6.3](spec.md#63-transitions) T5 | controller `enforce`, `rcv_sync` (`CompletionMarker`) | `a_marker_left_by_an_unexecuted_sub_invocation_is_ignored` |
 | Invoker-only hooks: reserved names refused in `__check_auth` and `execute`; the controller's configuration written only by `rcv_sync` | [§15](spec.md#15-invoker-only-hooks-and-other-authorization-paths), D12 | account `check_auth`, `execute`; `perch_recovery_interface::account::is_reserved_invoker_only` | `hooks_are_unreachable_except_from_the_accounts_own_flows`, `account_capabilities.rs::execute_calls_as_the_account_and_refuses_invoker_only_hooks` |
-| Rules may be scoped to the account's own controller (so it can act as a guardian there), not to its own ZK adapter or pool; a controller-scoped rule reaches only guardian approvals (I1–I3) | [§15](spec.md#15-invoker-only-hooks-and-other-authorization-paths) | doc compiler validation; reserved-name guard | `a_controller_scoped_rule_reaches_no_reserved_controller_entry_point`, `a_perch_account_guards_another_at_its_own_controller_until_it_is_frozen` |
-| The controller re-checks timing, quorum range, and the account not among its own guardians (`InvalidConfiguration`), the §3.4 factor rule (`RecoveryError::ZkFactorChangedInPlace`), and the circuit id and depth, because any contract can call `rcv_sync` for itself | [§3.1](spec.md#31-schema), [§3.4](spec.md#34-enrollment-ids), [§15](spec.md#15-invoker-only-hooks-and-other-authorization-paths) | controller `check_config`, `check_zk_wiring` | `an_account_cannot_be_its_own_guardian`, `the_controller_itself_refuses_a_zk_factor_changed_in_place`, `zk_enrollments_are_fresh_wired_and_never_changed_in_place` |
-| The account refuses a reused enrollment id (`EnrollmentReused`) and a ZK factor changed in place (`PerchAccountError::ZkFactorChangedInPlace`) before any rule changes | [§3.4](spec.md#34-enrollment-ids) | account `apply` | `a_recovery_cannot_rotate_to_an_enrollment_id_the_account_used`, `zk_enrollments_are_fresh_wired_and_never_changed_in_place` |
-| Nullifiers: one per `(account, enrollment)`, spent per account (`Spent{X}`), only by a completion; never reserved or released | [§11](spec.md#11-nullifiers), D9 | controller `verify_zk`, the completion branch of `rcv_sync`; `RecoveryStorage::nullifier` | `nullifiers_are_never_reserved_or_released`, `a_zk_completion_spends_the_nullifier_and_installs_the_declared_enrollment`, `one_accounts_completion_never_spends_anothers_nullifier` |
+| Rules may be scoped to the account's own controller (so it can act as a guardian there); a controller-scoped rule reaches only guardian approvals (I1–I3) | [§15](spec.md#15-invoker-only-hooks-and-other-authorization-paths) | reserved-name guard | `a_controller_scoped_rule_reaches_no_reserved_controller_entry_point`, `a_perch_account_guards_another_at_its_own_controller_until_it_is_frozen` |
+| The controller re-checks timing, quorum range, and the account not among its own guardians (`InvalidConfiguration`), because any contract can call `rcv_sync` for itself | [§3.1](spec.md#31-schema), [§15](spec.md#15-invoker-only-hooks-and-other-authorization-paths) | controller `check_config` | `an_account_cannot_be_its_own_guardian` |
+| The retired ZK modes are refused | [§3.1](spec.md#31-schema), [§13](spec.md#13-zk-adapter-boundary-retired) | `perch-ir` parsing | `crates/perch-ir/tests/recovery.rs::retired_zk_modes_are_refused` |
 | Rotating a key is not a reconfiguration (`config_hash` over the recovery text); a completion is recognized by its marker | [§3.2](spec.md#32-configuration-identity), [§10](spec.md#10-completion-versus-reconfiguration), D8 | doc compiler `config_hash`; controller `rcv_sync` | `rotating_a_key_is_not_a_reconfiguration` |
 | Epoch: every configuration change and completion kills earlier attempts and evidence; removal clears the configuration and the authorized attempt | [§3.3](spec.md#33-epoch), D10 | controller `rcv_sync`, `bump_epoch` | `every_configuration_change_kills_earlier_attempts_and_evidence` |
 | `max-cancels` is a lifetime count per controller and account, kept across removal and re-enrollment | [§6.3](spec.md#63-transitions) T6, D5 | controller `RecoveryStorage::cancels` | `evidence_cancellation_counts_toward_max_cancels_only_for_authorized_attempts`, `the_cancellation_count_survives_removal_and_re_enrollment_at_the_same_controller` |
-| `Protected` reconfiguration and its recorded evidence | [§5](spec.md#5-evidence-requirements), [§10](spec.md#10-completion-versus-reconfiguration), D4 | controller `approve_change`, `submit_zk_change`, `rcv_sync` | `protected_reconfiguration_needs_the_currently_enrolled_condition`, `protected_zk_reconfiguration_is_its_own_proven_action`, `approvals_cannot_outlive_the_enrolled_window` |
+| `Protected` reconfiguration and its recorded evidence | [§5](spec.md#5-evidence-requirements), [§10](spec.md#10-completion-versus-reconfiguration), D4 | controller `approve_change`, `rcv_sync` | `protected_reconfiguration_needs_the_currently_enrolled_condition`, `approvals_cannot_outlive_the_enrolled_window` |
 | Revocation: fingerprints over canonicalized keys (`batch_canonicalize_key`); a completion revokes the union of the replaced and the removed credentials; T1 refuses a target that keeps a replaced credential | [§7.1](spec.md#71-derivation), [§7.3](spec.md#73-replacement-rules), [§8](spec.md#8-revocation), D7 | doc compiler fingerprints, `derive_target`; account `complete_recovery` (`credential::revocations`) | `guardian_lost_key_recovery_installs_the_derived_target_and_revokes_the_old_key`, `swapping_credentials_between_slots_is_refused`, `replacement_sets_follow_the_permitted_change_rules`, `a_replaced_baseline_credential_never_returns` |
 | Baselines and compromise recovery | [§3.5](spec.md#35-baselines), [§7.2](spec.md#72-sources) | controller `publish_baseline`, `begin_compromise` | `compromise_restores_the_baseline_and_revokes_everything_added_since`, `an_old_baseline_cannot_restore_a_revoked_credential` |
 | Upgrades: delay, `Protected` condition over the exact Wasm, the recovery generation (account instance storage) making a queued request stale, a completion clearing it | [§12](spec.md#12-account-upgrades), D11 | account `schedule_upgrade`, `execute_upgrade`, `cancel_upgrade`; controller `rcv_upgrade` | `account_capabilities.rs`: `an_upgrade_waits_out_the_delay_then_replaces_the_code`, `cancelling_or_rescheduling_drops_the_pending_upgrade`, `any_recovery_transition_makes_a_queued_upgrade_stale`, `a_stale_upgrade_is_refused_without_being_cleared`, `a_completed_recovery_clears_the_pending_upgrade`, `enrolling_and_removing_recovery_stales_an_unenrolled_upgrade`, `a_controller_switch_and_an_executed_upgrade_advance_the_generation`, `upgrades_are_blocked_while_an_attempt_is_authorized`, `protected_upgrades_need_the_condition_over_the_exact_wasm` |
 | Bounded completion cost: the delta apply and the document caps | [§7.5](spec.md#75-bounded-completion-cost) | [Delta apply](#delta-apply-spec-75) below | [Delta apply tests](#delta-apply-tests); `release_stack.rs` `worst_case_*` ([`budgets.md`](budgets.md#document-caps)) |
 | Configuration revision and `expected_revision`; ordinary signatures bind rule ids, not a revision | [§15](spec.md#15-invoker-only-hooks-and-other-authorization-paths) "Revision binding" | account `advance_revision` (instance storage), `apply` | `revision.rs` |
-| Storage lifetime and renewal | [§3.6](spec.md#36-storage-lifetime) | controller `renew`, `renew_nullifier`; account `renew(fingerprints, enrollment_ids)`; pool `renew_*` | pool: `renew_extends_every_entry_a_witness_needs`; the controller's and the account's `renew` are not pinned by a test |
+| Storage lifetime and renewal | [§3.6](spec.md#36-storage-lifetime) | controller `renew`; account `renew(fingerprints)` | the controller's and the account's `renew` are not pinned by a test |
 
 ## Implementation notes
 
@@ -101,9 +94,9 @@ What the spec leaves to the implementation, or what only its tests show.
   at one ledger. A completion may carry `expected_revision` too: the
   controller's `enforce` reads only argument 0. `StaleRevision` is the last
   code of the account's error enum.
-- **Account renewal.** Each revoked fingerprint and each enrolled id is its
-  own persistent entry, so the account's `renew` takes the fingerprints and
-  enrollment ids to extend; it also extends the instance, the applied
+- **Account renewal.** Each revoked fingerprint is its own persistent
+  entry, so the account's `renew` takes the fingerprints to extend; it also
+  extends the instance, the applied
   document, and its fingerprints. It does not extend the installed-rule
   records or OZ's context-rule, signer, and policy entries (spec §3.6).
 - **`execute`** returns the called function's value.
@@ -251,8 +244,7 @@ oracle and accounting properties, 32 for the algebra properties).
 
 ## Not covered here
 
-- Real proofs and the release circuit: [`docs/zk/`](../zk/README.md).
-  Resource measurements: [`budgets.md`](budgets.md).
+- Resource measurements: [`budgets.md`](budgets.md).
 - Registry publication, the release pipeline, and the testnet deployment:
   [`docs/deploy/`](../deploy/README.md).
 - Wallet integration: Nido.

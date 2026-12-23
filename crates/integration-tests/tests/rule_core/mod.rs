@@ -7,7 +7,7 @@
 //! document as a Perch document, applies it with the account's real
 //! `apply_doc` (the doc compiler at its pinned address, the rule-eval
 //! lowering and the delta reconcile, and, for a document with recovery, the
-//! support module's real controller and pool), and then drives every
+//! support module's real controller), and then drives every
 //! authorization through the account's real `__check_auth` under enforcing
 //! authorization:
 //!
@@ -75,7 +75,7 @@ use perch_ed25519_verifier::PerchEd25519Verifier;
 use perch_ir::{
     AddressEqPred, AllPrincipals, ArgConstraint, ArgPred, CapConstraint, GuardianSet, IsSelfPred,
     PolicyDoc, Principals, RecoveryConfig, RecoveryMode, RecoveryProfile, Rule, Scope, SignerDecl,
-    SignerMethod, StringInPred, StringPrefixPred, ThresholdPrincipals, U32EqPred, ZkFactor,
+    SignerMethod, StringInPred, StringPrefixPred, ThresholdPrincipals, U32EqPred,
 };
 use perch_program::Op;
 use perch_testkit::{auth_digest, FIXTURE_NETWORK};
@@ -106,6 +106,8 @@ use soroban_sdk::{
 
 use crate::support::{self, Key, Opts, World};
 use perch_account::PerchAccountError;
+
+pub mod traces;
 
 // ---------------------------------------------------------------------------
 // Where the vectors are
@@ -291,11 +293,9 @@ impl<'w> Lab<'w> {
             if id == account_abs {
                 return Err(format!("{} is the account and a {role}", hex::encode(&id)));
             }
-            // A trace may call a recovery contract (to show the any-contract
-            // admin rule refuses it): the call goes to that contract.
-            if role == "called contract"
-                && matches!(roles.get(&id), Some(&("controller" | "adapter" | "pool")))
-            {
+            // A trace may call the recovery controller (to show the
+            // any-contract admin rule refuses it): the call goes to it.
+            if role == "called contract" && roles.get(&id) == Some(&"controller") {
                 return Ok(());
             }
             match roles.insert(id.clone(), role) {
@@ -309,11 +309,12 @@ impl<'w> Lab<'w> {
         let admin = t.scoped.as_ref().map(|s| &s.admin);
         for d in std::iter::once(&t.document).chain(admin) {
             if let Some(r) = &d.recovery {
-                note(unhex(&r.controller), "controller")?;
-                if let Some(z) = &r.zk {
-                    note(unhex(&z.adapter), "adapter")?;
-                    note(unhex(&z.pool), "pool")?;
+                if r.zk.is_some() {
+                    return Err("a ZK factor, which Perch's recovery has not \
+                                (`traces::load` projects it away)"
+                        .into());
                 }
+                note(unhex(&r.controller), "controller")?;
             }
         }
         let signers = t
@@ -349,8 +350,6 @@ impl<'w> Lab<'w> {
         for (id, role) in roles {
             let a = match role {
                 "controller" => w.controller.clone(),
-                "adapter" => w.adapter.clone(),
-                "pool" => w.pool.clone(),
                 // Where `perch/verifiers` deploys one, named, as an account
                 // document's must be.
                 "verifier" => perch_testkit::verifiers::deploy_auto(e, PerchEd25519Verifier),
@@ -457,9 +456,9 @@ impl<'w> Lab<'w> {
     }
 
     /// The trace's document as a Perch document: signer ids `s<i>`, rule
-    /// names `r<i>`. Its recovery member, if any, names the world's real
-    /// controller (and, for ZK, its adapter and pool); its other fields,
-    /// which the trace does not carry, are the support module's defaults.
+    /// names `r<i>`. Its recovery member, if any, is guardian-only and names
+    /// the world's real controller; its other fields, which the trace does
+    /// not carry, are the support module's defaults.
     fn doc(&mut self, d: &JsonDoc) -> Result<PolicyDoc, String> {
         let mut ids: BTreeMap<String, String> = BTreeMap::new();
         let mut signers = vec![];
@@ -563,22 +562,10 @@ impl<'w> Lab<'w> {
             None => None,
             Some(r) => {
                 let w = self.w;
-                let mode = match &r.zk {
-                    None => RecoveryMode::GuardianOnly(GuardianSet {
-                        guardians: w.guardians.iter().map(support::strkey).collect(),
-                        quorum: 2,
-                    }),
-                    Some(_) => {
-                        let z = support::enrollment(&w.env, 1);
-                        RecoveryMode::ZkOnly(ZkFactor {
-                            adapter: support::strkey(&w.adapter),
-                            circuit_id: hex::encode(support::CIRCUIT),
-                            pool: support::strkey(&w.pool),
-                            enrollment_id: support::hex32(&z.id),
-                            commitment: support::hex32(&z.commitment),
-                        })
-                    }
-                };
+                let mode = RecoveryMode::GuardianOnly(GuardianSet {
+                    guardians: w.guardians.iter().map(support::strkey).collect(),
+                    quorum: 2,
+                });
                 Some(RecoveryConfig {
                     profile: RecoveryProfile::Loss,
                     mode,
@@ -677,7 +664,7 @@ impl<'w> Lab<'w> {
     /// grant document is refused for.
     fn grant_predecessor(&mut self, t: &Trace) -> PolicyDoc {
         let w = self.w;
-        let excluded = [&w.account, &w.controller, &w.adapter, &w.pool];
+        let excluded = [&w.account, &w.controller];
         let mut p = self.predecessor(t);
         p.rules.retain(|r| r.name != "admin");
         for r in &mut p.rules {
@@ -1032,18 +1019,12 @@ pub fn run_with(t: &Trace, start: Start, observe: &mut dyn FnMut(Seen<'_>)) -> R
         },
     )
     .map_err(|x| format!("perch_compile::compile refuses: {x:?}"))?;
-    // An any-contract rule's recovery contracts, in rule-core's order: the
-    // controller, then the ZK adapter and pool.
+    // An any-contract rule's recovery contract: the controller.
     let excluded: Vec<Vec<u8>> = t
         .document
         .recovery
         .iter()
-        .flat_map(|r| {
-            std::iter::once(unhex(&r.controller)).chain(
-                r.zk.iter()
-                    .flat_map(|z| [unhex(&z.adapter), unhex(&z.pool)]),
-            )
-        })
+        .map(|r| unhex(&r.controller))
         .collect();
     let mut lowered: Vec<ERule> = plan
         .rules
@@ -1367,12 +1348,12 @@ pub fn run_with(t: &Trace, start: Start, observe: &mut dyn FnMut(Seen<'_>)) -> R
             root_invocation: root,
         };
         let before = account_entries(&e, &w.account);
-        // A root on a recovery contract has no stand-in entry point to call:
-        // the world's controller, adapter and pool are the real contracts.
+        // A root on the recovery controller has no stand-in entry point to
+        // call: the world's controller is the real contract.
         // The account's `__check_auth` is handed the entry's payload, its
         // signature and the batch directly instead, a delegated signer's own
         // authorization mocked, so only the account's decision can refuse.
-        if [&w.controller, &w.adapter, &w.pool].contains(&&first.contract) {
+        if first.contract == w.controller {
             e.mock_all_auths_allowing_non_root_auth();
             let outcome = e.try_invoke_contract_check_auth::<soroban_sdk::Error>(
                 &w.account,

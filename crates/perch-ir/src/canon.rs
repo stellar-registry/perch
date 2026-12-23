@@ -30,7 +30,7 @@
 
 use crate::doc::{
     ArgPred, CapConstraint, GuardianSet, PolicyDoc, Principals, RecoveryConfig, RecoveryMode,
-    RecoveryProfile, Rule, Scope, SignerDecl, SignerMethod, ZkFactor,
+    RecoveryProfile, Rule, Scope, SignerDecl, SignerMethod,
 };
 #[cfg(not(feature = "std"))]
 use alloc::{
@@ -195,17 +195,6 @@ fn recovery_mode_to_cv(mode: &RecoveryMode) -> Cv<'_> {
             push_guardian_fields(&mut o, g);
             Cv::Obj(o)
         }
-        RecoveryMode::ZkOnly(z) => {
-            let mut o = vec![("type", Cv::Str("zk-only"))];
-            push_zk_fields(&mut o, z);
-            Cv::Obj(o)
-        }
-        RecoveryMode::Combined(g, z) => {
-            let mut o = vec![("type", Cv::Str("combined"))];
-            push_guardian_fields(&mut o, g);
-            push_zk_fields(&mut o, z);
-            Cv::Obj(o)
-        }
     }
 }
 
@@ -215,14 +204,6 @@ fn push_guardian_fields<'a>(o: &mut Vec<(&'static str, Cv<'a>)>, g: &'a Guardian
         Cv::Arr(g.guardians.iter().map(|s| Cv::Str(s)).collect()),
     ));
     o.push(("quorum", Cv::U32(g.quorum)));
-}
-
-fn push_zk_fields<'a>(o: &mut Vec<(&'static str, Cv<'a>)>, z: &'a ZkFactor) {
-    o.push(("adapter", Cv::Str(&z.adapter)));
-    o.push(("circuit-id", Cv::Str(&z.circuit_id)));
-    o.push(("pool", Cv::Str(&z.pool)));
-    o.push(("enrollment-id", Cv::Str(&z.enrollment_id)));
-    o.push(("commitment", Cv::Str(&z.commitment)));
 }
 
 fn signer_to_cv(s: &SignerDecl) -> Cv<'_> {

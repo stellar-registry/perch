@@ -8,16 +8,11 @@
 //!
 //! The contracts are the real ones (`PerchAccount`, the doc compiler and
 //! interpreter at their pinned content addresses, the `PerchRecovery`
-//! controller, the membership pool), except:
-//!
-//! - the owner's key and the guardians are [`Key`] stand-ins: custom
-//!   accounts whose `__check_auth` approves until [`Key::deny`] is called.
-//!   The owner signs as `Signer::Delegated(owner)`, so the account's own
-//!   `__check_auth` and its rule selection run exactly as on-chain;
-//! - the ZK adapter is [`MockAdapter`], which accepts a proof only if it is
-//!   [`mock_proof`] of the exact statement digest, enrollment id, and
-//!   nullifier, against a root the enrolled pool knows. Real proofs are the
-//!   integration layer's job; this boundary is the adapter interface.
+//! controller), except that the owner's key and the guardians are [`Key`]
+//! stand-ins: custom accounts whose `__check_auth` approves until
+//! [`Key::deny`] is called. The owner signs as `Signer::Delegated(owner)`,
+//! so the account's own `__check_auth` and its rule selection run exactly as
+//! on-chain.
 #![allow(dead_code)]
 
 extern crate std;
@@ -28,15 +23,11 @@ use perch_account::{PerchAccount, PerchAccountClient};
 use perch_doc_compiler::{PerchDocCompiler, PerchDocCompilerClient};
 use perch_interpreter::PerchInterpreter;
 use perch_recovery::{EvidenceDomain, PerchRecovery, PerchRecoveryClient};
-use perch_recovery_interface::credential::{Credential, Replacement, ReplacementSet, ZkEnrollment};
-use perch_recovery_interface::zk::{
-    is_canonical_field, MembershipPoolClient, ZkAdapterError, ZkBinding, ZkEvidence,
-};
+use perch_recovery_interface::credential::{Credential, Replacement, ReplacementSet};
 use perch_recovery_interface::{RecoveryAction, RecoveryStatement, StatementSubject};
 use perch_smart_account::infra;
 use perch_spending_limit::PerchSpendingLimit;
 use perch_testkit::FIXTURE_NETWORK;
-use perch_zk_pool::{PerchZkPool, PerchZkPoolClient};
 use soroban_sdk::auth::{Context, CustomAccountInterface};
 use soroban_sdk::crypto::Hash;
 use soroban_sdk::testutils::Ledger as _;
@@ -147,86 +138,6 @@ impl FailingController {
     }
 }
 
-/// The mock adapter's circuit id.
-pub const CIRCUIT: [u8; 32] = [0xc1; 32];
-
-/// A ZK adapter that accepts exactly [`mock_proof`] of the statement it is
-/// handed, and only against a root the binding's pool knows.
-#[contract]
-pub struct MockAdapter;
-
-#[contractimpl]
-impl MockAdapter {
-    pub fn circuit_id(e: Env) -> BytesN<32> {
-        BytesN::from_array(&e, &CIRCUIT)
-    }
-
-    pub fn tree_depth(_e: Env) -> u32 {
-        perch_zk_pool::TREE_DEPTH
-    }
-
-    pub fn verify(
-        e: Env,
-        statement: RecoveryStatement,
-        binding: ZkBinding,
-        evidence: ZkEvidence,
-    ) -> Result<(), ZkAdapterError> {
-        if binding.circuit_id != BytesN::from_array(&e, &CIRCUIT) {
-            return Err(ZkAdapterError::CircuitMismatch);
-        }
-        if !is_canonical_field(&evidence.root.to_array())
-            || !is_canonical_field(&evidence.nullifier.to_array())
-        {
-            return Err(ZkAdapterError::NonCanonicalField);
-        }
-        if !MembershipPoolClient::new(&e, &binding.pool)
-            .is_known_root(&evidence.tree_id, &evidence.root)
-        {
-            return Err(ZkAdapterError::UnknownRoot);
-        }
-        let digest = statement
-            .digest(&e)
-            .map_err(|_| ZkAdapterError::InvalidStatement)?;
-        if evidence.proof != mock_proof(&e, &digest, &binding.enrollment_id, &evidence.nullifier) {
-            return Err(ZkAdapterError::ProofRejected);
-        }
-        Ok(())
-    }
-}
-
-/// The only proof [`MockAdapter`] accepts for a statement digest.
-pub fn mock_proof(
-    e: &Env,
-    digest: &BytesN<32>,
-    enrollment_id: &BytesN<32>,
-    nullifier: &BytesN<32>,
-) -> Bytes {
-    let mut pre = Bytes::from_slice(e, b"mock-proof");
-    pre.extend_from_array(&digest.to_array());
-    pre.extend_from_array(&enrollment_id.to_array());
-    pre.extend_from_array(&nullifier.to_array());
-    e.crypto().sha256(&pre).to_bytes().into()
-}
-
-/// A credential's nullifier stand-in: one per enrollment, canonical.
-pub fn nullifier(e: &Env, enrollment_id: &BytesN<32>) -> BytesN<32> {
-    let mut pre = Bytes::from_slice(e, b"nullifier");
-    pre.extend_from_array(&enrollment_id.to_array());
-    let mut out = e.crypto().sha256(&pre).to_array();
-    out[0] = 0;
-    BytesN::from_array(e, &out)
-}
-
-/// A fresh enrollment: id `[n; 32]`, a canonical commitment.
-pub fn enrollment(e: &Env, n: u8) -> ZkEnrollment {
-    let mut commitment = [n; 32];
-    commitment[0] = 0x01;
-    ZkEnrollment {
-        id: BytesN::from_array(e, &[n; 32]),
-        commitment: BytesN::from_array(e, &commitment),
-    }
-}
-
 // ---------------------------------------------------------------------------
 // Documents
 // ---------------------------------------------------------------------------
@@ -237,11 +148,10 @@ pub fn hex32(b: &BytesN<32>) -> String {
     hex::encode(b.to_array())
 }
 
+/// The recovery mode a test document enrolls: a guardian quorum.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
     Guardian,
-    Zk,
-    Combined,
 }
 
 /// What a test document enrolls.
@@ -249,11 +159,9 @@ pub enum Mode {
 pub struct Recovery {
     pub profile: &'static str,
     pub mode: Mode,
-    /// Guardian quorum (guardian modes; the guardian set is the world's).
+    /// Guardian quorum (the guardian set is the world's).
     pub quorum: u32,
     pub controller: Address,
-    pub adapter: Address,
-    pub enrollment: Option<ZkEnrollment>,
     pub baseline: Option<BytesN<32>>,
     pub replaceable: std::vec::Vec<&'static str>,
     pub delay: u32,
@@ -326,24 +234,8 @@ impl Recovery {
             guardians.join(","),
             self.quorum
         );
-        let zk_fields = || {
-            let z = self
-                .enrollment
-                .as_ref()
-                .expect("zk mode needs an enrollment");
-            format!(
-                r#""adapter":"{}","circuit-id":"{}","pool":"{}","enrollment-id":"{}","commitment":"{}""#,
-                strkey(&self.adapter),
-                hex::encode(CIRCUIT),
-                strkey(&w.pool),
-                hex32(&z.id),
-                hex32(&z.commitment)
-            )
-        };
         let mode = match self.mode {
             Mode::Guardian => format!(r#"{{"type":"guardian-only",{guardian_fields}}}"#),
-            Mode::Zk => format!(r#"{{"type":"zk-only",{}}}"#, zk_fields()),
-            Mode::Combined => format!(r#"{{"type":"combined",{guardian_fields},{}}}"#, zk_fields()),
         };
         let baseline = self
             .baseline
@@ -383,8 +275,6 @@ pub struct World {
     /// A second, replaceable signer of every default document.
     pub device: Address,
     pub controller: Address,
-    pub adapter: Address,
-    pub pool: Address,
     pub compiler: Address,
     pub target: Address,
     pub guardians: std::vec::Vec<Address>,
@@ -522,8 +412,16 @@ pub fn world_with(opts: Opts) -> World {
         Some(wasm) => register!(wasm, ()),
         None => register!(PerchRecovery, ()),
     };
-    let adapter = register!(MockAdapter, ());
-    let pool = register!(PerchZkPool, ());
+    // The next two addresses held the retired ZK adapter and pool; skipping
+    // them keeps every later address, and the corpora naming them,
+    // unchanged.
+    match &fixed {
+        Some(n) => n.set(n.get() + 2),
+        None => {
+            <Address as soroban_sdk::testutils::Address>::generate(&env);
+            <Address as soroban_sdk::testutils::Address>::generate(&env);
+        }
+    }
     let target = register!(Target, ());
     let admin = vec![&env, Signer::Delegated(owner.clone())];
     let account = match (opts.oracle, opts.account_wasm) {
@@ -540,8 +438,6 @@ pub fn world_with(opts: Opts) -> World {
         owner,
         device,
         controller,
-        adapter,
-        pool,
         compiler,
         target,
         guardians,
@@ -563,10 +459,6 @@ impl World {
         PerchDocCompilerClient::new(&self.env, &self.compiler)
     }
 
-    pub fn pool_client(&self) -> PerchZkPoolClient<'_> {
-        PerchZkPoolClient::new(&self.env, &self.pool)
-    }
-
     pub fn ledger(&self) -> u32 {
         self.env.ledger().sequence()
     }
@@ -582,8 +474,6 @@ impl World {
             mode,
             quorum: 2,
             controller: self.controller.clone(),
-            adapter: self.adapter.clone(),
-            enrollment: (mode != Mode::Guardian).then(|| enrollment(&self.env, 1)),
             baseline: None,
             replaceable: std::vec!["owner"],
             delay: DELAY,
@@ -969,8 +859,8 @@ impl World {
 
     // --- recovery helpers --------------------------------------------------
 
-    /// Replace `owner` with a fresh [`Key`]; with `zk` a fresh enrollment.
-    pub fn replacements(&self, new_owner: &Address, zk: Option<ZkEnrollment>) -> ReplacementSet {
+    /// Replace `owner` with a fresh [`Key`].
+    pub fn replacements(&self, new_owner: &Address) -> ReplacementSet {
         ReplacementSet {
             signers: vec![
                 &self.env,
@@ -979,10 +869,6 @@ impl World {
                     credential: Credential::Delegated(new_owner.clone()),
                 },
             ],
-            zk_enrollment: match zk {
-                Some(z) => vec![&self.env, z],
-                None => Vec::new(&self.env),
-            },
         }
     }
 
@@ -1029,35 +915,6 @@ impl World {
     pub fn guardian(&self, guardian: usize, attempt: u64, domain: EvidenceDomain) {
         self.try_guardian(guardian, attempt, domain)
             .expect("guardian evidence");
-    }
-
-    /// A proof for `statement` from the credential `enrollment_id` of this
-    /// account, against that leaf's tree's current root.
-    pub fn proof(&self, statement: &RecoveryStatement, enrollment_id: &BytesN<32>) -> ZkEvidence {
-        let pool = self.pool_client();
-        let at = pool
-            .enrollment(&self.account, enrollment_id)
-            .expect("the leaf was inserted");
-        let root = pool.tree(&at.tree_id).root;
-        let n = nullifier(&self.env, enrollment_id);
-        ZkEvidence {
-            tree_id: at.tree_id,
-            root,
-            nullifier: n.clone(),
-            proof: mock_proof(&self.env, &self.digest(statement), enrollment_id, &n),
-        }
-    }
-
-    pub fn try_zk(
-        &self,
-        attempt: u64,
-        domain: EvidenceDomain,
-        enrollment_id: &BytesN<32>,
-    ) -> Result<(), Result<perch_recovery::RecoveryError, soroban_sdk::InvokeError>> {
-        let evidence = self.proof(&self.statement(attempt, domain), enrollment_id);
-        self.ctl()
-            .try_submit_zk(&self.account, &attempt, &domain, &evidence)
-            .map(|r| r.unwrap())
     }
 
     /// One guardian's approval of a change statement.

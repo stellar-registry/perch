@@ -53,18 +53,14 @@
 
 extern crate alloc;
 
-use perch_doc_compiler::{
-    CompiledDoc, CompiledZkFactor, DocCompilerClient, DocCompilerError, RuleScope,
-};
+use perch_doc_compiler::{CompiledDoc, DocCompilerClient, DocCompilerError, RuleScope};
 use perch_recovery_interface::account::{
     is_frozen, is_guardian_approval, is_reserved_invoker_only, UpgradeReadiness,
 };
-use perch_recovery_interface::config::{leaf_to_insert, zk_factor_transition_ok};
 use perch_recovery_interface::controller::{
     RecoveryError, RecoveryHooksClient, SyncOutcome, UpgradeStep,
 };
 use perch_recovery_interface::credential::{revocations, Credential};
-use perch_recovery_interface::zk::MembershipPoolClient;
 use perch_recovery_interface::{address_payload, UpgradeSubject};
 /// The stored rule-eval rule ([`PerchSmartAccount::rule_set`]),
 /// re-exported so a deployable can name it for `impl_perch_smart_account!`.
@@ -169,11 +165,12 @@ pub enum PerchAccountError {
     /// The document names a revoked credential.
     // docs/recovery/spec.md §8.
     RevokedCredential,
-    /// The document reuses a ZK enrollment id this account enrolled before.
-    // Spec §3.4, like the next one.
-    EnrollmentReused,
-    /// The document changes the ZK factor without a new enrollment id.
-    ZkFactorChangedInPlace,
+    /// Retired: never returned. Holds code 3 so later codes keep their
+    /// numbers.
+    Retired3,
+    /// Retired: never returned. Holds code 4 so later codes keep their
+    /// numbers.
+    Retired4,
     /// `execute` was asked to call an invoker-only hook.
     // Spec §15.
     ReservedFunction,
@@ -246,10 +243,10 @@ pub enum PerchAuthError {
     /// wiped: the generation its stored rule carries is not the account's
     /// (spec §7.6).
     StaleGrant,
-    /// A selected grant rule's context calls the recovery controller or
-    /// the ZK adapter or pool of the applied recovery member, any of which
-    /// may have been adopted after the grant was applied, or casts a
-    /// guardian approval on any contract (spec §7.6).
+    /// A selected grant rule's context calls the recovery controller of the
+    /// applied recovery member, which may have been adopted after the grant
+    /// was applied, or casts a guardian approval on any contract (spec
+    /// §7.6).
     GrantEscalation,
     /// rule-eval refuses the authorization, or it chooses the recovery rule
     /// outside a completion (`gate`).
@@ -609,13 +606,8 @@ struct PerchStorage {
     recovery_rule: InstanceItem<u32>,
     /// The `Protected` freeze, if an attempt is authorized.
     gate: InstanceItem<FreezeGate>,
-    /// The applied document's ZK factor, if its mode has one.
-    current_zk: InstanceItem<CompiledZkFactor>,
     /// Permanent, append-only revoked credential fingerprints (spec §8).
     revoked: PersistentMap<BytesN<32>, bool>,
-    /// Permanent, append-only set of ZK enrollment ids this account has
-    /// enrolled (spec §3.4).
-    enrolled_ids: PersistentMap<BytesN<32>, bool>,
     /// The scheduled upgrade, if any.
     pending_upgrade: InstanceItem<UpgradeRequest>,
     /// The recovery generation (spec §12): advanced by every recovery
@@ -751,11 +743,6 @@ pub trait PerchSmartAccount: CustomAccountInterface {
     // docs/account-interface.md, "Views".
     fn credential_generation(e: &Env, fingerprint: BytesN<32>) -> Option<u64> {
         PerchStorage::get_grant_credentials(e, &fingerprint)
-    }
-
-    /// Whether this account ever enrolled a ZK enrollment id.
-    fn is_enrolled_id(e: &Env, enrollment_id: BytesN<32>) -> bool {
-        PerchStorage::has_enrolled_ids(e, &enrollment_id)
     }
 
     /// The adopted recovery controller, if any.
@@ -967,10 +954,10 @@ pub trait PerchSmartAccount: CustomAccountInterface {
         }
     }
 
-    /// Extend the account's instance, document, and the named revoked and
-    /// enrolled entries to the maximum TTL. Permissionless.
+    /// Extend the account's instance, document, and the named revoked
+    /// entries to the maximum TTL. Permissionless.
     // docs/account-interface.md, "Views".
-    fn renew(e: &Env, fingerprints: Vec<BytesN<32>>, enrollment_ids: Vec<BytesN<32>>) {
+    fn renew(e: &Env, fingerprints: Vec<BytesN<32>>) {
         extend_persistent(e, |ttl| {
             e.storage().instance().extend_ttl(ttl, ttl);
             if PerchStorage::has_applied_doc_bytes(e) {
@@ -982,11 +969,6 @@ pub trait PerchSmartAccount: CustomAccountInterface {
             for f in fingerprints.iter() {
                 if PerchStorage::has_revoked(e, &f) {
                     PerchStorage::extend_revoked_ttl(e, &f, ttl, ttl);
-                }
-            }
-            for id in enrollment_ids.iter() {
-                if PerchStorage::has_enrolled_ids(e, &id) {
-                    PerchStorage::extend_enrolled_ids_ttl(e, &id, ttl, ttl);
                 }
             }
         });
@@ -1142,7 +1124,7 @@ pub trait PerchSmartAccount: CustomAccountInterface {
 ///   authorization), and CAP-0071 delegation, where the host hands this
 ///   account the delegating account's contexts.
 /// - A selected rule a grant document installed is refused for a call on
-///   the current recovery controller, ZK adapter or pool, or for a guardian
+///   the current recovery controller, or for a guardian
 ///   approval or a token-admin function ([`TOKEN_ADMIN_FNS`]) on any
 ///   contract (`GrantEscalation`), on every path the same way.
 /// - A context chosen under a capped rule, account or grant, or under a
@@ -1292,10 +1274,6 @@ fn apply_grant_doc(e: &Env, grant: u32, doc_json: Bytes) -> Result<BytesN<32>, P
     if let Some(c) = PerchStorage::get_recovery_controller(e) {
         excluded.push_back(c);
     }
-    if let Some(z) = PerchStorage::get_current_zk(e) {
-        excluded.push_back(z.adapter);
-        excluded.push_back(z.pool);
-    }
     let excluded: alloc::vec::Vec<Address> = excluded.iter().collect();
     let (signers, rule_set) = rule_set::lowered_grant(e, &compiled, &excluded, gen)?;
     check_normal(e, &me, &compiled)?;
@@ -1394,8 +1372,7 @@ fn apply_grant_doc(e: &Env, grant: u32, doc_json: Bytes) -> Result<BytesN<32>, P
 /// Refuse a compiled document that would reach past a grant: a recovery
 /// member, an admin rule (every `self-admin` rule, scoped to the account
 /// itself, and every `any-contract` one), a rule scoped to the account
-/// itself, or one scoped to a contract of the excluded set (spec §7.6; the compiler checks the
-/// ZK adapter and pool only within one document, spec §15 rule 3). A rule
+/// itself, or one scoped to a contract of the excluded set (spec §7.6). A rule
 /// whose `functions` names a guardian approval (§2) or a token-admin
 /// function ([`TOKEN_ADMIN_FNS`]) is refused by `rule_set::lowered_grant`;
 /// one that leaves its functions unrestricted is refused them in
@@ -1464,12 +1441,10 @@ pub fn is_token_admin(e: &Env, fn_name: &Symbol) -> bool {
 pub const OWNER_FNS: [&str; 5] = ["transfer", "transfer_from", "approve", "burn", "burn_from"];
 
 /// Whether `contract` is in the applied account document's excluded set,
-/// beyond the account itself: its adopted recovery controller and its ZK
-/// factor's adapter and pool (spec §7.6). No grant rule may reach them.
+/// beyond the account itself: its adopted recovery controller (spec §7.6).
+/// No grant rule may reach it.
 fn excluded_contract(e: &Env, contract: &Address) -> bool {
     PerchStorage::get_recovery_controller(e).is_some_and(|c| c == *contract)
-        || PerchStorage::get_current_zk(e)
-            .is_some_and(|z| *contract == z.adapter || *contract == z.pool)
 }
 
 /// Refuse a document naming a credential a grant document named under a
@@ -1621,17 +1596,6 @@ fn apply(
     }
 
     let new_recovery = compiled.recovery.first();
-    let new_zk = new_recovery.as_ref().and_then(|r| r.zk().cloned());
-    let current_zk = PerchStorage::get_current_zk(e);
-    if !zk_factor_transition_ok(current_zk.as_ref(), new_zk.as_ref()) {
-        return Err(PerchAccountError::ZkFactorChangedInPlace);
-    }
-    let insert = leaf_to_insert(current_zk.as_ref(), new_zk.as_ref()).cloned();
-    if let Some(leaf) = &insert {
-        if PerchStorage::has_enrolled_ids(e, &leaf.enrollment_id) {
-            return Err(PerchAccountError::EnrollmentReused);
-        }
-    }
 
     // The recovery gate runs before any context rule is touched, and only
     // this call can refuse a change: removing the recovery rule calls no
@@ -1672,24 +1636,6 @@ fn apply(
     }
 
     let delta = apply_rules(e, &compiled, &rule_set, mode);
-
-    if let Some(leaf) = &insert {
-        MembershipPoolClient::new(e, &leaf.pool).rcv_insert(
-            &me,
-            &leaf.enrollment_id,
-            &leaf.commitment,
-        );
-        PerchStorage::set_enrolled_ids(e, &leaf.enrollment_id, &true);
-        extend_persistent(e, |ttl| {
-            PerchStorage::extend_enrolled_ids_ttl(e, &leaf.enrollment_id, ttl, ttl)
-        });
-    }
-    if PerchStorage::get_current_zk(e) != new_zk {
-        match &new_zk {
-            Some(next) => PerchStorage::set_current_zk(e, next),
-            None => PerchStorage::remove_current_zk(e),
-        }
-    }
 
     if let SyncOutcome::Completed(completion) = outcome {
         complete_recovery(e, &completion.replaced, &compiled.fingerprints)?;
@@ -2031,9 +1977,7 @@ mod tests {
             (item(RecoveryController.to_key(&e)), "RecoveryController"),
             (item(RecoveryRule.to_key(&e)), "RecoveryRule"),
             (item(Gate.to_key(&e)), "Gate"),
-            (item(CurrentZk.to_key(&e)), "CurrentZk"),
             (map(Revoked::from(id.clone()).to_key(&e)), "Revoked"),
-            (map(EnrolledIds::from(id.clone()).to_key(&e)), "EnrolledIds"),
             (item(PendingUpgrade.to_key(&e)), "PendingUpgrade"),
             (item(RecoveryGeneration.to_key(&e)), "RecoveryGeneration"),
             (item(GrantGeneration.to_key(&e)), "GrantGeneration"),

@@ -194,7 +194,7 @@ fn every_apply_doc_path_advances_the_revision_by_exactly_one() {
 
     // A completion, submitted through the zero-signer recovery rule.
     let new_owner = w.new_key();
-    let replacements = w.replacements(&new_owner, None);
+    let replacements = w.replacements(&new_owner);
     let source = w.client().applied_doc().unwrap();
     let attempt = w.ctl().begin_lost_key(&w.account, &replacements);
     let target = w.target_bytes(RecoveryAction::LostKey, &source, &replacements);
@@ -306,7 +306,7 @@ fn the_grant_generation_advances_only_on_a_completed_recovery() {
     }
 
     let new_owner = w.new_key();
-    let replacements = w.replacements(&new_owner, None);
+    let replacements = w.replacements(&new_owner);
     let source = w.client().applied_doc().unwrap();
     let attempt = w.ctl().begin_lost_key(&w.account, &replacements);
     let target = w.target_bytes(RecoveryAction::LostKey, &source, &replacements);
@@ -362,7 +362,7 @@ fn attempts_evidence_freezes_and_cancellations_leave_the_revision() {
     let w = world();
     w.enroll(&w.doc(Some(w.recovery("protected", Mode::Guardian))));
     let r = revision(&w);
-    let replacements = w.replacements(&w.new_key(), None);
+    let replacements = w.replacements(&w.new_key());
     let attempt = w.ctl().begin_lost_key(&w.account, &replacements);
     assert_eq!(revision(&w), r, "begin");
     w.guardian(0, attempt, Initiate);
@@ -393,7 +393,7 @@ fn attempts_evidence_freezes_and_cancellations_leave_the_revision() {
 }
 
 fn replacements_for(w: &World) -> perch_recovery_interface::credential::ReplacementSet {
-    w.replacements(&w.new_key(), None)
+    w.replacements(&w.new_key())
 }
 
 #[test]
@@ -633,7 +633,7 @@ fn an_apply_doc_signed_at_a_revision_is_refused_once_the_account_moves() {
 fn a_completion_may_name_the_revision_its_target_was_derived_at() {
     let w = world();
     w.enroll(&w.doc(Some(w.recovery("loss", Mode::Guardian))));
-    let replacements = w.replacements(&w.new_key(), None);
+    let replacements = w.replacements(&w.new_key());
     let source = w.client().applied_doc().unwrap();
     let attempt = w.ctl().begin_lost_key(&w.account, &replacements);
     let target = w.target_bytes(RecoveryAction::LostKey, &source, &replacements);
@@ -690,7 +690,7 @@ fn the_configuration_snapshot_matches_the_individual_views() {
     assert_snapshot_matches_views(&w);
 
     // Frozen, with a recovery rule and a gate to report.
-    let replacements = w.replacements(&w.new_key(), None);
+    let replacements = w.replacements(&w.new_key());
     let attempt = w.ctl().begin_lost_key(&w.account, &replacements);
     w.guardian(0, attempt, Initiate);
     w.guardian(1, attempt, Initiate);
@@ -833,7 +833,7 @@ fn diagnostic_event_vectors_are_the_hosts_own() {
     w.enroll(&w.doc(Some(w.recovery("protected", Mode::Guardian))));
     let attempt = w
         .ctl()
-        .begin_lost_key(&w.account, &w.replacements(&w.new_key(), None));
+        .begin_lost_key(&w.account, &w.replacements(&w.new_key()));
     w.guardian(0, attempt, Initiate);
     w.guardian(1, attempt, Initiate);
     assert!(!w.activity());

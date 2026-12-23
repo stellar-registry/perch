@@ -149,16 +149,11 @@ fn any_contract_admin_excludes_recovery_contracts_from_only_calls() {
     if skip() {
         return;
     }
-    let mut doc = fixture("ci-publish-recovery-combined.json");
+    let mut doc = fixture("ci-publish-recovery.json");
     doc.rules[0].scope = perch_ir::Scope::any_contract();
     perch_ir::validate(&doc).unwrap();
-    let recovery = doc.recovery.as_ref().unwrap();
-    let perch_ir::RecoveryMode::Combined(_, zk) = &recovery.mode else {
-        panic!("fixture has combined recovery");
-    };
-    for contract in [&recovery.controller, &zk.adapter, &zk.pool] {
-        assert!(only_calls(&doc, contract, &[]).is_empty(), "{contract}");
-    }
+    let controller = &doc.recovery.as_ref().unwrap().controller;
+    assert!(only_calls(&doc, controller, &[]).is_empty(), "{controller}");
     // A contract absent from the document is still reachable.
     let violations = only_calls(&doc, VERIFIER, &[]);
     assert_eq!(violations.len(), 1);

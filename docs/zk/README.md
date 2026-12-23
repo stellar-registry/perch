@@ -1,5 +1,13 @@
 # ZK recovery: circuit, pool, and adapter
 
+**Retired.** ZK recovery is no longer a recovery mode: the doc compiler
+refuses the `zk-only` and `combined` modes, and the controller and account
+built from this source call no adapter or pool
+([`docs/recovery/spec.md`](../recovery/spec.md) §13). This directory
+documents the backend as it was, for the deployments that predate the
+retirement; nothing in it is part of the current specification or the
+audit scope ([`docs/audit-scope.md`](../audit-scope.md)).
+
 This is Perch's one supported zero-knowledge recovery backend: a Noir circuit
 proved with UltraHonk, a membership pool that accounts enroll into, and the
 adapter a recovery controller cross-calls to check a proof. It implements the

@@ -36,7 +36,7 @@ mod stored;
 pub use admin::{admin_declared, admin_survives, any_contract_admin, guarded};
 pub use model::{
     doc_of, doc_of_in, CompiledModel, ModelArg, ModelCap, ModelPred, ModelPrincipals,
-    ModelRecovery, ModelRule, ModelScope, ModelSigner, ModelZk,
+    ModelRecovery, ModelRule, ModelScope, ModelSigner,
 };
 #[cfg(feature = "ir")]
 pub use model::{model_of, ModelError};

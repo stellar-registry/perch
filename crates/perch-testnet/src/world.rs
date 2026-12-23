@@ -1,17 +1,14 @@
 //! The deployed stack as the exercise sees it: manifest contracts, fresh
-//! keys, passkey accounts from the factory, documents, and the account,
-//! controller, and proof operations every scenario composes.
+//! keys, passkey accounts from the factory, documents, and the account and
+//! controller operations every scenario composes.
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result};
 use perch_account::AccountConfiguration;
 use perch_deploy::keys::SeedKey;
 use perch_recovery::{Attempt, EvidenceDomain};
-use perch_recovery_interface::credential::{Credential, Replacement, ReplacementSet, ZkEnrollment};
-use perch_recovery_interface::zk::ZkEvidence;
+use perch_recovery_interface::credential::{Credential, Replacement, ReplacementSet};
 use perch_recovery_interface::{RecoveryAction, RecoveryStatement, StatementSubject};
 use perch_testkit::passkey::SoftPasskey;
-use perch_zk_pool::{LeafPosition, TreeInfo};
-use perch_zk_prover::{Inputs, Toolchain, Tree};
 use sha2::{Digest, Sha256};
 use soroban_sdk::{vec, Address, Bytes, BytesN, IntoVal, Symbol, Val, Vec};
 use stellar_xdr::{
@@ -39,10 +36,6 @@ pub struct Stack {
     pub webauthn_name: Option<String>,
     pub compiler: String,
     pub controller: String,
-    pub adapter: String,
-    pub pool: String,
-    pub circuit_id: [u8; 32],
-    pub tree_depth: u32,
     pub account_wasm: [u8; 32],
     /// The native asset's contract: ordinary activity is an XLM transfer.
     pub xlm: String,
@@ -112,10 +105,6 @@ impl Stack {
             webauthn_name,
             compiler: addr("perch-doc-compiler")?,
             controller: addr("perch-recovery")?,
-            adapter: addr("perch-zk-adapter")?,
-            pool: addr("perch-zk-pool")?,
-            circuit_id: h32(m["zk"]["circuit_id"].as_str().context("circuit id")?)?,
-            tree_depth: m["zk"]["tree_depth"].as_u64().context("depth")? as u32,
             account_wasm: hash("perch-account")?,
             xlm,
         })
@@ -143,24 +132,10 @@ pub struct Acct {
     pub owner: SoftPasskey,
 }
 
-#[derive(Clone)]
-pub struct Zk {
-    pub secret: [u8; 32],
-    pub id: [u8; 32],
-}
-
-#[derive(Clone, Copy, PartialEq)]
-pub enum Mode {
-    Guardian,
-    Zk,
-    Combined,
-}
-
+/// A guardian-only recovery member, quorum 2.
 #[derive(Clone)]
 pub struct Rec {
     pub profile: &'static str,
-    pub mode: Mode,
-    pub zk: Option<Zk>,
     pub guardians: std::vec::Vec<String>,
     pub delay: u32,
     pub baseline: Option<[u8; 32]>,
@@ -169,13 +144,11 @@ pub struct Rec {
 pub struct World<'a> {
     pub c: &'a Chain,
     pub s: Stack,
-    pub run: String,
     /// Random, never recorded: every key of the run derives from it, so
     /// nobody can rederive the exercised accounts' keys from the report.
     secret: [u8; 32],
     salt: std::cell::Cell<u32>,
     pub accounts: std::cell::RefCell<std::vec::Vec<(String, String)>>,
-    pub proving: std::cell::RefCell<std::vec::Vec<(u128, u128, Option<u64>)>>,
 }
 
 fn tagged(secret: &[u8; 32], tag: &str) -> [u8; 32] {
@@ -201,15 +174,13 @@ fn hexs(b: &[u8]) -> String {
 }
 
 impl<'a> World<'a> {
-    pub fn new(c: &'a Chain, s: Stack, run: String, secret: [u8; 32]) -> Self {
+    pub fn new(c: &'a Chain, s: Stack, secret: [u8; 32]) -> Self {
         Self {
             c,
             s,
-            run,
             secret,
             salt: std::cell::Cell::new(0),
             accounts: Default::default(),
-            proving: Default::default(),
         }
     }
 
@@ -217,19 +188,6 @@ impl<'a> World<'a> {
         let mut seed = tagged(&self.secret, tag);
         seed[0] &= 0x7f; // below the P-256 group order
         SoftPasskey::from_seed(seed)
-    }
-
-    pub fn field(&self, tag: &str) -> [u8; 32] {
-        let mut f = tagged(&self.secret, tag);
-        f[0] = 0; // a canonical BN254 element
-        f
-    }
-
-    pub fn zk(&self, tag: &str) -> Zk {
-        Zk {
-            secret: self.field(&format!("{tag}/secret")),
-            id: tagged(&self.secret, &format!("{tag}/enrollment")),
-        }
     }
 
     /// A funded G-account.
@@ -307,30 +265,13 @@ impl<'a> World<'a> {
         })
     }
 
-    pub fn commitment(zk: &Zk) -> [u8; 32] {
-        perch_zk_prover::commitment(&perch_zk_prover::host(), &zk.secret)
-    }
-
     fn recovery_json(&self, r: &Rec) -> String {
         let guardians: std::vec::Vec<String> =
             r.guardians.iter().map(|g| format!(r#""{g}""#)).collect();
-        let guardian_fields = format!(r#""guardians":[{}],"quorum":2"#, guardians.join(","));
-        let zk_fields = || {
-            let z = r.zk.as_ref().expect("zk mode needs an enrollment");
-            format!(
-                r#""adapter":"{}","circuit-id":"{}","pool":"{}","enrollment-id":"{}","commitment":"{}""#,
-                self.s.adapter,
-                hexs(&self.s.circuit_id),
-                self.s.pool,
-                hexs(&z.id),
-                hexs(&Self::commitment(z)),
-            )
-        };
-        let mode = match r.mode {
-            Mode::Guardian => format!(r#"{{"type":"guardian-only",{guardian_fields}}}"#),
-            Mode::Zk => format!(r#"{{"type":"zk-only",{}}}"#, zk_fields()),
-            Mode::Combined => format!(r#"{{"type":"combined",{guardian_fields},{}}}"#, zk_fields()),
-        };
+        let mode = format!(
+            r#"{{"type":"guardian-only","guardians":[{}],"quorum":2}}"#,
+            guardians.join(",")
+        );
         let baseline = r
             .baseline
             .map(|b| format!(r#","baseline":{{"doc-hash":"{}"}}"#, hexs(&b)))
@@ -588,7 +529,7 @@ impl<'a> World<'a> {
         Ok(())
     }
 
-    pub fn replacements(&self, new_owner: &SoftPasskey, zk: Option<&Zk>) -> ReplacementSet {
+    pub fn replacements(&self, new_owner: &SoftPasskey) -> ReplacementSet {
         let e = &self.c.env;
         ReplacementSet {
             signers: vec![
@@ -601,16 +542,6 @@ impl<'a> World<'a> {
                     ),
                 },
             ],
-            zk_enrollment: match zk {
-                Some(z) => vec![
-                    e,
-                    ZkEnrollment {
-                        id: BytesN::from_array(e, &z.id),
-                        commitment: BytesN::from_array(e, &Self::commitment(z)),
-                    },
-                ],
-                None => Vec::new(e),
-            },
         }
     }
 
@@ -642,23 +573,6 @@ impl<'a> World<'a> {
         )
     }
 
-    pub fn change_statement(
-        &self,
-        a: &Acct,
-        subject: &StatementSubject,
-        valid_until: u32,
-    ) -> Result<RecoveryStatement> {
-        self.c.read_as(
-            &self.s.controller,
-            "change_statement",
-            std::vec![
-                self.c.sc(self.c.address(&a.address)),
-                self.c.sc(subject.clone()),
-                self.c.sc(valid_until),
-            ],
-        )
-    }
-
     pub fn attempt(&self, a: &Acct, attempt: u64) -> Result<Attempt> {
         let at: Option<Attempt> = self.c.read_as(
             &self.s.controller,
@@ -666,21 +580,6 @@ impl<'a> World<'a> {
             std::vec![self.c.sc(self.c.address(&a.address)), self.c.sc(attempt)],
         )?;
         at.context("no such attempt")
-    }
-
-    pub fn zk_args(
-        &self,
-        a: &Acct,
-        attempt: u64,
-        domain: EvidenceDomain,
-        ev: &ZkEvidence,
-    ) -> std::vec::Vec<ScVal> {
-        std::vec![
-            self.c.sc(self.c.address(&a.address)),
-            self.c.sc(attempt),
-            self.c.sc(domain),
-            self.c.sc(ev.clone()),
-        ]
     }
 
     pub fn guardian(
@@ -794,117 +693,9 @@ impl<'a> World<'a> {
         )?;
         Ok(())
     }
-
-    pub fn complete_refused(&self, label: &str, a: &Acct, target: &Bytes) -> Result<()> {
-        let rule = self.rule_id(a, "recovery")?;
-        self.c.refused_with(
-            label,
-            &a.address,
-            "apply_doc",
-            self.complete_args(target),
-            &[Auth::RecoveryRule {
-                account: &a.address,
-                rule,
-            }],
-            None,
-            Entries::Root(a.address.clone()),
-        )
-    }
-
-    fn leaves(&self, tree_id: u32, size: u64) -> Result<std::vec::Vec<[u8; 32]>> {
-        let mut out = std::vec::Vec::new();
-        let mut start = 0u64;
-        while start < size {
-            let count = (size - start).min(perch_zk_pool::MAX_PAGE as u64) as u32;
-            let page: Vec<BytesN<32>> = self.c.read_as(
-                &self.s.pool,
-                "leaves",
-                std::vec![self.c.sc(tree_id), self.c.sc(start), self.c.sc(count)],
-            )?;
-            out.extend(page.iter().map(|l| l.to_array()));
-            start += u64::from(count);
-        }
-        Ok(out)
-    }
-
-    /// A real proof of `statement` by `zk`, from the pool's on-chain leaves.
-    pub fn prove(&self, a: &Acct, zk: &Zk, statement: &RecoveryStatement) -> Result<ZkEvidence> {
-        let e = &self.c.env;
-        let at: Option<LeafPosition> = self.c.read_as(
-            &self.s.pool,
-            "enrollment",
-            std::vec![
-                self.c.sc(self.c.address(&a.address)),
-                self.c.sc(BytesN::from_array(e, &zk.id)),
-            ],
-        )?;
-        let at = at.context("the leaf was not inserted")?;
-        let info: TreeInfo =
-            self.c
-                .read_as(&self.s.pool, "tree", std::vec![self.c.sc(at.tree_id)])?;
-        let host = perch_zk_prover::host();
-        let leaves = self.leaves(at.tree_id, info.size)?;
-        let path = Tree::new(&host, self.s.tree_depth, &leaves).path(at.index);
-        let account_id = perch_zk_primitives::contract_id(e, &self.c.address(&a.address))
-            .context("account is not a contract")?;
-        let inputs = Inputs::new(
-            &host,
-            zk.secret,
-            account_id.to_array(),
-            zk.id,
-            statement
-                .digest(e)
-                .map_err(|e| anyhow::anyhow!("{e:?}"))?
-                .to_array(),
-            at.index,
-            path,
-        );
-        let known: bool = self.c.read_as(
-            &self.s.pool,
-            "is_known_root",
-            std::vec![
-                self.c.sc(at.tree_id),
-                self.c.sc(BytesN::from_array(e, &inputs.root))
-            ],
-        )?;
-        if !known {
-            bail!("rebuilt root is not one the pool recorded");
-        }
-        let tc = Toolchain::from_env()
-            .map_err(|e| anyhow::anyhow!("{e} (eval \"$(scripts/zk-toolchain.sh)\")"))?;
-        let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let proof = perch_zk_prover::prove(
-            &tc,
-            &repo.join("circuits"),
-            "perch_zk_recovery",
-            &inputs,
-            &repo.join("target/perch-testnet-proofs").join(&self.run),
-        )?;
-        self.proving.borrow_mut().push((
-            proof.execute_ms,
-            proof.prove_ms,
-            proof.prove_peak_rss_bytes,
-        ));
-        Ok(ZkEvidence {
-            tree_id: at.tree_id,
-            root: BytesN::from_array(e, &inputs.root),
-            nullifier: BytesN::from_array(e, &inputs.nullifier),
-            proof: Bytes::from_slice(e, &proof.proof),
-        })
-    }
 }
 
 pub use perch_testkit::delta::strkey;
-
-pub fn tamper(e: &soroban_sdk::Env, ev: &ZkEvidence) -> ZkEvidence {
-    let mut proof = std::vec![0u8; ev.proof.len() as usize];
-    ev.proof.copy_into_slice(&mut proof);
-    proof[1000] ^= 1;
-    ZkEvidence {
-        proof: Bytes::from_slice(e, &proof),
-        ..ev.clone()
-    }
-}
 
 #[cfg(test)]
 mod tests {
@@ -938,8 +729,6 @@ mod tests {
             (&s.factory, "perch-account-factory"),
             (&s.compiler, "perch-doc-compiler"),
             (&s.controller, "perch-recovery"),
-            (&s.adapter, "perch-zk-adapter"),
-            (&s.pool, "perch-zk-pool"),
         ] {
             assert_eq!(
                 *got,
@@ -969,8 +758,8 @@ mod tests {
             Stack::from_manifest(&manifest(true), String::new()).unwrap(),
         );
         assert_eq!(
-            (a.factory, a.webauthn, a.webauthn_name, a.pool),
-            (b.factory, b.webauthn, b.webauthn_name, b.pool)
+            (a.factory, a.webauthn, a.webauthn_name, a.controller),
+            (b.factory, b.webauthn, b.webauthn_name, b.controller)
         );
     }
 

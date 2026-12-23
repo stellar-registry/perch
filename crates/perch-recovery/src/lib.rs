@@ -1,6 +1,6 @@
 //! `perch-recovery`: the one recovery controller of perch's recovery stack —
-//! guardian, ZK, and combined recovery under the `Loss` and `Protected`
-//! profiles, implementing `docs/recovery/spec.md`.
+//! guardian recovery under the `Loss` and `Protected` profiles,
+//! implementing `docs/recovery/spec.md`.
 //!
 //! The controller is a constructorless, immutable deployable. An account
 //! adopts an instance by naming it in its document's `recovery.controller`.

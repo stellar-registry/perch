@@ -1,7 +1,9 @@
 //! rule-core's document traces (`conformance/vectors/documents` at the rev
 //! the workspace pins), and Perch's own in the same format
 //! (`rule_core/documents`, whose expectations rule-core's runner checks),
-//! through Perch's real pipeline (`rule_core/mod.rs`).
+//! through Perch's real pipeline (`rule_core/mod.rs`). rule-core's traces
+//! run as Perch's recovery has them (`rule_core/traces.rs`): a ZK factor
+//! projected away, and a trace that tests the factor's contracts left out.
 //!
 //! Each trace runs twice: on a fresh account, and on one whose applied
 //! document (for a scoped trace, whose scope) has other rule names (the delta
@@ -25,16 +27,40 @@
 mod rule_core;
 mod support;
 
-use rule_core::{differences, expected, refined, run, Start};
+use rule_core::{differences, expected, refined, run, traces, Start};
 use rule_eval_conformance::documents;
 
-/// rule-core's traces and Perch's own.
+/// rule-core's traces, as Perch's recovery has them, and Perch's own.
 fn traces() -> Vec<(std::path::PathBuf, documents::Trace)> {
-    let mut traces = documents::load_dir(&rule_core::vectors().join("documents"))
-        .unwrap_or_else(|e| panic!("{e}"));
+    let mut traces = traces::load(&rule_core::vectors().join("documents")).traces;
     traces
         .extend(documents::load_dir(&rule_core::perch_vectors()).unwrap_or_else(|e| panic!("{e}")));
     traces
+}
+
+/// rule-core's traces name a ZK factor, which Perch's recovery has not:
+/// most run as guardian-only projections that rule-core's runner accepts,
+/// and only the traces of a grant rule scoped to the factor's adapter or
+/// pool are left out.
+#[test]
+fn rule_core_traces_project_to_guardian_only_recovery() {
+    let t = traces::load(&rule_core::vectors().join("documents"));
+    println!(
+        "kept: {} (projected: {}), left out: {:?}",
+        t.traces.len(),
+        t.projected,
+        t.left_out
+    );
+    assert!(t.projected > 0, "no trace named a ZK factor");
+    assert_eq!(
+        t.left_out,
+        ["document-scoped-adapter", "document-scoped-pool"],
+        "a trace left out that tests more than the ZK contracts"
+    );
+    assert!(t
+        .traces
+        .iter()
+        .any(|(_, t)| t.name == "document-any-contract" && !t.authorizations.is_empty()));
 }
 
 /// Perch's own traces state what rule-core's model gives: its runner
@@ -160,7 +186,8 @@ fn a_changed_expectation_is_reported() {
 fn a_changed_scoped_expectation_is_reported() {
     let load = |name: &str| -> serde_json::Value {
         let path = rule_core::vectors().join(format!("documents/{name}.json"));
-        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+        traces::project(serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap())
+            .expect("a trace Perch runs")
     };
     let parse =
         |v: &serde_json::Value| -> documents::Trace { serde_json::from_value(v.clone()).unwrap() };

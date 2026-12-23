@@ -1,19 +1,16 @@
 //! The recovery controller and the account's recovery wiring, end to end,
 //! under ENFORCING authorization (`docs/recovery/spec.md`). See
-//! `support/mod.rs` for the world: the real account, compiler, controller,
-//! and membership pool; stand-in keys and guardians; a statement-bound mock
-//! ZK adapter.
+//! `support/mod.rs` for the world: the real account, compiler, and
+//! controller; stand-in keys and guardians.
 
 mod support;
 
 use perch_account::{PerchAccount, PerchAccountClient, PerchAccountError, PerchAuthError};
 use perch_recovery::{AttemptState, EvidenceDomain, RecoveryError};
-use perch_recovery_interface::controller::{RecoveryRule, SyncOutcome};
-use perch_recovery_interface::credential::{Credential, ZkEnrollment};
-use perch_recovery_interface::zk::ZkEvidence;
+use perch_recovery_interface::controller::RecoveryRule;
+use perch_recovery_interface::credential::Credential;
 use perch_recovery_interface::{ConfigChange, RecoveryAction, StatementSubject};
 use soroban_sdk::auth::{Context, ContractContext};
-use soroban_sdk::testutils::Address as _;
 use soroban_sdk::{vec, Address, Bytes, BytesN, IntoVal, Symbol};
 use stellar_accounts::smart_account::{AuthPayload, Signer};
 use support::*;
@@ -32,9 +29,9 @@ fn fingerprint(w: &World, key: &Address) -> BytesN<32> {
 
 /// Open a lost-key attempt replacing `owner`. Returns the attempt id, the
 /// new owner key, and the target bytes a completer submits.
-fn open_lost_key(w: &World, zk: Option<ZkEnrollment>) -> (u64, Address, Bytes) {
+fn open_lost_key(w: &World) -> (u64, Address, Bytes) {
     let new_owner = w.new_key();
-    let replacements = w.replacements(&new_owner, zk);
+    let replacements = w.replacements(&new_owner);
     let source = w.client().applied_doc().unwrap();
     let id = w.ctl().begin_lost_key(&w.account, &replacements);
     let target = w.target_bytes(RecoveryAction::LostKey, &source, &replacements);
@@ -58,7 +55,7 @@ fn state(w: &World, id: u64) -> AttemptState {
 fn guardian_lost_key_recovery_installs_the_derived_target_and_revokes_the_old_key() {
     let w = world();
     w.enroll(&w.doc(Some(w.recovery("loss", Mode::Guardian))));
-    let (id, new_owner, target) = open_lost_key(&w, None);
+    let (id, new_owner, target) = open_lost_key(&w);
 
     w.guardian(0, id, Initiate);
     assert_eq!(state(&w, id), AttemptState::Collecting);
@@ -111,7 +108,7 @@ fn guardian_lost_key_recovery_installs_the_derived_target_and_revokes_the_old_ke
 fn a_completion_that_would_wrap_the_grant_generation_is_refused() {
     let w = world();
     w.enroll(&w.doc(Some(w.recovery("loss", Mode::Guardian))));
-    let (id, new_owner, target) = open_lost_key(&w, None);
+    let (id, new_owner, target) = open_lost_key(&w);
     authorize(&w, id);
     w.advance(DELAY);
     w.env.as_contract(&w.account, || {
@@ -138,7 +135,7 @@ fn a_completion_that_would_wrap_the_grant_generation_is_refused() {
 fn completion_must_submit_exactly_the_target_inside_its_window() {
     let w = world();
     w.enroll(&w.doc(Some(w.recovery("loss", Mode::Guardian))));
-    let (id, _, target) = open_lost_key(&w, None);
+    let (id, _, target) = open_lost_key(&w);
     authorize(&w, id);
     w.advance(DELAY);
 
@@ -163,7 +160,7 @@ fn completion_must_submit_exactly_the_target_inside_its_window() {
 fn a_lost_key_attempt_whose_source_changed_needs_a_fresh_attempt() {
     let w = world();
     w.enroll(&w.doc(Some(w.recovery("loss", Mode::Guardian))));
-    let (stale, _, _) = open_lost_key(&w, None);
+    let (stale, _, _) = open_lost_key(&w);
     w.guardian(0, stale, Initiate);
 
     // The owner rotates the device key: the agreed snapshot is gone.
@@ -189,7 +186,7 @@ fn a_lost_key_attempt_whose_source_changed_needs_a_fresh_attempt() {
         Err(Ok(RecoveryError::AttemptNotLive))
     );
 
-    let (fresh, _, target) = open_lost_key(&w, None);
+    let (fresh, _, target) = open_lost_key(&w);
     authorize(&w, fresh);
     w.advance(DELAY);
     w.complete(&target).expect("the fresh attempt completes");
@@ -204,7 +201,7 @@ fn evidence_free_attempts_freeze_nothing_and_block_nothing() {
     let w = world();
     w.enroll(&w.doc(Some(w.recovery("protected", Mode::Guardian))));
     for _ in 0..5 {
-        open_lost_key(&w, None);
+        open_lost_key(&w);
     }
     assert_eq!(w.client().recovery_gate(), None);
     assert!(w.activity());
@@ -220,9 +217,9 @@ fn evidence_free_attempts_freeze_nothing_and_block_nothing() {
 fn the_first_authorized_attempt_invalidates_its_siblings() {
     let w = world();
     w.enroll(&w.doc(Some(w.recovery("loss", Mode::Guardian))));
-    let (a, _, _) = open_lost_key(&w, None);
-    let (b, _, _) = open_lost_key(&w, None);
-    let (c, _, _) = open_lost_key(&w, None);
+    let (a, _, _) = open_lost_key(&w);
+    let (b, _, _) = open_lost_key(&w);
+    let (c, _, _) = open_lost_key(&w);
     w.guardian(0, a, Initiate);
     authorize(&w, b);
 
@@ -234,7 +231,7 @@ fn the_first_authorized_attempt_invalidates_its_siblings() {
         w.try_guardian(0, c, Initiate),
         Err(Ok(RecoveryError::AttemptNotLive))
     );
-    let replacements = w.replacements(&w.new_key(), None);
+    let replacements = w.replacements(&w.new_key());
     assert_eq!(
         w.ctl().try_begin_lost_key(&w.account, &replacements),
         Err(Ok(RecoveryError::AttemptAuthorized)),
@@ -247,7 +244,7 @@ fn every_configuration_change_kills_earlier_attempts_and_evidence() {
     let w = world();
     let doc = w.doc(Some(w.recovery("loss", Mode::Guardian)));
     w.enroll(&doc);
-    let (id, _, _) = open_lost_key(&w, None);
+    let (id, _, _) = open_lost_key(&w);
     w.guardian(0, id, Initiate);
     let epoch = w.ctl().epoch(&w.account);
 
@@ -282,7 +279,7 @@ fn every_configuration_change_kills_earlier_attempts_and_evidence() {
 fn protected_freezes_every_path_except_the_completion() {
     let w = world();
     w.enroll(&w.doc(Some(w.recovery("protected", Mode::Guardian))));
-    let (id, new_owner, target) = open_lost_key(&w, None);
+    let (id, new_owner, target) = open_lost_key(&w);
     assert!(w.activity(), "collecting attempts freeze nothing");
     authorize(&w, id);
 
@@ -368,7 +365,7 @@ fn loss_keeps_ordinary_activity_but_blocks_policy_changes_and_the_owner_can_alwa
     let doc = w.doc(Some(w.recovery("loss", Mode::Guardian)));
     w.enroll(&doc);
     for round in 0..4u32 {
-        let (id, _, _) = open_lost_key(&w, None);
+        let (id, _, _) = open_lost_key(&w);
         authorize(&w, id);
         assert_eq!(w.client().recovery_gate(), None, "Loss never freezes");
         assert!(w.activity());
@@ -392,7 +389,7 @@ fn evidence_cancellation_counts_toward_max_cancels_only_for_authorized_attempts(
     w.enroll(&w.doc(Some(r)));
 
     // The owner cannot cancel under Protected.
-    let (collecting, _, _) = open_lost_key(&w, None);
+    let (collecting, _, _) = open_lost_key(&w);
     let cancel = w.invocation(&w.account, "cancel_recovery", std::vec![w.sc(collecting)]);
     w.env.set_auths(&[w.owner_entry("admin", cancel)]);
     assert_eq!(
@@ -407,7 +404,7 @@ fn evidence_cancellation_counts_toward_max_cancels_only_for_authorized_attempts(
     assert_eq!(state(&w, collecting), AttemptState::Cancelled);
 
     // Cancelling an authorized one counts, and lifts the freeze.
-    let (first, _, _) = open_lost_key(&w, None);
+    let (first, _, _) = open_lost_key(&w);
     authorize(&w, first);
     assert!(w.client().recovery_gate().is_some());
     w.guardian(0, first, Cancel);
@@ -417,7 +414,7 @@ fn evidence_cancellation_counts_toward_max_cancels_only_for_authorized_attempts(
     assert!(w.activity());
 
     // The cap is used up: the next authorized attempt cannot be cancelled.
-    let (second, _, target) = open_lost_key(&w, None);
+    let (second, _, target) = open_lost_key(&w);
     authorize(&w, second);
     w.guardian(0, second, Cancel);
     assert_eq!(
@@ -439,7 +436,7 @@ fn the_cancellation_count_survives_removal_and_re_enrollment_at_the_same_control
     let mut r = w.recovery("loss", Mode::Guardian);
     r.max_cancels = 1;
     w.enroll(&w.doc(Some(r.clone())));
-    let (first, _, _) = open_lost_key(&w, None);
+    let (first, _, _) = open_lost_key(&w);
     authorize(&w, first);
     w.guardian(0, first, Cancel);
     w.guardian(1, first, Cancel);
@@ -449,7 +446,7 @@ fn the_cancellation_count_survives_removal_and_re_enrollment_at_the_same_control
     assert_eq!(w.ctl().config(&w.account), None);
     w.enroll(&w.doc(Some(r)));
 
-    let (second, _, _) = open_lost_key(&w, None);
+    let (second, _, _) = open_lost_key(&w);
     authorize(&w, second);
     w.guardian(0, second, Cancel);
     assert_eq!(
@@ -531,7 +528,7 @@ fn approvals_cannot_outlive_the_enrolled_window() {
         Err(Ok(RecoveryError::EvidenceExpired))
     );
     // An attempt subject is not a change subject.
-    let attempt_subject = w.statement(open_lost_key(&w, None).0, Initiate).subject;
+    let attempt_subject = w.statement(open_lost_key(&w).0, Initiate).subject;
     assert_eq!(
         w.ctl()
             .try_approve_change(&w.account, &attempt_subject, &(w.ledger() + 1), &g),
@@ -566,7 +563,7 @@ fn rotating_a_key_is_not_a_reconfiguration() {
 #[test]
 fn hooks_are_unreachable_except_from_the_accounts_own_flows() {
     let w = world();
-    let mut doc = w.doc(Some(w.recovery("loss", Mode::Zk)));
+    let mut doc = w.doc(Some(w.recovery("loss", Mode::Guardian)));
     // Rules scoped to the controller are allowed (guardian accounts use
     // them); the reserved-name guard is what protects the hooks.
     doc.rules.push(("ctl", w.controller.clone()));
@@ -588,14 +585,6 @@ fn hooks_are_unreachable_except_from_the_accounts_own_flows() {
         )
         .is_err());
     assert!(w.client().try_rcv_gate(&0, &u32::MAX).is_err());
-    assert!(w
-        .pool_client()
-        .try_rcv_insert(
-            &w.account,
-            &BytesN::from_array(&w.env, &[9; 32]),
-            &config.zk().unwrap().commitment
-        )
-        .is_err());
 
     // A signature through a rule scoped to the hook's contract is refused
     // by name before any rule is evaluated: rcv_* on the controller...
@@ -635,7 +624,7 @@ fn a_controller_scoped_rule_reaches_no_reserved_controller_entry_point() {
     let mut doc = w.doc(Some(w.recovery("loss", Mode::Guardian)));
     doc.rules.push(("ctl", w.controller.clone()));
     w.enroll(&doc);
-    let (attempt, _, _) = open_lost_key(&w, None);
+    let (attempt, _, _) = open_lost_key(&w);
     authorize(&w, attempt);
     let ctl_rule = w.rule_id(&w.account, "ctl");
 
@@ -750,17 +739,15 @@ fn a_controller_scoped_rule_reaches_no_reserved_controller_entry_point() {
     );
 }
 
-/// An account whose document holds the any-contract admin rule, ZK
-/// recovery, and no other rule: only the admin rule can authorize a call.
+/// An account whose document holds the any-contract admin rule, recovery,
+/// and no other rule: only the admin rule can authorize a call.
 fn any_contract_admin_with_recovery() -> World {
     let w = world();
-    let mut doc = w.doc(Some(w.recovery("loss", Mode::Zk)));
+    let mut doc = w.doc(Some(w.recovery("loss", Mode::Guardian)));
     doc.rules.clear();
     w.apply_bytes(&w.json(doc.json_scoped(&w, "any-contract")), 0)
         .expect("owner apply_doc");
-    let config = w.ctl().config(&w.account).unwrap();
-    let zk = config.zk().unwrap();
-    assert_eq!((&zk.adapter, &zk.pool), (&w.adapter, &w.pool));
+    assert_eq!(w.ctl().config(&w.account).unwrap().controller, w.controller);
     w
 }
 
@@ -775,9 +762,9 @@ fn the_any_contract_admin_rule_authorizes_other_contracts_beside_recovery() {
 }
 
 /// soroban-rule-core #21: the any-contract admin rule's target is every
-/// contract except the account's recovery contracts. Every entry point of
-/// the real controller and pool that asks for the account's authorization
-/// has a reserved name, refused before any rule is read, so each recovery
+/// contract except the account's recovery controller. Every entry point of
+/// the real controller that asks for the account's authorization has a
+/// reserved name, refused before any rule is read, so the controller's
 /// address runs `Target` here: `protected` is neither reserved nor one of
 /// the six excluded functions, and only the rule's target can refuse it.
 fn the_admin_rule_refuses(recovery_contract: fn(&World) -> Address) {
@@ -795,16 +782,6 @@ fn the_admin_rule_refuses(recovery_contract: fn(&World) -> Address) {
 #[test]
 fn the_any_contract_admin_rule_is_refused_on_the_recovery_controller() {
     the_admin_rule_refuses(|w| w.controller.clone());
-}
-
-#[test]
-fn the_any_contract_admin_rule_is_refused_on_the_zk_adapter() {
-    the_admin_rule_refuses(|w| w.adapter.clone());
-}
-
-#[test]
-fn the_any_contract_admin_rule_is_refused_on_the_zk_pool() {
-    the_admin_rule_refuses(|w| w.pool.clone());
 }
 
 #[test]
@@ -874,7 +851,7 @@ fn a_perch_account_guards_another_at_its_own_controller_until_it_is_frozen() {
         out
     };
 
-    let (id, _, _) = open_lost_key(&w, None);
+    let (id, _, _) = open_lost_key(&w);
     assert!(
         approve(id).is_ok(),
         "no re-entry: the freeze is a local mirror"
@@ -887,7 +864,7 @@ fn a_perch_account_guards_another_at_its_own_controller_until_it_is_frozen() {
 
     // Freeze the guardian account: an attempt on it is authorized by its
     // own (stand-in) guardians.
-    let g_replacements = w.replacements(&w.new_key(), None);
+    let g_replacements = w.replacements(&w.new_key());
     let g_attempt = w.ctl().begin_lost_key(&g_account, &g_replacements);
     for i in 0..2 {
         let g = w.guardians[i].clone();
@@ -900,142 +877,13 @@ fn a_perch_account_guards_another_at_its_own_controller_until_it_is_frozen() {
     w.env.set_auths(&[]);
     assert!(g_client.recovery_gate().is_some());
 
-    let (id, _, _) = open_lost_key(&w, None);
+    let (id, _, _) = open_lost_key(&w);
     assert!(approve(id).is_err(), "a frozen account approves nothing");
 }
 
 // ---------------------------------------------------------------------------
-// ZK: completion with rotation, nullifiers, the reconfigure domain
+// Completion markers and replaced slots
 // ---------------------------------------------------------------------------
-
-#[test]
-fn a_zk_completion_spends_the_nullifier_and_installs_the_declared_enrollment() {
-    let w = world();
-    w.enroll(&w.doc(Some(w.recovery("protected", Mode::Zk))));
-    let first = enrollment(&w.env, 1);
-    assert!(
-        w.pool_client().enrollment(&w.account, &first.id).is_some(),
-        "enrollment inserted the leaf"
-    );
-    assert!(w.client().is_enrolled_id(&first.id));
-
-    let next = enrollment(&w.env, 2);
-    let (id, new_owner, target) = open_lost_key(&w, Some(next.clone()));
-    // Evidence is bound to the statement: a cancel proof does not initiate.
-    let cancel_proof = w.proof(&w.statement(id, Cancel), &first.id);
-    assert_eq!(
-        w.ctl()
-            .try_submit_zk(&w.account, &id, &Initiate, &cancel_proof),
-        Err(Ok(RecoveryError::ZkEvidenceRejected))
-    );
-    w.try_zk(id, Initiate, &first.id).expect("proof");
-    assert_eq!(state(&w, id), AttemptState::Authorized);
-    assert!(w.client().recovery_gate().is_some());
-
-    w.advance(DELAY);
-    assert_eq!(w.client().grant_generation(), 0);
-    w.complete(&target)
-        .expect("completion is not a reconfiguration");
-    assert_eq!(w.client().grant_generation(), 1, "the ZK completion");
-    let n = nullifier(&w.env, &first.id);
-    assert!(w.ctl().nullifier_spent(&w.account, &n));
-    assert!(w.pool_client().enrollment(&w.account, &next.id).is_some());
-    assert!(w.client().is_enrolled_id(&next.id));
-    let config = w.ctl().config(&w.account).unwrap();
-    assert_eq!(config.zk().unwrap().enrollment_id, next.id);
-    assert!(w.activity_as(&new_owner));
-
-    // The spent credential's nullifier is refused for any later statement,
-    // even if an adapter accepted the proof.
-    let (later, _, _) = open_lost_key(&w, Some(enrollment(&w.env, 3)));
-    let st = w.statement(later, Initiate);
-    let at = w.pool_client().enrollment(&w.account, &next.id).unwrap();
-    let spent = ZkEvidence {
-        tree_id: at.tree_id,
-        root: w.pool_client().tree(&at.tree_id).root,
-        nullifier: n.clone(),
-        proof: mock_proof(&w.env, &w.digest(&st), &next.id, &n),
-    };
-    assert_eq!(
-        w.ctl().try_submit_zk(&w.account, &later, &Initiate, &spent),
-        Err(Ok(RecoveryError::NullifierSpent))
-    );
-}
-
-/// Spent nullifiers are recorded per account. Any contract can enroll at
-/// the shared controller with an adapter that accepts whatever nullifier it
-/// likes (here the mock, which binds but does not derive it); its completion
-/// must not spend the same value for anyone else.
-#[test]
-fn one_accounts_completion_never_spends_anothers_nullifier() {
-    let w = world();
-    w.enroll(&w.doc(Some(w.recovery("loss", Mode::Zk))));
-    let victim_credential = enrollment(&w.env, 1).id;
-    let victim_n = nullifier(&w.env, &victim_credential);
-
-    // A second account at the same controller, adapter, and pool.
-    let other_key = w.new_key();
-    let other = w.env.register(
-        PerchAccount,
-        (vec![&w.env, Signer::Delegated(other_key.clone())],),
-    );
-    let other_client = PerchAccountClient::new(&w.env, &other);
-    let mut r = w.recovery("loss", Mode::Zk);
-    r.enrollment = Some(enrollment(&w.env, 7));
-    let other_doc = Doc {
-        signers: std::vec![("owner", other_key.clone())],
-        rules: std::vec![],
-        recovery: Some(r),
-    }
-    .bytes(&w);
-    let root = w.invocation(
-        &other,
-        "apply_doc",
-        std::vec![w.sc(other_doc.clone()), w.sc(0u32), w.sc(None::<u64>)],
-    );
-    w.env
-        .set_auths(&[w.delegated_entry(&other, &other_key, w.rule_id(&other, "admin"), root)]);
-    other_client.apply_doc(&other_doc, &0, &None);
-    w.env.set_auths(&[]);
-
-    // It completes a recovery whose evidence carries the victim's nullifier.
-    let replacements = w.replacements(&w.new_key(), Some(enrollment(&w.env, 8)));
-    let source = other_client.applied_doc().unwrap();
-    let id = w.ctl().begin_lost_key(&other, &replacements);
-    let target = w
-        .compiler()
-        .derive_target(&source, &source, &RecoveryAction::LostKey, &replacements)
-        .canonical;
-    let own = enrollment(&w.env, 7).id;
-    let at = w.pool_client().enrollment(&other, &own).unwrap();
-    let st = w.ctl().statement(&other, &id, &Initiate);
-    let evidence = ZkEvidence {
-        tree_id: at.tree_id,
-        root: w.pool_client().tree(&at.tree_id).root,
-        nullifier: victim_n.clone(),
-        proof: mock_proof(&w.env, &w.digest(&st), &own, &victim_n),
-    };
-    w.ctl().submit_zk(&other, &id, &Initiate, &evidence);
-    w.advance(DELAY);
-    let root = w.invocation(
-        &other,
-        "apply_doc",
-        std::vec![w.sc(target.clone()), w.sc(0u32), w.sc(None::<u64>)],
-    );
-    w.env.set_auths(&[w.recovery_rule_entry_for(&other, root)]);
-    other_client.apply_doc(&target, &0, &None);
-    w.env.set_auths(&[]);
-    assert!(w.ctl().nullifier_spent(&other, &victim_n));
-    assert!(!w.ctl().nullifier_spent(&w.account, &victim_n));
-
-    // The victim's credential still proves, and its own completion spends it.
-    let (victim_attempt, _, victim_target) = open_lost_key(&w, Some(enrollment(&w.env, 2)));
-    w.try_zk(victim_attempt, Initiate, &victim_credential)
-        .expect("the victim's proof is still accepted");
-    w.advance(DELAY);
-    w.complete(&victim_target).unwrap();
-    assert!(w.ctl().nullifier_spent(&w.account, &victim_n));
-}
 
 /// `enforce` leaves a marker that only the same invocation's `rcv_sync`
 /// consumes. The account calls `enforce` only for a completion, whose one
@@ -1048,7 +896,7 @@ fn the_recovery_rule_for_an_unexecuted_sub_invocation_leaves_no_marker() {
     let w = world();
     let doc = w.doc(Some(w.recovery("loss", Mode::Guardian)));
     w.enroll(&doc);
-    let (id, _, target) = open_lost_key(&w, None);
+    let (id, _, target) = open_lost_key(&w);
     authorize(&w, id);
     w.advance(DELAY);
 
@@ -1113,85 +961,6 @@ fn the_recovery_rule_for_an_unexecuted_sub_invocation_leaves_no_marker() {
 }
 
 #[test]
-fn nullifiers_are_never_reserved_or_released() {
-    let w = world();
-    w.enroll(&w.doc(Some(w.recovery("loss", Mode::Combined))));
-    let credential = enrollment(&w.env, 1).id;
-    let n = nullifier(&w.env, &credential);
-    let (a, _, _) = open_lost_key(&w, Some(enrollment(&w.env, 2)));
-    let (b, _, target) = open_lost_key(&w, Some(enrollment(&w.env, 3)));
-
-    // The same credential evidences both attempts: nothing is reserved.
-    w.try_zk(a, Initiate, &credential).unwrap();
-    w.try_zk(b, Initiate, &credential).unwrap();
-    assert!(!w.ctl().nullifier_spent(&w.account, &n));
-
-    // Cancelling one attempt needs both factors, and releases nothing.
-    w.guardian(0, a, Cancel);
-    w.guardian(1, a, Cancel);
-    assert_eq!(
-        state(&w, a),
-        AttemptState::Collecting,
-        "guardians alone do not cancel Combined"
-    );
-    w.try_zk(a, Cancel, &credential).unwrap();
-    assert_eq!(state(&w, a), AttemptState::Cancelled);
-    assert!(!w.ctl().nullifier_spent(&w.account, &n));
-
-    // The other attempt needs both factors too, then completes and spends.
-    w.guardian(0, b, Initiate);
-    assert_eq!(state(&w, b), AttemptState::Collecting);
-    w.guardian(1, b, Initiate);
-    assert_eq!(state(&w, b), AttemptState::Authorized);
-    w.advance(DELAY);
-    w.complete(&target).unwrap();
-    assert!(w.ctl().nullifier_spent(&w.account, &n));
-}
-
-#[test]
-fn protected_zk_reconfiguration_is_its_own_proven_action() {
-    let w = world();
-    w.enroll(&w.doc(Some(w.recovery("protected", Mode::Zk))));
-    let credential = enrollment(&w.env, 1).id;
-    let mut slower = w.recovery("protected", Mode::Zk);
-    slower.delay = DELAY * 2;
-    let next = w.doc(Some(slower));
-    let until = w.ledger() + 50;
-    let set = StatementSubject::Reconfigure(ConfigChange::Set(w.config_hash(&next)));
-
-    // A proof of another action does not serve.
-    let remove = StatementSubject::Reconfigure(ConfigChange::Remove);
-    let wrong = w.proof(
-        &w.ctl().change_statement(&w.account, &remove, &until),
-        &credential,
-    );
-    assert_eq!(
-        w.ctl()
-            .try_submit_zk_change(&w.account, &set, &until, &wrong),
-        Err(Ok(RecoveryError::ZkEvidenceRejected))
-    );
-    assert_eq!(
-        err(w.apply(&next, until)),
-        rec(RecoveryError::ConditionNotMet)
-    );
-
-    let proof = w.proof(
-        &w.ctl().change_statement(&w.account, &set, &until),
-        &credential,
-    );
-    w.ctl().submit_zk_change(&w.account, &set, &until, &proof);
-    w.apply(&next, until).expect("proven reconfiguration");
-    assert_eq!(w.ctl().config(&w.account).unwrap().delay_ledgers, DELAY * 2);
-    // Proving a change spends nothing.
-    assert!(!w
-        .ctl()
-        .nullifier_spent(&w.account, &nullifier(&w.env, &credential)));
-}
-
-/// Spec §7.3 rule 8: a replaced credential leaves the account. Swapping two
-/// replaceable slots' credentials would keep both replaced credentials
-/// authorizing, and the completion would revoke credentials it installs.
-#[test]
 fn swapping_credentials_between_slots_is_refused() {
     let w = world();
     let mut r = w.recovery("loss", Mode::Guardian);
@@ -1209,7 +978,6 @@ fn swapping_credentials_between_slots_is_refused() {
                 credential: Credential::Delegated(w.device.clone()),
             },
         ],
-        zk_enrollment: soroban_sdk::Vec::new(&w.env),
     };
     assert_eq!(
         w.ctl().try_begin_lost_key(&w.account, &swap),
@@ -1229,124 +997,10 @@ fn swapping_credentials_between_slots_is_refused() {
                 credential: Credential::Delegated(w.new_key()),
             },
         ],
-        zk_enrollment: soroban_sdk::Vec::new(&w.env),
     };
     assert_eq!(
         w.ctl().try_begin_lost_key(&w.account, &shuffle),
         Err(Ok(RecoveryError::ReplacedCredentialRetained))
-    );
-}
-
-/// Spec §7.3 rule 4: the enrollment-id freshness check is the controller's,
-/// against the account's `is_enrolled_id`; the pure derivation cannot see
-/// the account's history.
-#[test]
-fn a_recovery_cannot_rotate_to_an_enrollment_id_the_account_used() {
-    let w = world();
-    w.enroll(&w.doc(Some(w.recovery("loss", Mode::Zk))));
-    let mut rotated = w.recovery("loss", Mode::Zk);
-    rotated.enrollment = Some(enrollment(&w.env, 2));
-    w.enroll(&w.doc(Some(rotated)));
-    for used in [1u8, 2] {
-        let replacements = w.replacements(&w.new_key(), Some(enrollment(&w.env, used)));
-        assert_eq!(
-            w.ctl().try_begin_lost_key(&w.account, &replacements),
-            Err(Ok(RecoveryError::EnrollmentIdReused)),
-            "enrollment {used}"
-        );
-    }
-    // The pure derivation accepts the same rotation: freshness is history.
-    let replacements = w.replacements(&w.new_key(), Some(enrollment(&w.env, 1)));
-    let current = w.client().applied_doc().unwrap();
-    w.compiler()
-        .derive_target(&current, &current, &RecoveryAction::LostKey, &replacements);
-    w.ctl().begin_lost_key(
-        &w.account,
-        &w.replacements(&w.new_key(), Some(enrollment(&w.env, 3))),
-    );
-}
-
-/// Spec §3.4 at the shared controller. An enrolled account that is not a
-/// perch account reaches `rcv_sync` without the account's own check, so the
-/// controller itself refuses a ZK factor changed without a new enrollment
-/// id. A plain generated address stands in for such an account.
-#[test]
-fn the_controller_itself_refuses_a_zk_factor_changed_in_place() {
-    let w = world();
-    let raw = Address::generate(&w.env);
-    let hash = BytesN::from_array(&w.env, &[7; 32]);
-    let config = |r: &Recovery| {
-        w.compiler()
-            .compile_doc(&w.doc(Some(r.clone())).bytes(&w))
-            .recovery
-            .get(0)
-            .unwrap()
-    };
-    let sync = |r: &Recovery| {
-        w.ctl()
-            .try_rcv_sync(&raw, &hash, &vec![&w.env, config(r)], &0)
-    };
-    w.env.mock_all_auths();
-
-    let base = w.recovery("loss", Mode::Zk);
-    assert_eq!(sync(&base), Ok(Ok(SyncOutcome::Enrolled)));
-
-    // The factor unchanged, other fields changed: a plain reconfiguration.
-    let mut unchanged = base.clone();
-    unchanged.max_cancels += 1;
-    assert_eq!(sync(&unchanged), Ok(Ok(SyncOutcome::Reconfigured)));
-
-    // The factor changed with a new enrollment id.
-    let mut rotated = unchanged.clone();
-    rotated.enrollment = Some(enrollment(&w.env, 2));
-    assert_eq!(sync(&rotated), Ok(Ok(SyncOutcome::Reconfigured)));
-
-    // The factor changed under the same enrollment id: refused, and the
-    // stored configuration is still the rotated one.
-    let mut in_place = rotated.clone();
-    in_place.enrollment.as_mut().unwrap().commitment = BytesN::from_array(&w.env, &[0x02; 32]);
-    assert_eq!(
-        sync(&in_place),
-        Err(Ok(RecoveryError::ZkFactorChangedInPlace))
-    );
-    assert_eq!(w.ctl().config(&raw), Some(config(&rotated)));
-}
-
-#[test]
-fn zk_enrollments_are_fresh_wired_and_never_changed_in_place() {
-    let w = world();
-    w.enroll(&w.doc(Some(w.recovery("loss", Mode::Zk))));
-
-    let mut in_place = w.recovery("loss", Mode::Zk);
-    in_place.enrollment.as_mut().unwrap().commitment = BytesN::from_array(&w.env, &[0x02; 32]);
-    assert_eq!(
-        err(w.apply(&w.doc(Some(in_place)), 0)),
-        PerchAccountError::ZkFactorChangedInPlace
-    );
-
-    let mut rotated = w.recovery("loss", Mode::Zk);
-    rotated.enrollment = Some(enrollment(&w.env, 2));
-    w.enroll(&w.doc(Some(rotated)));
-    assert!(w
-        .pool_client()
-        .enrollment(&w.account, &enrollment(&w.env, 2).id)
-        .is_some());
-
-    // Going back to an id this account enrolled before is refused, even
-    // after removing recovery.
-    w.enroll(&w.doc(None));
-    assert_eq!(
-        err(w.apply(&w.doc(Some(w.recovery("loss", Mode::Zk))), 0)),
-        PerchAccountError::EnrollmentReused
-    );
-
-    // A factor no proof could satisfy is refused at enrollment.
-    let mut unwired = w.recovery("loss", Mode::Zk);
-    unwired.enrollment = Some(enrollment(&w.env, 4));
-    unwired.adapter = w.new_key();
-    assert_eq!(
-        err(w.apply(&w.doc(Some(unwired)), 0)),
-        rec(RecoveryError::ZkWiringMismatch)
     );
 }
 
@@ -1370,7 +1024,7 @@ fn compromise_restores_the_baseline_and_revokes_everything_added_since() {
     w.enroll(&stolen);
 
     let new_owner = w.new_key();
-    let replacements = w.replacements(&new_owner, None);
+    let replacements = w.replacements(&new_owner);
     assert_eq!(
         w.ctl().try_begin_compromise(&w.account, &replacements),
         Err(Ok(RecoveryError::BaselineNotPublished))
@@ -1416,7 +1070,7 @@ fn a_replaced_baseline_credential_never_returns() {
     w.enroll(&moved);
     w.ctl().publish_baseline(&w.account, &baseline.bytes(&w));
 
-    let replacements = w.replacements(&c, None);
+    let replacements = w.replacements(&c);
     let id = w.ctl().begin_compromise(&w.account, &replacements);
     let source = w.ctl().baseline(&w.account).unwrap();
     let target = w.target_bytes(RecoveryAction::Compromise, &source, &replacements);
@@ -1437,7 +1091,6 @@ fn a_replaced_baseline_credential_never_returns() {
     // A second compromise recovery from the same baseline cannot restore A.
     let empty = perch_recovery_interface::credential::ReplacementSet {
         signers: soroban_sdk::Vec::new(&w.env),
-        zk_enrollment: soroban_sdk::Vec::new(&w.env),
     };
     assert_eq!(
         w.ctl().try_begin_compromise(&w.account, &empty),
@@ -1474,7 +1127,7 @@ fn completion_cost_does_not_grow_with_policy_churn() {
         for _ in 0..applications {
             w.enroll(&doc);
         }
-        let (id, _, target) = open_lost_key(&w, None);
+        let (id, _, target) = open_lost_key(&w);
         authorize(&w, id);
         w.advance(DELAY);
         w.complete(&target)
@@ -1498,7 +1151,7 @@ fn an_old_baseline_cannot_restore_a_revoked_credential() {
     w.ctl().publish_baseline(&w.account, &baseline.bytes(&w));
 
     // A lost-key recovery revokes the original owner key.
-    let (id, new_owner, target) = open_lost_key(&w, None);
+    let (id, new_owner, target) = open_lost_key(&w);
     authorize(&w, id);
     w.advance(DELAY);
     w.complete(&target).unwrap();
@@ -1506,7 +1159,6 @@ fn an_old_baseline_cannot_restore_a_revoked_credential() {
     // The baseline still names that key: restoring it as is is refused...
     let empty = perch_recovery_interface::credential::ReplacementSet {
         signers: soroban_sdk::Vec::new(&w.env),
-        zk_enrollment: soroban_sdk::Vec::new(&w.env),
     };
     assert_eq!(
         w.ctl().try_begin_compromise(&w.account, &empty),
@@ -1515,12 +1167,12 @@ fn an_old_baseline_cannot_restore_a_revoked_credential() {
     // ...and so is replacing it with another revoked key; a fresh one works.
     assert_eq!(
         w.ctl()
-            .try_begin_compromise(&w.account, &w.replacements(&w.owner, None)),
+            .try_begin_compromise(&w.account, &w.replacements(&w.owner)),
         Err(Ok(RecoveryError::CredentialRevoked))
     );
     let _ = new_owner;
     w.ctl()
-        .begin_compromise(&w.account, &w.replacements(&w.new_key(), None));
+        .begin_compromise(&w.account, &w.replacements(&w.new_key()));
 }
 
 #[test]
@@ -1531,7 +1183,7 @@ fn replacement_sets_follow_the_permitted_change_rules() {
         w.ctl().try_begin_lost_key(&w.account, set)
     };
     // Not replaceable.
-    let mut device = w.replacements(&w.new_key(), None);
+    let mut device = w.replacements(&w.new_key());
     device.signers.set(
         0,
         perch_recovery_interface::credential::Replacement {
@@ -1544,7 +1196,7 @@ fn replacement_sets_follow_the_permitted_change_rules() {
         Err(Ok(RecoveryError::InvalidReplacements))
     );
     // A different kind of credential for the slot.
-    let mut external = w.replacements(&w.new_key(), None);
+    let mut external = w.replacements(&w.new_key());
     external.signers.set(
         0,
         perch_recovery_interface::credential::Replacement {
@@ -1556,26 +1208,20 @@ fn replacement_sets_follow_the_permitted_change_rules() {
         refused(&external),
         Err(Ok(RecoveryError::InvalidReplacements))
     );
-    // A ZK enrollment for a guardian-only mode.
-    assert_eq!(
-        refused(&w.replacements(&w.new_key(), Some(enrollment(&w.env, 9)))),
-        Err(Ok(RecoveryError::InvalidReplacements))
-    );
     // Nothing to replace.
     let empty = perch_recovery_interface::credential::ReplacementSet {
         signers: soroban_sdk::Vec::new(&w.env),
-        zk_enrollment: soroban_sdk::Vec::new(&w.env),
     };
     assert_eq!(refused(&empty), Err(Ok(RecoveryError::InvalidReplacements)));
     // Spec §7.3 rule 8: "replacing" a slot with the credential it already
     // holds keeps a replaced credential in the target.
     assert_eq!(
-        refused(&w.replacements(&w.owner, None)),
+        refused(&w.replacements(&w.owner)),
         Err(Ok(RecoveryError::ReplacedCredentialRetained))
     );
     // A replacement key equal to another signer's fails document validation.
     assert_eq!(
-        refused(&w.replacements(&w.device, None)),
+        refused(&w.replacements(&w.device)),
         Err(Ok(RecoveryError::InvalidReplacements))
     );
 }

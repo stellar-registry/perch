@@ -36,7 +36,10 @@
 //! `recovery` is whether the id is the instance's `RecoveryRule`. The
 //! entry's TTL is the later of the two. Every other entry of every contract,
 //! the account's included, is compared as stored. The flows apply no grant
-//! document, whose layout also changed (`spec.md` §7.6).
+//! document, whose layout also changed (`spec.md` §7.6), and enroll no ZK
+//! factor, which this source no longer has: the earlier controller's attempt
+//! and change-approval records still carry their ZK fields, always empty
+//! here, and are compared without them ([`without_retired_fields`]).
 //!
 //! `#[ignore]`d because it needs those builds:
 //!
@@ -54,7 +57,6 @@ mod support;
 use perch_account_types::{AuthPayload, ContextRule, ContextRuleType, Signer};
 use perch_recovery::{EvidenceDomain, RecoveryError};
 use perch_recovery_interface::controller::RecoveryRule;
-use perch_recovery_interface::zk::ZkEvidence;
 use perch_recovery_interface::RecoveryAction;
 use perch_testkit::delta::render;
 use soroban_sdk::auth::{Context, ContractContext, CreateContractHostFnContext};
@@ -65,9 +67,7 @@ use soroban_sdk::xdr::{
 use soroban_sdk::{vec, Address, Bytes, BytesN, ContractExecutable, Env, IntoVal, Symbol, Val};
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
-use support::{
-    enrollment, fixed_address, mock_proof, nullifier, world_with, Mode, Opts, World, DELAY, EXPIRY,
-};
+use support::{fixed_address, world_with, Mode, Opts, World, DELAY, EXPIRY};
 use EvidenceDomain::{Cancel, Initiate};
 
 fn wasm(var: &'static str, cell: &'static OnceLock<std::vec::Vec<u8>>) -> &'static [u8] {
@@ -167,7 +167,10 @@ fn ledger(w: &World) -> BTreeMap<String, String> {
                     .map(|m| render(&ScVal::Map(Some(m.clone())), None))
                     .unwrap_or_default()
             ),
-            v => format!("{} ttl {ttl:?}", render(v, None)),
+            v => format!(
+                "{} ttl {ttl:?}",
+                render(&without_retired_fields(v.clone()), None)
+            ),
         };
         out.insert(
             format!(
@@ -189,6 +192,22 @@ fn ledger(w: &World) -> BTreeMap<String, String> {
         );
     }
     out
+}
+
+/// `v` without the earlier controller's ZK fields at their empty values:
+/// `Attempt`'s `zk_nullifier` (none) and `cancel_zk` (false), and
+/// `ChangeApproval`'s `zk` (false). This source's records have no such
+/// field, so on its stack this changes nothing.
+fn without_retired_fields(v: ScVal) -> ScVal {
+    let ScVal::Map(Some(m)) = v else {
+        return v;
+    };
+    let retired = |e: &ScMapEntry| {
+        matches!(&e.key, ScVal::Symbol(s) if matches!(s.to_utf8_string_lossy().as_str(), "zk_nullifier" | "cancel_zk" | "zk"))
+            && matches!(e.val, ScVal::Void | ScVal::Bool(false))
+    };
+    let kept: std::vec::Vec<ScMapEntry> = m.0.iter().filter(|e| !retired(e)).cloned().collect();
+    ScVal::Map(Some(ScMap(kept.try_into().unwrap())))
 }
 
 fn field<'a>(v: &'a ScVal, name: &str) -> &'a ScVal {
@@ -300,15 +319,12 @@ impl Run {
         }
     }
 
-    /// Open a lost-key attempt replacing `owner` (with `zk`, a fresh
-    /// enrollment). Returns the attempt id, the new owner, and the target.
-    fn open_lost_key(
-        &mut self,
-        zk: Option<perch_recovery_interface::credential::ZkEnrollment>,
-    ) -> (u64, Address, Bytes) {
+    /// Open a lost-key attempt replacing `owner`. Returns the attempt id,
+    /// the new owner, and the target.
+    fn open_lost_key(&mut self) -> (u64, Address, Bytes) {
         let w = &self.w;
         let new_owner = w.new_key();
-        let replacements = w.replacements(&new_owner, zk);
+        let replacements = w.replacements(&new_owner);
         let source = w.client().applied_doc().unwrap();
         let id = w.ctl().try_begin_lost_key(&w.account, &replacements);
         let target = w.target_bytes(RecoveryAction::LostKey, &source, &replacements);
@@ -405,7 +421,7 @@ fn lost_key_flow(r: &mut Run) {
     let out = r.w.apply(&r.w.doc(Some(loss)), 0);
     r.step("reconfigure", out);
 
-    let (id, new_owner, target) = r.open_lost_key(None);
+    let (id, new_owner, target) = r.open_lost_key();
     r.guardian(0, id, Initiate);
     r.complete("completion before the delay", &target);
     r.w.advance(DELAY);
@@ -447,7 +463,7 @@ fn compromise_flow(r: &mut Run) {
     r.step("publish_baseline", out);
 
     let new_owner = r.w.new_key();
-    let replacements = r.w.replacements(&new_owner, None);
+    let replacements = r.w.replacements(&new_owner);
     let out = r.w.ctl().try_begin_compromise(&r.w.account, &replacements);
     r.step("begin_compromise", out.as_ref());
     let id = out.unwrap().unwrap();
@@ -463,62 +479,25 @@ fn compromise_flow(r: &mut Run) {
     r.activity("new owner", &new_owner);
 }
 
-/// ZK, `Loss`: a proof, a completion that rotates the enrollment (the
-/// recovery rule installed again under a new id), and the spent nullifier.
-fn zk_flow(r: &mut Run) {
-    let out = r.w.apply(&r.w.doc(Some(r.w.recovery("loss", Mode::Zk))), 0);
-    r.step("enroll", out);
-    let first = enrollment(&r.w.env, 1);
-    let (id, _, target) = r.open_lost_key(Some(enrollment(&r.w.env, 2)));
-    let out = r.w.try_zk(id, Initiate, &first.id);
-    r.step("submit_zk", out);
-    r.w.advance(DELAY);
-    r.complete("completion", &target);
-
-    // The spent nullifier, in a proof the adapter accepts for the rotated
-    // enrollment.
-    let next = enrollment(&r.w.env, 2);
-    let (later, _, _) = r.open_lost_key(Some(enrollment(&r.w.env, 3)));
-    let w = &r.w;
-    let at = w.pool_client().enrollment(&w.account, &next.id).unwrap();
-    let spent = nullifier(&w.env, &first.id);
-    let digest = w.digest(&w.statement(later, Initiate));
-    let evidence = ZkEvidence {
-        tree_id: at.tree_id,
-        root: w.pool_client().tree(&at.tree_id).root,
-        nullifier: spent.clone(),
-        proof: mock_proof(&w.env, &digest, &next.id, &spent),
-    };
-    let out = w
-        .ctl()
-        .try_submit_zk(&w.account, &later, &Initiate, &evidence);
-    r.step("submit_zk with the spent nullifier", out);
-}
-
-/// Combined, `Loss`, one cancel allowed: an owner cancellation, an evidence
+/// Guardian, `Loss`, one cancel allowed: an owner cancellation, an evidence
 /// cancellation that counts, one refused by the cap, and an attempt left to
 /// expire.
 fn cancel_flow(r: &mut Run) {
-    let mut combined = r.w.recovery("loss", Mode::Combined);
-    combined.max_cancels = 1;
-    let out = r.w.apply(&r.w.doc(Some(combined)), 0);
+    let mut loss = r.w.recovery("loss", Mode::Guardian);
+    loss.max_cancels = 1;
+    let out = r.w.apply(&r.w.doc(Some(loss)), 0);
     r.step("enroll", out);
-    let zk = enrollment(&r.w.env, 1).id;
 
     let authorize = |r: &mut Run, id: u64| {
         r.guardian(0, id, Initiate);
         r.guardian(1, id, Initiate);
-        let out = r.w.try_zk(id, Initiate, &zk);
-        r.step("submit_zk", out);
     };
     let cancel_evidence = |r: &mut Run, id: u64| {
         r.guardian(0, id, Cancel);
         r.guardian(1, id, Cancel);
-        let out = r.w.try_zk(id, Cancel, &zk);
-        r.step("submit_zk cancel", out);
     };
 
-    let (first, _, _) = r.open_lost_key(Some(enrollment(&r.w.env, 2)));
+    let (first, _, _) = r.open_lost_key();
     authorize(r, first);
     let cancel =
         r.w.invocation(&r.w.account, "cancel_recovery", std::vec![r.w.sc(first)]);
@@ -527,11 +506,11 @@ fn cancel_flow(r: &mut Run) {
     r.w.env.set_auths(&[]);
     r.step("cancel_recovery", out);
 
-    let (second, _, _) = r.open_lost_key(Some(enrollment(&r.w.env, 3)));
+    let (second, _, _) = r.open_lost_key();
     authorize(r, second);
     cancel_evidence(r, second);
 
-    let (third, _, target) = r.open_lost_key(Some(enrollment(&r.w.env, 4)));
+    let (third, _, target) = r.open_lost_key();
     authorize(r, third);
     cancel_evidence(r, third);
     r.w.advance(DELAY + EXPIRY);
@@ -565,7 +544,7 @@ fn switch_flow(r: &mut Run) {
     let out = r.w.apply(&r.w.doc(Some(moved)), 0);
     r.step("switch", out);
     r.w.controller = second;
-    let (id, _, target) = r.open_lost_key(None);
+    let (id, _, target) = r.open_lost_key();
     r.guardian(0, id, Initiate);
     r.guardian(1, id, Initiate);
     r.w.advance(DELAY);
@@ -577,7 +556,6 @@ fn switch_flow(r: &mut Run) {
 fn recovery_flows_read_the_same() {
     same("lost key", lost_key_flow);
     same("compromise", compromise_flow);
-    same("zk", zk_flow);
     same("cancel", cancel_flow);
     same("switch", switch_flow);
 }
@@ -792,7 +770,7 @@ fn hook_transcript(prev: bool) -> std::vec::Vec<String> {
     // Completion: no attempt, collecting, authorized before the delay,
     // inside the window, at expiry.
     let new_owner = w.new_key();
-    let replacements = w.replacements(&new_owner, None);
+    let replacements = w.replacements(&new_owner);
     let source = w.client().applied_doc().unwrap();
     let target = w.target_bytes(RecoveryAction::LostKey, &source, &replacements);
     let grid = |phase: &str, push: &mut dyn FnMut(String, String, &World)| {
@@ -831,7 +809,7 @@ fn hook_transcript(prev: bool) -> std::vec::Vec<String> {
     // A second attempt, authorized and left to expire.
     let (second, _, second_target) = {
         let new_owner = w.new_key();
-        let replacements = w.replacements(&new_owner, None);
+        let replacements = w.replacements(&new_owner);
         let source = w.client().applied_doc().unwrap();
         let id = w.ctl().begin_lost_key(&w.account, &replacements);
         let target = w.target_bytes(RecoveryAction::LostKey, &source, &replacements);

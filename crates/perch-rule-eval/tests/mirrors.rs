@@ -11,11 +11,11 @@
 use perch_rule_eval::convert::{address, contexts, host_address, val};
 use perch_rule_eval::{
     doc_of, CompiledModel, ModelArg, ModelCap, ModelPred, ModelPrincipals, ModelRecovery,
-    ModelRule, ModelScope, ModelSigner, ModelZk, StoredCap, StoredRecord, StoredRule,
+    ModelRule, ModelScope, ModelSigner, StoredCap, StoredRecord, StoredRule,
 };
 use rule_eval::{
     ArgConstraint, Cap, Cond, Doc, DocCap, DocRule, Functions, Pred, Principals, Recovery, Rule,
-    Scope, Signer, SignerDecl, SpendEntry, SpendRecord, Target, Val, ZkFactor,
+    Scope, Signer, SignerDecl, SpendEntry, SpendRecord, Target, Val,
 };
 use rule_eval_conformance::rules_eq;
 use soroban_facade::xdr;
@@ -532,13 +532,6 @@ fn model_from_doc(e: &Env, d: &Doc) -> CompiledModel {
             e,
             d.recovery.iter().map(|r| ModelRecovery {
                 controller: a(&r.controller),
-                zk: SVec::from_iter(
-                    e,
-                    r.zk.iter().map(|z| ModelZk {
-                        adapter: a(&z.adapter),
-                        pool: a(&z.pool),
-                    }),
-                ),
             }),
         ),
     }
@@ -588,10 +581,7 @@ fn gen_doc(r: &mut Rng, p: &Pools) -> Doc {
         }),
         recovery: (r.below(2) == 0).then(|| Recovery {
             controller: r.pick(&p.addresses),
-            zk: (r.below(2) == 0).then(|| ZkFactor {
-                adapter: r.pick(&p.addresses),
-                pool: r.pick(&p.addresses),
-            }),
+            zk: None,
         }),
     }
 }
@@ -646,10 +636,7 @@ fn a_model_holding_two_of_what_holds_one_has_no_document() {
         not_after_ledger: None,
         cap: SVec::new(&e),
     };
-    let recovery = ModelRecovery {
-        controller: a.clone(),
-        zk: SVec::new(&e),
-    };
+    let recovery = ModelRecovery { controller: a };
     let model = |rules: Vec<ModelRule>, recovery: Vec<ModelRecovery>| CompiledModel {
         signers: SVec::new(&e),
         rules: SVec::from_iter(&e, rules),
@@ -670,20 +657,8 @@ fn a_model_holding_two_of_what_holds_one_has_no_document() {
         "two caps"
     );
     assert!(
-        doc_of(&e, &model(vec![], vec![recovery.clone(), recovery.clone()])).is_none(),
+        doc_of(&e, &model(vec![], vec![recovery.clone(), recovery])).is_none(),
         "two recovery configurations"
-    );
-    let zk = ModelZk {
-        adapter: a.clone(),
-        pool: a,
-    };
-    let two_zk = ModelRecovery {
-        zk: SVec::from_array(&e, [zk.clone(), zk]),
-        ..recovery
-    };
-    assert!(
-        doc_of(&e, &model(vec![], vec![two_zk])).is_none(),
-        "two ZK factors"
     );
 }
 

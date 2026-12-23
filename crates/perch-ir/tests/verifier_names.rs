@@ -221,7 +221,6 @@ fn a_recovery_replacement_keeps_the_signers_verifier_name() {
                 verifier_name: None,
             },
         }],
-        None,
     )
     .unwrap();
     assert_eq!(

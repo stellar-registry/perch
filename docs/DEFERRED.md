@@ -122,9 +122,8 @@ so that schema validation and the parser agree (a schema that rejected a
 document the parser accepts would mislead an offline editor). It therefore
 accepts the same non-canonical spellings the "Canonical value spellings" entry
 above lists: a `cap.limit` with a leading `+` or leading zeros, and signer-key
-hex in either case. It *does* pin the 64-lowercase-hex digest fields
-(`doc-hash`, `circuit-id`, `enrollment-id`, `commitment`) because the parser
-already requires that form. These checks stay outside the schema, with the
+hex in either case. It *does* pin the 64-lowercase-hex digest field
+(`doc-hash`) because the parser already requires that form. These checks stay outside the schema, with the
 authority unchanged:
 
 - duplicate raw JSON keys, which a validator of already-parsed JSON cannot
@@ -334,7 +333,7 @@ v1 canonical form and fragment hashes. Its link to the Rust code is
 empirical (shared vectors, round-trips, fuzzing), not deductive. There is no
 formal model of the recovery controller's state machine, account
 authorization (`__check_auth`, OZ rule selection, the delta `apply_doc`, the
-revision), the ZK circuit, verifier, adapter, and pool, the doc compiler
+revision), the doc compiler
 beyond canonical bytes and `config_hash` (validation, `derive_target`), or
 the recovery statement encoding. Tests cover these instead
 ([`verification/PLAN.md`](verification/PLAN.md#coverage-today)).
@@ -415,9 +414,8 @@ refused as an ordinary write (recovery [`spec.md`](recovery/spec.md) §10 T5).
 canonical target, so the identity is bound — this neither installs a different
 policy nor bypasses the `Protected` freeze. The effect is a misclassification:
 an owner-authorized ordinary write over the authorized target, in the same
-ledger as a leftover marker, runs the completion's revocation,
-nullifier-spending, and epoch effects, rather than a loss of the target
-binding.
+ledger as a leftover marker, runs the completion's revocation and epoch
+effects, rather than a loss of the target binding.
 
 **Exit criterion and follow-up review:** `rcv_sync` receives the completing
 invocation's input-byte hash from the account (`sha256` of the `apply_doc`

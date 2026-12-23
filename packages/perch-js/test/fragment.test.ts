@@ -57,17 +57,14 @@ describe('ruleHash', () => {
   });
 });
 
-// Pinned from an independent cut of each fixture's canonical `recovery`
+// Pinned from an independent cut of the fixture's canonical `recovery`
 // member (sha256("perch/recovery/config" || bytes)); the Rust doc compiler's
-// `config_hash` is pinned to the same values in
+// `config_hash` is pinned to the same value in
 // crates/integration-tests/tests/fragment_hashes.rs.
 describe('configHash', () => {
-  it('matches the pinned recovery fixtures', () => {
+  it('matches the pinned recovery fixture', () => {
     expect(configHash(fixture('ci-publish-recovery.json'))).toBe(
       '82157c6fc97d9dbf5216417cae232e2301a78e3c373580c70013586b4c342d14',
-    );
-    expect(configHash(fixture('ci-publish-recovery-combined.json'))).toBe(
-      '6f44a3313c66ff6bab1719f684e4f58b04b10ec930624f8a6432ba761cd1ae78',
     );
   });
 

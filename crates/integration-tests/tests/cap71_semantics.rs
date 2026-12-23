@@ -1,5 +1,5 @@
-//! The host and OZ-fork authorization behaviour `docs/recovery/spec.md`
-//! relies on, pinned under ENFORCING authorization (`set_auths`, never
+//! The host authorization behaviour `docs/recovery/spec.md` relies on,
+//! pinned under ENFORCING authorization (`set_auths`, never
 //! `mock_all_auths`, which skips `__check_auth` entirely — see AGENTS.md).
 //! Each test is one property in `docs/recovery/cap-0071.md`:
 //!
@@ -24,9 +24,12 @@
 //!   a read, so an account's `__check_auth` must not call the controller
 //!   that is collecting its approval (why the freeze is a local mirror).
 //!
-//! The contracts here are minimal stand-ins (an OZ `do_check_auth` account, a
-//! recording delegate, a hook, a policy), so these tests pin the pinned
-//! `stellar-accounts` fork and `soroban-env-host`, not perch's own contracts.
+//! The contracts here are minimal stand-ins (an account, a recording
+//! delegate, a hook, a policy), so these tests pin `soroban-env-host`, not
+//! perch's own contracts. The account selects rules from OZ's registry and
+//! authenticates a delegated signer as the perch account does
+//! (`perch-smart-account` `auth::authenticate`): through the host's
+//! `delegate_auth` (CAP-0071), not an auth entry of the delegate's own.
 
 extern crate std;
 
@@ -45,8 +48,8 @@ use soroban_sdk::{
 };
 use stellar_accounts::policies::Policy;
 use stellar_accounts::smart_account::{
-    add_context_rule, do_check_auth, AuthPayload, ContextRule, ContextRuleType, Signer,
-    SmartAccountError,
+    add_context_rule, get_validated_context_by_id, AuthPayload, ContextRule, ContextRuleType,
+    Signer, SmartAccountError,
 };
 
 // ---------------------------------------------------------------------------
@@ -55,8 +58,21 @@ use stellar_accounts::smart_account::{
 
 const GUARD: Symbol = symbol_short!("guard");
 
-/// An OZ smart account. With `GUARD` set, `__check_auth` first refuses any
-/// context naming a reserved invoker-only function (spec §15).
+#[allow(unused)]
+#[contractclient(name = "EnforceClient")]
+trait EnforceInterface {
+    fn enforce(
+        e: &Env,
+        context: Context,
+        authenticated_signers: Vec<Signer>,
+        context_rule: ContextRule,
+        smart_account: Address,
+    );
+}
+
+/// A smart account on OZ's rule registry. With `GUARD` set, `__check_auth`
+/// first refuses any context naming a reserved invoker-only function (spec
+/// §15).
 #[contract]
 struct TestAccount;
 
@@ -84,7 +100,31 @@ impl CustomAccountInterface for TestAccount {
                 }
             }
         }
-        do_check_auth(&e, &signature_payload, &signatures, &auth_contexts)
+        if signatures.context_rule_ids.len() != auth_contexts.len() {
+            return Err(SmartAccountError::ContextRuleIdsLengthMismatch);
+        }
+        let signers = signatures.signers.keys();
+        let mut selected = Vec::new(&e);
+        for (context, id) in auth_contexts.iter().zip(signatures.context_rule_ids.iter()) {
+            selected.push_back(get_validated_context_by_id(&e, &context, &signers, id));
+        }
+        for signer in signers.iter() {
+            match signer {
+                Signer::Delegated(delegate) => e.custom_account().delegate_auth(&delegate),
+                Signer::External(..) => return Err(SmartAccountError::ExternalVerificationFailed),
+            }
+        }
+        for (rule, context, matched) in selected.iter() {
+            for policy in rule.policies.iter() {
+                EnforceClient::new(&e, &policy).enforce(
+                    &context,
+                    &matched,
+                    &rule,
+                    &e.current_contract_address(),
+                );
+            }
+        }
+        Ok(())
     }
 }
 
@@ -195,7 +235,7 @@ impl Policy for GatePolicy {
         _context_rule: ContextRule,
         smart_account: Address,
     ) {
-        // Passes by invoker authorization: the account's `do_check_auth`
+        // Passes by invoker authorization: the account's `__check_auth`
         // is the direct caller. No extra auth entry exists for it.
         smart_account.require_auth();
         assert!(authenticated_signers.is_empty());
@@ -448,8 +488,8 @@ fn c3_a_refusing_delegate_fails_the_delegating_account() {
 
 /// The same delegate approval passes under either of two rules that both
 /// list the delegate, and the delegate sees the identical payload: its
-/// approval is not bound to the rule the submitter selects. (OZ binds
-/// `context_rule_ids` only into the digest *external* signers sign.)
+/// approval is not bound to the rule the submitter selects. (An account
+/// binds `context_rule_ids` only into the digest *external* signers sign.)
 #[test]
 fn c4_delegate_approval_does_not_bind_rule_selection() {
     let run = |pick_second: bool| -> BytesN<32> {

@@ -770,8 +770,8 @@ fn a_signer_keeping_its_id_with_a_new_key_is_swapped_in_every_rule_that_names_it
 #[test]
 fn a_one_signer_rule_swaps_its_only_signer_in_place() {
     // The compromise shape: the admin's only key changes. Nothing on the rule
-    // survives; one `reconcile_signers` swaps the key, checking the final
-    // set as a whole, so the rule is never empty.
+    // survives; the in-place edit swaps the key, checking the final set as
+    // a whole, so the rule is never empty.
     let a = doc(delegated(1), std::vec![admin(&[0])]);
     let mut b = a.clone();
     b.signers[0].key = KeyModel::Delegated(5);

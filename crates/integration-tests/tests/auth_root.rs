@@ -1,4 +1,4 @@
-//! Exact-root rules under Soroban 29.0.1 enforcing auth and real Ed25519
+//! Exact-root rules under Soroban 30.0.1 enforcing auth and real Ed25519
 //! signatures. No mock auth: even setup uses host authorization entries.
 //!
 //! Game::guess preserves the relevant behavior of guess-the-number commit

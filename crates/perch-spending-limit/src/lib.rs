@@ -15,7 +15,10 @@
 //!
 //! This crate is a thin, deployable wrapper: it forwards the three `Policy`
 //! lifecycle methods to [`stellar_accounts::policies::spending_limit`], adding no
-//! logic of its own. Like the interpreter and doc-compiler it is a
+//! logic of its own, events included. OZ keeps the window as a ring of at most
+//! 24 buckets: a transfer counts for at least `period_ledgers` ledgers and is
+//! released within two buckets after that (exactly then for periods of up to
+//! 24 ledgers). Like the interpreter and doc-compiler it is a
 //! constructorless, content-addressed singleton: one deployed instance serves
 //! every account, because `spending_limit` keys all state by
 //! `(smart_account, context_rule_id)`.
@@ -76,13 +79,13 @@ impl Policy for PerchSpendingLimit {
         context_rule: ContextRule,
         smart_account: Address,
     ) {
-        spending_limit::install_no_events(e, &install_params, &context_rule, &smart_account)
+        spending_limit::install(e, &install_params, &context_rule, &smart_account)
     }
 
     /// Remove the cap's state for `(smart_account, rule)`. Panics if none is
     /// installed. Requires the account's authorization.
     fn uninstall(e: &Env, context_rule: ContextRule, smart_account: Address) {
-        spending_limit::uninstall_no_events(e, &context_rule, &smart_account)
+        spending_limit::uninstall(e, &context_rule, &smart_account)
     }
 }
 

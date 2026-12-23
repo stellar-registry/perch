@@ -22,7 +22,9 @@ use perch_recovery_interface::config::{
 use perch_recovery_interface::{ConfigChange, RecoveryAction, StatementSubject};
 use soroban_sdk::testutils::Address as _;
 use soroban_sdk::{vec, Address, Bytes, BytesN, Env, String};
-use support::mldsa::{deploy_verifier, guardians, sig_data, MlDsaGuardian as Guardian, Refusal};
+use support::mldsa::{
+    deploy_verifier, guardians, sig_data, verifier_name, MlDsaGuardian as Guardian, Refusal,
+};
 use support::*;
 
 use EvidenceDomain::{Cancel, Initiate};
@@ -43,7 +45,10 @@ fn setup(profile: &'static str, address_guardians: bool, quorum: u32) -> Setup {
     if !address_guardians {
         r.guardians = Some(std::vec![]);
     }
-    r.key_guardians = keys.iter().map(|k| k.decl(&w.env, &verifier)).collect();
+    r.key_guardians = keys
+        .iter()
+        .map(|k| k.decl(&w.env, &verifier_name(), &verifier))
+        .collect();
     r.quorum = quorum;
     w.enroll(&w.doc(Some(r)));
     Setup { w, keys }

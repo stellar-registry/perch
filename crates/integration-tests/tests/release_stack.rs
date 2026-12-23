@@ -207,25 +207,6 @@ fn repo() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-/// The ML-DSA verifier's wasm and version: the stack's own copy when it
-/// carries one (a deployment's stack holds the released bytes), else the
-/// release wasm `stellar contract build --package perch-mldsa-verifier`
-/// writes, at this source's version.
-fn mldsa_verifier(stack: &Stack) -> (std::vec::Vec<u8>, String) {
-    let package = support::mldsa::VERIFIER_PACKAGE;
-    if let Some(wasm) = stack.wasm.get(package) {
-        return (wasm.clone(), stack.versions[package].clone());
-    }
-    let path = repo().join("target/wasm32v1-none/release/perch_mldsa_verifier.wasm");
-    let wasm = std::fs::read(&path).unwrap_or_else(|e| {
-        panic!(
-            "{}: {e} (stellar contract build --package {package})",
-            path.display()
-        )
-    });
-    (wasm, support::mldsa::VERIFIER_VERSION.into())
-}
-
 /// The built (or fetched) stack: `build.json` and the wasm it names.
 struct Stack {
     registry: String,
@@ -317,10 +298,11 @@ struct World {
     /// `verifier-name` a document names it by.
     webauthn: Address,
     webauthn_name: String,
-    /// perch-mldsa-verifier ([`mldsa_verifier`]), published and
-    /// `deploy_stateless`'d through `perch/verifiers` like the WebAuthn
-    /// verifier: what an ML-DSA key guardian names.
+    /// The stack's perch-mldsa-verifier, published and `deploy_stateless`'d
+    /// through `perch/verifiers` like the WebAuthn verifier, and the
+    /// `verifier-name` an ML-DSA key guardian names it by.
     mldsa: Address,
+    mldsa_name: String,
     compiler: Address,
     controller: Address,
     target: Address,
@@ -413,11 +395,14 @@ fn world() -> World {
         reg.publish_hash(&name, &manager, &hash, &version);
         reg.deploy_stateless(&name, &Some(version), &None)
     };
+    let mldsa_package = support::mldsa::VERIFIER_PACKAGE;
+    let mldsa_version = stack.versions[mldsa_package].clone();
     let mldsa = {
-        let (wasm, version) = mldsa_verifier(&stack);
-        let name = soroban_sdk::String::from_str(&env, support::mldsa::VERIFIER_PACKAGE);
-        let version = soroban_sdk::String::from_str(&env, &version);
-        let hash = env.deployer().upload_contract_wasm(wasm.as_slice());
+        let name = soroban_sdk::String::from_str(&env, mldsa_package);
+        let version = soroban_sdk::String::from_str(&env, &mldsa_version);
+        let hash = env
+            .deployer()
+            .upload_contract_wasm(stack.wasm[mldsa_package].as_slice());
         let reg =
             perch_constructorless_registry::ConstructorlessRegistryClient::new(&env, &verifiers);
         reg.publish_hash(&name, &manager, &hash, &version);
@@ -438,6 +423,7 @@ fn world() -> World {
         webauthn,
         webauthn_name: format!("perch-webauthn-verifier@{webauthn_version}"),
         mldsa,
+        mldsa_name: format!("{mldsa_package}@{mldsa_version}"),
         compiler,
         controller,
         target,
@@ -933,7 +919,7 @@ impl World {
         );
         let keys: std::vec::Vec<String> = keys
             .iter()
-            .map(|k| k.decl(&self.env, &self.mldsa).json())
+            .map(|k| k.decl(&self.env, &self.mldsa_name, &self.mldsa).json())
             .collect();
         let address = if with_address {
             format!(r#""guardians":[{}],"#, guardians.join(","))

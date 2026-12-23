@@ -14,7 +14,7 @@ use perch_recovery::{AttemptState, RecoveryError};
 use perch_recovery_interface::credential::{Credential, Replacement, ReplacementSet};
 use perch_recovery_interface::RecoveryAction;
 use soroban_sdk::{vec, Address, Bytes, BytesN, String};
-use support::mldsa::{deploy_verifier, guardians, MlDsaGuardian};
+use support::mldsa::{deploy_verifier, guardians, verifier_name, MlDsaGuardian};
 use support::*;
 
 use perch_recovery::EvidenceDomain::{Cancel, Initiate};
@@ -43,7 +43,10 @@ fn recovery(
     if !with_address {
         r.guardians = Some(std::vec![]);
     }
-    r.key_guardians = keys.iter().map(|k| k.decl(&w.env, verifier)).collect();
+    r.key_guardians = keys
+        .iter()
+        .map(|k| k.decl(&w.env, &verifier_name(), verifier))
+        .collect();
     r.quorum = 2;
     r
 }
@@ -193,7 +196,7 @@ fn a_replacement_cannot_take_a_key_guardians_key() {
     r.replaceable = std::vec!["owner", "pq"];
     let doc = w.doc(Some(r)).json(&w);
     let pq_key = MlDsaGuardian::new(9);
-    let decl = pq_key.decl(&w.env, &verifier);
+    let decl = pq_key.decl(&w.env, &verifier_name(), &verifier);
     let signer = std::format!(
         r#"{{"id":"pq","verifier":"{}","verifier-name":"{}","key":"{}"}}"#,
         strkey(&verifier),

@@ -23,8 +23,13 @@ pub fn deploy_verifier(w: &World) -> Address {
     perch_testkit::verifiers::deploy_named(
         &w.env,
         perch_mldsa_verifier::PerchMlDsaVerifier,
-        &std::format!("{VERIFIER_PACKAGE}@{VERIFIER_VERSION}"),
+        &verifier_name(),
     )
+}
+
+/// The `verifier-name` [`deploy_verifier`] publishes the verifier under.
+pub fn verifier_name() -> std::string::String {
+    std::format!("{VERIFIER_PACKAGE}@{VERIFIER_VERSION}")
 }
 
 /// Three key guardians, the keys every key-guardian suite uses.
@@ -109,10 +114,11 @@ impl MlDsaGuardian {
             .map(|r| r.unwrap())
     }
 
-    /// This key as a document's key guardian under `verifier`.
-    pub fn decl(&self, env: &Env, verifier: &Address) -> KeyGuardianDecl {
+    /// This key as a document's key guardian under `verifier`, which the
+    /// world's `perch/verifiers` publishes as `name`.
+    pub fn decl(&self, env: &Env, name: &str, verifier: &Address) -> KeyGuardianDecl {
         KeyGuardianDecl {
-            name: std::format!("{VERIFIER_PACKAGE}@{VERIFIER_VERSION}"),
+            name: name.into(),
             verifier: verifier.clone(),
             key: self.key(env).to_array(),
         }

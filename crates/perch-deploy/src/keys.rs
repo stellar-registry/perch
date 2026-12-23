@@ -35,7 +35,7 @@ impl SeedKey {
 
     /// The G… account funded to pay fees — same key pair as the auth signer.
     pub fn account(&self) -> String {
-        // strkey 0.0.16 returns a heapless string; widen to an owned String.
+        // strkey 1.0 returns a heapless string; widen to an owned String.
         stellar_strkey::ed25519::PublicKey(self.public)
             .to_string()
             .as_str()

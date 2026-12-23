@@ -16,7 +16,7 @@ rule-eval = { workspace = true }
 # testutils in a host bin: `Env::default()` is the only way to get an Env for
 # the model and ToXdr off-chain, and the sdk gates it behind this feature.
 soroban-sdk = { workspace = true, features = ["testutils"] }
-# Pinned to the exact version soroban-env-common pins (`=28.0.0`) so there is
+# Pinned to the exact version soroban-env-common pins (`=30.0.0`) so there is
 # ONE stellar-xdr in the build and `soroban_sdk::xdr` types unify with ours.
 # (Since 27.x the crate is flat: no `curr` feature/module — types live at the root.)
 stellar-xdr = { version = "=30.0.0", features = ["base64", "serde", "serde_json"] }

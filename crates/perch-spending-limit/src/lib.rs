@@ -15,13 +15,13 @@
 //!
 //! This crate is a thin, deployable wrapper: it forwards the three `Policy`
 //! lifecycle methods to [`stellar_accounts::policies::spending_limit`], adding no
-//! logic of its own, events included. OZ keeps the window as a ring of at most
-//! 24 buckets: a transfer counts for at least `period_ledgers` ledgers and is
-//! released within two buckets after that (exactly then for periods of up to
-//! 24 ledgers). Like the interpreter and doc-compiler it is a
-//! constructorless, content-addressed singleton: one deployed instance serves
-//! every account, because `spending_limit` keys all state by
-//! `(smart_account, context_rule_id)`.
+//! logic of its own, events included. OZ splits the period into at most 24
+//! buckets (a ring of at most 25): a transfer counts for at least
+//! `period_ledgers` ledgers and is released within two buckets after that
+//! (exactly then for periods of up to 24 ledgers). Like the interpreter and
+//! doc-compiler it is a constructorless, content-addressed singleton: one
+//! deployed instance serves every account, because `spending_limit` keys all
+//! state by `(smart_account, context_rule_id)`.
 //!
 //! The cap's parameters ([`SpendingLimitAccountParams`]) are `spending_limit`
 //! (the cumulative i128 ceiling) and `period_ledgers` (the rolling window). The

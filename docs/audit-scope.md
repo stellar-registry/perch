@@ -415,8 +415,9 @@ Each is stated in full where linked.
    recovery statement, credential fingerprints, and replacement sets.
 4. [`../CANONICAL.md`](../CANONICAL.md): CANON v1, the document identity
    and fragment hashes.
-5. [`recovery/cap-0071.md`](recovery/cap-0071.md): the host and OZ
-   delegated-auth and invoker-auth behaviour the spec relies on.
+5. [`recovery/cap-0071.md`](recovery/cap-0071.md): the host's
+   delegated-auth and invoker-auth behaviour, and the Perch account's own
+   delegated arm, that the spec relies on.
 6. [`recovery/implementation.md`](recovery/implementation.md): where each
    part of the spec is implemented and tested.
 7. [`recovery/budgets.md`](recovery/budgets.md): measured costs and the

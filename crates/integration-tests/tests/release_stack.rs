@@ -893,9 +893,16 @@ impl World {
         self.env.set_auths(&[]);
     }
 
-    /// [`World::doc`] with the guardian set replaced by `keys` as key
-    /// guardians under the ML-DSA verifier, quorum 2.
-    fn doc_key_guardians(&self, owner: &SoftPasskey, r: &Rec, keys: &[MlDsaGuardian]) -> Bytes {
+    /// [`World::doc`] with `keys` as key guardians under the ML-DSA
+    /// verifier, quorum 2: beside the address guardians with
+    /// `with_address`, otherwise in place of them.
+    fn doc_key_guardians(
+        &self,
+        owner: &SoftPasskey,
+        r: &Rec,
+        keys: &[MlDsaGuardian],
+        with_address: bool,
+    ) -> Bytes {
         let json = std::string::String::from_utf8(self.doc(owner, Some(r)).to_alloc_vec()).unwrap();
         let guardians: std::vec::Vec<String> = self
             .guardians
@@ -910,8 +917,13 @@ impl World {
             .iter()
             .map(|k| k.decl(&self.env, &self.mldsa).json())
             .collect();
+        let address = if with_address {
+            format!(r#""guardians":[{}],"#, guardians.join(","))
+        } else {
+            String::new()
+        };
         let key_mode = format!(
-            r#"{{"type":"guardian-only","key-guardians":[{}],"quorum":2}}"#,
+            r#"{{"type":"guardian-only",{address}"key-guardians":[{}],"quorum":2}}"#,
             keys.join(",")
         );
         assert_eq!(json.matches(&address_mode).count(), 1);
@@ -1321,7 +1333,7 @@ fn protected_key_guardian_freeze_and_cancellation() {
         delay: DELAY,
         baseline: None,
     };
-    let doc = w.doc_key_guardians(&a.owner, &rec, &keys);
+    let doc = w.doc_key_guardians(&a.owner, &rec, &keys, false);
     assert!(w.try_apply(&a, &a.owner, &doc, 0));
     report(
         "enroll GuardianOnly, three key guardians (Protected) through apply_doc",
@@ -1355,7 +1367,7 @@ fn protected_key_guardian_freeze_and_cancellation() {
         delay: DELAY * 2,
         ..rec.clone()
     };
-    let next_doc = w.doc_key_guardians(&a.owner, &next, &keys);
+    let next_doc = w.doc_key_guardians(&a.owner, &next, &keys, false);
     let valid_until = w.ledger() + EXPIRY;
     let subject = StatementSubject::Reconfigure(ConfigChange::Set(w.config_hash(&next_doc)));
     w.approve_change_key(&keys[0], &a, &subject, valid_until);
@@ -1614,6 +1626,62 @@ fn guardian_only_lost_key_recovery_and_the_loss_owner_can_veto() {
     w.advance(DELAY);
     assert!(w.try_complete(&a, &w.target_bytes(&a, &replacements)));
     report("completion apply_doc (GuardianOnly)", &w.env);
+    assert!(w.activity(&a, &new_owner));
+    assert!(!w.activity(&a, &a.owner));
+}
+
+/// Address and key guardians fill one quorum under `Loss`: one of each
+/// authorizes, the owner vetoes, and one of each authorizes again; anyone
+/// completes on the release wasm, through the factory-deployed account.
+#[test]
+#[ignore = "needs the built stack"]
+fn mixed_guardian_lost_key_recovery_and_the_loss_owner_can_veto() {
+    let w = world();
+    let a = w.new_account(canonical_passkey([43; 32]));
+    let keys = [
+        MlDsaGuardian::new(4),
+        MlDsaGuardian::new(5),
+        MlDsaGuardian::new(6),
+    ];
+    let rec = Rec {
+        profile: "loss",
+        delay: DELAY,
+        baseline: None,
+    };
+    let doc = w.doc_key_guardians(&a.owner, &rec, &keys, true);
+    assert!(w.try_apply(&a, &a.owner, &doc, 0));
+    report(
+        "enroll GuardianOnly, three address and three key guardians (Loss) through apply_doc",
+        &w.env,
+    );
+
+    let new_owner = canonical_passkey([44; 32]);
+    let replacements = w.replacements(&new_owner);
+    let vetoed = w.ctl().begin_lost_key(&a.address, &replacements);
+    w.guardian(0, &a, vetoed, EvidenceDomain::Initiate);
+    w.key_guardian(&keys[0], &a, vetoed, EvidenceDomain::Initiate);
+    report(
+        "submit_key_guardian (promoting, Loss, after an address guardian)",
+        &w.env,
+    );
+    let root = w.invocation(&a.address, "cancel_recovery", std::vec![w.sc(vetoed)]);
+    w.env
+        .set_auths(&[w.passkey_entry(&a.address, &a.owner, "admin", root)]);
+    w.account(&a).cancel_recovery(&vetoed);
+    w.env.set_auths(&[]);
+    assert!(!w.ctl().attempt_live(&a.address, &vetoed));
+
+    let attempt = w.ctl().begin_lost_key(&a.address, &replacements);
+    w.key_guardian(&keys[1], &a, attempt, EvidenceDomain::Initiate);
+    w.guardian(2, &a, attempt, EvidenceDomain::Initiate);
+    let target = w.target_bytes(&a, &replacements);
+    assert!(!w.try_complete(&a, &target), "timelock not elapsed");
+    w.advance(DELAY);
+    assert!(w.try_complete(&a, &target));
+    report(
+        "completion apply_doc (GuardianOnly, address and key guardians)",
+        &w.env,
+    );
     assert!(w.activity(&a, &new_owner));
     assert!(!w.activity(&a, &a.owner));
 }

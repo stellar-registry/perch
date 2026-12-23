@@ -51,7 +51,7 @@ Other documents cite these requirements by ID.
 | D9 | Nullifiers | Retired with ZK recovery: no recovery mode has a nullifier. | §11 |
 | D10 | Stale state | Every configuration change and every completion bumps the per-account epoch, and evidence or attempts from an older epoch are dead. | §3 |
 | D11 | Upgrades | Owner authorization (plus, under `Protected`, condition evidence over an `Upgrade` statement binding the Wasm hash and the epoch). Executable after 120 960 ledgers. An account-owned **recovery generation** invalidates the request whenever recovery configuration changes, including across unenrolled → enrolled → unenrolled. Executing an upgrade advances it. Blocked during an authorized attempt. | §12 |
-| D12 | Invoker-only hooks | The account never authorizes a reserved hook name (`install`, `uninstall`, `enforce`, `rcv_sync`, `rcv_cancel`, `rcv_upgrade`, `rcv_insert`, `rcv_gate`) through `__check_auth`, and never calls one through `execute`. Controller and policy hooks are reachable only from the account's own controlled flows. That name guard, not a ban on rules scoped to the controller, is what protects the controller: a document may scope rules to its own controller so the account can act as a guardian there. Guardian and key-guardian evidence is always submitted through non-reserved entry points and recorded; hooks only read the records. | §2, §5, §15 |
+| D12 | Invoker-only hooks | The account never authorizes a reserved hook name (`install`, `uninstall`, `enforce`, `rcv_sync`, `rcv_cancel`, `rcv_upgrade`, `rcv_install`, `rcv_complete`, `rcv_insert`, `rcv_gate`) through `__check_auth`, and never calls one through `execute`. Controller and policy hooks are reachable only from the account's own controlled flows. That name guard, not a ban on rules scoped to the controller, is what protects the controller: a document may scope rules to its own controller so the account can act as a guardian there. Guardian and key-guardian evidence is always submitted through non-reserved entry points and recorded; hooks only read the records. | §2, §5, §15 |
 | D13 | Statement | One `RecoveryStatement`, encoded at fixed width and hashed with SHA-256. Address guardians authorize the digest; key guardians sign it. | §4 |
 | D14 | ZK boundary | Retired: no recovery mode calls a ZK adapter. | §13 |
 | D15 | Pool | Retired: no recovery mode inserts into or reads a membership pool. | §14 |
@@ -66,8 +66,9 @@ recovery-enrolled accounts.
 
 Not covered: carrying accounts, addresses, or attempts over from
 deployments built without this recovery support; mainnet rollout;
-zero-knowledge recovery, which this revision retires (§13); CAP-0085
-governance-managed executables.
+zero-knowledge recovery, which this revision retires (§13); hiding which
+keys guard an account (a key guardian's key is public configuration text,
+§3.2); CAP-0085 governance-managed executables.
 
 Recovery requires an account whose Wasm implements this specification. An
 account's doc compiler and `apply_doc` are fixed by its Wasm (§16), so an
@@ -124,8 +125,9 @@ account built without recovery support cannot enroll in place.
 
   The reserved-name guard (§15, invariant I1) is what keeps such a rule's
   signers away from the controller's sensitive entry points. It refuses all
-  eight reserved names — `install`, `uninstall`, `enforce`, `rcv_sync`,
-  `rcv_cancel`, `rcv_upgrade`, `rcv_insert`, and `rcv_gate` (D12, §15) — on any
+  ten reserved names — `install`, `uninstall`, `enforce`, `rcv_sync`,
+  `rcv_cancel`, `rcv_upgrade`, `rcv_install`, `rcv_complete`, `rcv_insert`,
+  and `rcv_gate` (D12, §15) — on any
   contract, whatever rule is selected. What such a rule
   grants is exactly what it says: its signers approve, as this account,
   statements for accounts that list this account as a guardian. The account
@@ -638,8 +640,12 @@ Promotion refuses while another attempt is authorized and live
 (`AttemptAuthorized`).
 
 **T5 Complete** — `apply_doc(target_bytes, …)` selecting the zero-signer
-recovery rule. OZ defers the whole check to the rule's one policy
-(`cap-0071.md` C5), the controller's `enforce`, which requires all of:
+recovery rule. The account's `__check_auth` checks the payload as OZ's
+`do_check_auth` did for a zero-signer rule (the recovery rule's id, not
+expired, scoped to this account, no signers) and hands each context to the
+controller's `rcv_complete`, whose `account.require_auth()` passes by invoker
+authorization (`cap-0071.md` C5). `rcv_complete` is the whole check and
+requires all of:
 
 - no signers were authenticated, and the rule has the recovery rule's shape
   (`MalformedContextRule`);
@@ -649,9 +655,9 @@ recovery rule. OZ defers the whole check to the rule's one policy
   timelock ends);
 - `sha256(target_bytes) = A.target_bytes_hash` (`WrongTarget`).
 
-`enforce` binds the exact bytes of the context it authorizes: for that
+`rcv_complete` binds the exact bytes of the context it authorizes: for that
 context a different document is refused, and so is a non-canonical spelling of
-the target (same identity, other bytes). `enforce` then writes a completion
+the target (same identity, other bytes). `rcv_complete` then writes a completion
 marker `(attempt_id, A.target_doc_hash, L)` in temporary storage.
 
 The marker records only the canonical **identity** of the target, not the
@@ -663,7 +669,7 @@ current ledger, and its attempt is still the authorized one. It does **not**
 re-check the consuming invocation's input bytes against `A.target_bytes_hash`.
 Otherwise it classifies the call as an ordinary change (§10).
 
-`enforce` runs for every context in an authorization tree, including a
+`rcv_complete` runs for every context in an authorization tree, including a
 sub-invocation that never executes, so a marker can be left behind. Because
 consumption is by identity, within the same ledger and authorized window an
 `apply_doc` under ordinary owner authorization that carries a differently
@@ -679,7 +685,7 @@ to equal `A.target_bytes_hash`) is tracked in
 account↔controller ABI change, so it reaches only newly-built accounts.
 
 Application therefore binds the identity, not the exact input bytes. If the two
-digests ever disagreed (a faulty compiler), the only bytes `enforce` accepts
+digests ever disagreed (a faulty compiler), the only bytes `rcv_complete` accepts
 would compile to another identity. Then `rcv_sync` would refuse the apply as an
 ordinary change during the authorized window (`AttemptAuthorized`), nothing
 would be applied, and the attempt could only be cancelled or expire.
@@ -1065,7 +1071,7 @@ adopted (`PerchAccountError::RecoveryNotEnrolled`). It emits
 
 While the mirror is set, `__check_auth` refuses every context except a
 single `apply_doc` context on the account itself that selects the recovery
-rule, which the controller's `enforce` then validates (T5). The refusal is
+rule, which the controller's `rcv_complete` then validates (T5). The refusal is
 `PerchAuthError::AccountFrozen`.
 
 A cross-contract read of the controller from `__check_auth` would not work.
@@ -1141,7 +1147,7 @@ removes it.
 
 | Case | Recognised by | Authorization | Effects |
 | --- | --- | --- | --- |
-| Completion | A completing marker from this invocation's `enforce` (T5) whose target identity equals the `doc_hash` argument (the identity of the document the account compiled) | Already established by the attempt | The compiled configuration must name this controller and its hash must equal the attempt's target configuration hash, which is the current one; otherwise `WrongTarget`. Consumes the marker, marks the attempt `Completed`, stores the target configuration, and bumps the epoch. Returns `Completed(Completion { attempt_id, replaced })`, where `replaced` holds the attempt's recorded source credentials. The account revokes `replaced` together with every credential the completion removed from its current document (§8), clears any pending upgrade, and clears its freeze mirror. |
+| Completion | A completing marker from this invocation's `rcv_complete` (T5) whose target identity equals the `doc_hash` argument (the identity of the document the account compiled) | Already established by the attempt | The compiled configuration must name this controller and its hash must equal the attempt's target configuration hash, which is the current one; otherwise `WrongTarget`. Consumes the marker, marks the attempt `Completed`, stores the target configuration, and bumps the epoch. Returns `Completed(Completion { attempt_id, replaced })`, where `replaced` holds the attempt's recorded source credentials. The account revokes `replaced` together with every credential the completion removed from its current document (§8), clears any pending upgrade, and clears its freeze mirror. |
 | No change | `config_hash` and controller unchanged, and not a completion | Owner authorization (already required by `apply_doc`) | Refuses if an attempt is authorized and live (§9); otherwise nothing. |
 | Enroll | No configuration stored | Owner authorization | Refuses unless the configuration names this controller (`InvalidConfiguration`) and passes §3.1's re-checks. Stores the configuration and bumps the epoch. |
 | Reconfigure | `config_hash` differs, controller unchanged | `Loss`: owner. `Protected`: owner plus the stored configuration's condition over `Reconfigure(Set(new))`, from recorded approvals (§5) | Refuses during an authorized window, and unless the new configuration passes §3.1's re-checks. Stores the new configuration, bumps the epoch, and invalidates every attempt. |
@@ -1285,7 +1291,8 @@ The account must therefore:
 
 1. **refuse in `__check_auth`** any context whose function name is in
    `account::RESERVED_INVOKER_ONLY_FNS` (`install`, `uninstall`, `enforce`,
-   `rcv_sync`, `rcv_cancel`, `rcv_upgrade`, `rcv_insert`, `rcv_gate`), on
+   `rcv_sync`, `rcv_cancel`, `rcv_upgrade`, `rcv_install`, `rcv_complete`,
+   `rcv_insert`, `rcv_gate`), on
    any contract, before OZ's `do_check_auth`
    (`PerchAuthError::ReservedFunction`). Names match exactly. Matching by
    name also covers controllers and policies the account adopted in the
@@ -1328,14 +1335,18 @@ them against the digest the on-chain `check_auth` actually hands a verifier.
 
 - **I1.** Every controller or policy entry point that acts on an account's
   own recovery state under that account's authorization has a reserved
-  name. These are `rcv_sync`, `rcv_cancel`, `rcv_upgrade`, `install`,
-  `uninstall`, and `enforce`; the account's own `rcv_gate` is reserved too,
-  and so is the retired ZK pool's `rcv_insert` (§14). Adding such an entry point
+  name. This controller's are `rcv_sync`, `rcv_cancel`, `rcv_upgrade`,
+  `rcv_install`, and `rcv_complete`; `install`, `uninstall`, and `enforce`
+  are reserved for the policies and earlier controllers that export them,
+  the account's own `rcv_gate` is reserved too, and so is the retired ZK
+  pool's `rcv_insert` (§14). Adding such an entry point
   without adding its name to `RESERVED_INVOKER_ONLY_FNS` breaks the spec.
 - **I2.** Every other controller entry point that takes an address's
   authorization takes it as a guardian (`submit_guardian`,
   `approve_change`), bound to another account's statement digest. Signing
-  one never changes the signer's own recovery state.
+  one never changes the signer's own recovery state. Key guardians'
+  entry points (`submit_key_guardian`, `approve_change_key`) take no
+  authorization at all.
 - **I3.** By I1 and I2, a signature path into the controller, whether
   through a rule scoped to it or a `Default` rule, can reach only guardian
   approvals. A rule scoped to the document's own controller is therefore
@@ -1345,7 +1356,8 @@ them against the digest the on-chain `check_auth` actually hands a verifier.
 the call stack (`cap-0071.md` C8). The rules that follow from it:
 
 - **Hooks never call back into the account.** That covers `rcv_sync`,
-  `rcv_cancel`, `rcv_upgrade`, `enforce`, and `install`. The account passes
+  `rcv_cancel`, `rcv_upgrade`, `rcv_install`, and `rcv_complete`. The
+  account passes
   each of them what it needs:
   - the compiled document hash and configuration;
   - the approval freshness bound;
@@ -1355,9 +1367,9 @@ the call stack (`cap-0071.md` C8). The rules that follow from it:
   submission, through `account::RecoveryAccountClient`.
 - **`__check_auth`'s own checks never read the controller.** The freeze is
   a local mirror (§9). The controller runs beneath `__check_auth` only as
-  the recovery rule's policy: OZ's `do_check_auth` calls its `enforce` when
-  a context selects the recovery rule, which only a completion's
-  `apply_doc` does (T5).
+  the recovery rule's policy: the account calls its `rcv_complete` when a
+  context selects the recovery rule, which only a completion's `apply_doc`
+  does (T5).
 - **Evidence for an account should not be submitted through that account's
   own `execute`.** The account would then be on the stack when the
   controller reads its views or sets its freeze mirror, and the submission
@@ -1384,7 +1396,7 @@ the deployed contract (`apply_doc.rs::piecemeal_mutation_entry_points_do_not_exi
 | Account | `rcv_gate(attempt_id, frozen_until)` | Invoker-only: the adopted controller's authorization, and the caller must be the adopted controller |
 | Account | `renew(fingerprints)` | Permissionless (§3.6) |
 | Account | `applied_doc`, `applied_doc_hash`, `doc_compiler`, `infra`, `is_revoked`, `recovery_controller`, `recovery_gate`, `pending_upgrade`, `next_upgrade_request_id`, `recovery_generation`, `revision`, `configuration`, `document`, `capabilities`, `installed_rules`, `get_context_rules_count`, `get_context_rule` | None (read-only). The views the controller calls (`applied_doc`, `applied_doc_hash`, `doc_compiler`, `is_revoked`, `next_upgrade_request_id`) plus `rcv_gate` make up `account::RecoveryAccountClient`; the rest are for wallets. |
-| Controller | `rcv_sync`, `rcv_cancel`, `rcv_upgrade` (`controller::RecoveryHooksClient`), `install`, `uninstall`, `enforce` | Invoker-only: `account.require_auth()` reachable only from the account's own flows |
+| Controller | `rcv_sync`, `rcv_cancel`, `rcv_upgrade`, `rcv_install`, `rcv_complete` (`controller::RecoveryHooksClient`) | Invoker-only: `account.require_auth()` reachable only from the account's own flows. `install`, `uninstall` and `enforce` stay reserved for the policies and earlier controllers that export them (rule 1). |
 | Controller | `begin_lost_key`, `begin_compromise`, `publish_baseline`, `renew` | Permissionless |
 | Controller | `submit_guardian`, `approve_change` | The guardian's `require_auth_for_args((digest,))` (non-reserved names, so guardians that are perch accounts can sign) |
 | Controller | `submit_key_guardian`, `approve_change_key` | Permissionless: the signature, checked by the key guardian's verifier, is the evidence |

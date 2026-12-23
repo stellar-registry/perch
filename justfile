@@ -48,37 +48,6 @@ bindings-interpreter-js:
 schema:
     cargo run -q -p perch-schema --bin perch-schema-gen -- --write
 
-# Build the ZK recovery pool and adapter wasm, plus the depth-24 fallback build
-# of both under target/zk-d24/ (for the depth comparison in docs/zk/). Wasm
-# builds go through `stellar contract build` (soroban-sdk 28+ refuses any
-# build system that does not shake the contract spec); `--optimize=false`
-# keeps the bytes cargo emits.
-zk-wasm:
-    stellar contract build --package perch-zk-pool --optimize=false
-    stellar contract build --package perch-zk-adapter --optimize=false
-    CARGO_TARGET_DIR=target/zk-d24 stellar contract build --package perch-zk-pool \
-      --optimize=false --features tree-depth-24
-    CARGO_TARGET_DIR=target/zk-d24 stellar contract build --package perch-zk-adapter \
-      --optimize=false --features tree-depth-24
-
-# Regenerate (or `just zk-artifacts check`) the circuit artifacts, VKs, proof
-# fixtures, and circuits/manifest.json. Installs the pinned nargo/bb under
-# target/zk-toolchain/ first; never touches a global nargo or bb.
-zk-artifacts mode="generate":
-    #!/usr/bin/env bash
-    set -euo pipefail
-    eval "$(scripts/zk-toolchain.sh)"
-    cargo run -q -p perch-zk-prover --bin perch-zk-fixtures -- {{mode}}
-
-# Measure proving (native bb, both depths) and on-chain costs (metered wasm,
-# both depths) for docs/zk/measurements.md.
-zk-bench runs="7": zk-wasm
-    #!/usr/bin/env bash
-    set -euo pipefail
-    eval "$(scripts/zk-toolchain.sh)"
-    cargo run -q -p perch-zk-prover --bin perch-zk-fixtures -- bench {{runs}}
-    cargo test -q -p perch-zk-adapter --test costs -- --ignored --nocapture --test-threads 1
-
 check:
     cargo fmt --all --check
     cargo clippy --workspace --all-targets -- -D warnings
@@ -117,13 +86,11 @@ drt: formal
       ../testdata/ci-publish-delegated.canonical.json \
       ../testdata/ci-publish-threshold.canonical.json \
       ../testdata/ci-publish-recovery.canonical.json \
-      ../testdata/ci-publish-recovery-combined.canonical.json \
       --recovery \
       ../testdata/recovery/config-guardian-only.canonical.json \
+      ../testdata/recovery/config-guardian-only-loss.canonical.json \
       ../testdata/recovery/config-key-guardians.canonical.json \
-      ../testdata/recovery/config-key-guardians-only.canonical.json \
-      ../testdata/recovery/config-zk-only.canonical.json \
-      ../testdata/recovery/config-combined.canonical.json
+      ../testdata/recovery/config-key-guardians-only.canonical.json
 
 # Per-policy SMT prover (needs z3, e.g. `brew install z3`): dead rules,
 # intent conformance, semantic attenuation. Example:

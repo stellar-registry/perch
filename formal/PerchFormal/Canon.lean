@@ -6,8 +6,7 @@ Model twin of `crates/perch-ir/src/canon.rs` (the normative spec is
 `PolicyDoc` can take — JCS string escaping, plain-decimal `u32`s, sorted fixed
 keys, `None` fields omitted, no whitespace, no nulls. That includes the
 optional `recovery` member (`RecoveryConfig`: profile, the
-`guardian-only` mode with its address and key guardians, and the retired
-`zk-only`/`combined` modes with their ZK fields,
+`guardian-only` mode with its address and key guardians,
 controller, baseline, replaceable signer ids, ledger counts), and
 `emitRecovery` on its own is `recovery_canonical_json`, the text the recovery
 controller's `config_hash` commits to.
@@ -118,27 +117,9 @@ structure CGuardians where
   quorum : Nat
 deriving DecidableEq, Repr
 
-/-- The retired `combined` mode's guardian fields: address guardians only,
-always emitted. -/
-structure CAddressGuardians where
-  guardians : List Str
-  quorum : Nat
-deriving DecidableEq, Repr
-
-/-- `ZkFactor`. -/
-structure CZk where
-  adapter : Str
-  circuitId : Str
-  pool : Str
-  enrollmentId : Str
-  commitment : Str
-deriving DecidableEq, Repr
-
 /-- `RecoveryMode`. -/
 inductive CMode where
   | guardianOnly (g : CGuardians)
-  | zkOnly (z : CZk)
-  | combined (g : CAddressGuardians) (z : CZk)
 deriving DecidableEq, Repr
 
 /-- `RecoveryConfig`. `baseline` is `BaselineCommitment.doc_hash`, the
@@ -294,30 +275,13 @@ def emitGuardianMembers (g : CGuardians) : List Char :=
     | [] => []
     | k :: ks => lit "\"key-guardians\":" ++ emitList emitKeyGuardian (k :: ks) ++ lit ",")
 
-/-- The mode object: the guardian fields, the ZK fields, or both, beside the
-`type` tag, with keys sorted across the whole object (`combined` interleaves
-`guardians` between `enrollment-id` and `pool`). -/
+/-- The mode object: the guardian fields beside the `type` tag, keys
+sorted. -/
 def emitMode : CMode → List Char
   | .guardianOnly g =>
     lit "{" ++ emitGuardianMembers g
       ++ lit "\"quorum\":" ++ emitNat g.quorum
       ++ lit ",\"type\":\"guardian-only\"}"
-  | .zkOnly z =>
-    lit "{" ++ lit "\"adapter\":" ++ emitStr z.adapter
-      ++ lit ",\"circuit-id\":" ++ emitStr z.circuitId
-      ++ lit ",\"commitment\":" ++ emitStr z.commitment
-      ++ lit ",\"enrollment-id\":" ++ emitStr z.enrollmentId
-      ++ lit ",\"pool\":" ++ emitStr z.pool
-      ++ lit ",\"type\":\"zk-only\"}"
-  | .combined g z =>
-    lit "{" ++ lit "\"adapter\":" ++ emitStr z.adapter
-      ++ lit ",\"circuit-id\":" ++ emitStr z.circuitId
-      ++ lit ",\"commitment\":" ++ emitStr z.commitment
-      ++ lit ",\"enrollment-id\":" ++ emitStr z.enrollmentId
-      ++ lit ",\"guardians\":" ++ emitList emitStr g.guardians
-      ++ lit ",\"pool\":" ++ emitStr z.pool
-      ++ lit ",\"quorum\":" ++ emitNat g.quorum
-      ++ lit ",\"type\":\"combined\"}"
 
 /-- The canonical bytes of a `recovery` member: `recovery_canonical_json`. -/
 def emitRecovery (r : CRecovery) : List Char :=
@@ -675,37 +639,11 @@ def pGuardianMembers : P (List Str × List CKeyGuardian)
 def pMode : P CMode
   | input => do
     let ((), r0) ← pExact (lit "{") input
-    pOpt (lit "\"adapter\":")
-      (fun r1 => do
-        let (adapter, r2) ← pStr r1
-        let ((), r3) ← pExact (lit ",\"circuit-id\":") r2
-        let (circuitId, r4) ← pStr r3
-        let ((), r5) ← pExact (lit ",\"commitment\":") r4
-        let (commitment, r6) ← pStr r5
-        let ((), r7) ← pExact (lit ",\"enrollment-id\":") r6
-        let (enrollmentId, r8) ← pStr r7
-        pOpt (lit ",\"guardians\":")
-          (fun i => do
-            let (gs, s1) ← pList pStr i
-            let ((), s2) ← pExact (lit ",\"pool\":") s1
-            let (pool, s3) ← pStr s2
-            let ((), s4) ← pExact (lit ",\"quorum\":") s3
-            let (q, s5) ← pNat s4
-            let ((), s6) ← pExact (lit ",\"type\":\"combined\"}") s5
-            some (.combined ⟨gs, q⟩ ⟨adapter, circuitId, pool, enrollmentId, commitment⟩, s6))
-          (fun i => do
-            let ((), s1) ← pExact (lit ",\"pool\":") i
-            let (pool, s2) ← pStr s1
-            let ((), s3) ← pExact (lit ",\"type\":\"zk-only\"}") s2
-            some (.zkOnly ⟨adapter, circuitId, pool, enrollmentId, commitment⟩, s3))
-          r8)
-      (fun r1 => do
-        let ((gs, ks), r2) ← pGuardianMembers r1
-        let ((), r3) ← pExact (lit "\"quorum\":") r2
-        let (q, r4) ← pNat r3
-        let ((), r5) ← pExact (lit ",\"type\":\"guardian-only\"}") r4
-        some (.guardianOnly ⟨gs, ks, q⟩, r5))
-      r0
+    let ((gs, ks), r1) ← pGuardianMembers r0
+    let ((), r2) ← pExact (lit "\"quorum\":") r1
+    let (q, r3) ← pNat r2
+    let ((), r4) ← pExact (lit ",\"type\":\"guardian-only\"}") r3
+    some (.guardianOnly ⟨gs, ks, q⟩, r4)
 
 def pRecovery : P CRecovery
   | input => do

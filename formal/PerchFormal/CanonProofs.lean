@@ -496,21 +496,6 @@ theorem miss_profile (t e : P α) (rest : List Char) :
       = e (lit "\"protected\"" ++ rest) :=
   pOpt_miss _ _ _ _ (pExact_ne_after ['"'] (by decide) _ _)
 
-theorem miss_adapter_guardians (t e : P α) (rest : List Char) :
-    pOpt (lit "\"adapter\":") t e (lit "\"guardians\":" ++ rest)
-      = e (lit "\"guardians\":" ++ rest) :=
-  pOpt_miss _ _ _ _ (pExact_ne_after ['"'] (by decide) _ _)
-
-theorem miss_adapter_key_guardians (t e : P α) (rest : List Char) :
-    pOpt (lit "\"adapter\":") t e (lit "\"key-guardians\":" ++ rest)
-      = e (lit "\"key-guardians\":" ++ rest) :=
-  pOpt_miss _ _ _ _ (pExact_ne_after ['"'] (by decide) _ _)
-
-theorem miss_adapter_quorum (t e : P α) (rest : List Char) :
-    pOpt (lit "\"adapter\":") t e (lit "\"quorum\":" ++ rest)
-      = e (lit "\"quorum\":" ++ rest) :=
-  pOpt_miss _ _ _ _ (pExact_ne_after ['"'] (by decide) _ _)
-
 theorem miss_guardians_key_guardians (t e : P α) (rest : List Char) :
     pOpt (lit "\"guardians\":") t e (lit "\"key-guardians\":" ++ rest)
       = e (lit "\"key-guardians\":" ++ rest) :=
@@ -525,11 +510,6 @@ theorem miss_key_guardians_quorum (t e : P α) (rest : List Char) :
     pOpt (lit "\"key-guardians\":") t e (lit "\"quorum\":" ++ rest)
       = e (lit "\"quorum\":" ++ rest) :=
   pOpt_miss _ _ _ _ (pExact_ne_after ['"'] (by decide) _ _)
-
-theorem miss_mode_zk (t e : P α) (rest : List Char) :
-    pOpt (lit ",\"guardians\":") t e (lit ",\"pool\":" ++ rest)
-      = e (lit ",\"pool\":" ++ rest) :=
-  pOpt_miss _ _ _ _ (pExact_ne_after [',', '"'] (by decide) _ _)
 
 theorem miss_baseline (t e : P α) (rest : List Char) :
     pOpt (lit "\"baseline\":{\"doc-hash\":") t e (lit "\"controller\":" ++ rest)
@@ -547,8 +527,6 @@ theorem hnd_signers (rest : List Char) :
     headNotDigit (lit ",\"signers\":" ++ rest) := rfl
 theorem hnd_type_guardian (rest : List Char) :
     headNotDigit (lit ",\"type\":\"guardian-only\"}" ++ rest) := rfl
-theorem hnd_type_combined (rest : List Char) :
-    headNotDigit (lit ",\"type\":\"combined\"}" ++ rest) := rfl
 theorem hnd_expiry (rest : List Char) :
     headNotDigit (lit ",\"expiry-ledgers\":" ++ rest) := rfl
 theorem hnd_max_cancels (rest : List Char) :
@@ -685,19 +663,13 @@ set_option linter.unusedSimpArgs false in
 guardian-only case splits four ways. -/
 theorem pMode_rt (m : CMode) (tail : List Char) :
     pMode (emitMode m ++ tail) = some (m, tail) := by
-  rcases m with ⟨⟨gs, ks, q⟩⟩ | ⟨⟨a, c, p, e, cm⟩⟩ | ⟨⟨gs, q⟩, ⟨a, c, p, e, cm⟩⟩
-  · cases gs <;> cases ks
-    all_goals
-      unfold pMode emitMode emitGuardianMembers pGuardianMembers
-      simp only [List.append_assoc, List.nil_append, pOpt_hit, miss_adapter_guardians,
-        miss_adapter_key_guardians, miss_adapter_quorum, miss_guardians_key_guardians,
-        miss_guardians_quorum, miss_key_guardians_quorum, pStrList_rt,
-        pKeyGuardianList_rt, pNat_rt, hnd_type_guardian, pExact_rt, obind_some]
-      try rfl
+  rcases m with ⟨⟨gs, ks, q⟩⟩
+  cases gs <;> cases ks
   all_goals
-    unfold pMode emitMode
-    simp only [List.append_assoc, pOpt_hit, miss_mode_zk, pStr_rt,
-      pStrList_rt, pNat_rt, hnd_type_combined, pExact_rt, obind_some]
+    unfold pMode emitMode emitGuardianMembers pGuardianMembers
+    simp only [List.append_assoc, List.nil_append, pOpt_hit, miss_guardians_key_guardians,
+      miss_guardians_quorum, miss_key_guardians_quorum, pStrList_rt,
+      pKeyGuardianList_rt, pNat_rt, hnd_type_guardian, pExact_rt, obind_some]
     try rfl
 
 set_option linter.unusedSimpArgs false in

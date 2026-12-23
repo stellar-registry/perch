@@ -17,9 +17,6 @@
 //!   compares) and the replacement set a recovery attempt declares.
 //! - [`fragment`]: hashes over fragments of a canonical document, such as
 //!   the per-rule hash interpreter programs carry as provenance.
-//! - `zk` (feature `zk`, off by default): the boundary of the retired ZK
-//!   adapter and membership pool. Only those crates enable it; the
-//!   controller and the account never link it.
 //! - [`config`]: the compiled recovery configuration the doc compiler
 //!   emits and the controller stores, with its `config_hash`.
 //! - [`controller`]: the invoker-only hooks the account calls on its
@@ -38,8 +35,6 @@ pub mod controller;
 pub mod credential;
 pub mod fragment;
 pub mod statement;
-#[cfg(feature = "zk")]
-pub mod zk;
 
 pub use encode::{address_payload, AddressKind};
 pub use statement::{

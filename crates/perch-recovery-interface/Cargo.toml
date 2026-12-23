@@ -13,10 +13,6 @@ doctest = false
 # controller and the account never collides exported entry points, and
 # neither deployable has to depend on the other's crate to agree on the
 # statement (no circular build-time pins — see docs/recovery/spec.md §16).
-[features]
-# The retired ZK adapter / membership-pool boundary, for those crates only.
-zk = []
-
 [dependencies]
 soroban-sdk = { workspace = true }
 soroban-sdk-tools = { workspace = true }

@@ -1,6 +1,4 @@
-//! The recovery controller against the build it replaces, which the account
-//! reached through OpenZeppelin's `Policy` hooks (`install`, `enforce`).
-//! That controller, the account that calls it and the doc compiler both
+//! The recovery controller against the build it replaces. That controller, the account that calls it and the doc compiler both
 //! call are loaded from `PERCH_PREV_CONTROLLER_WASM`,
 //! `PERCH_PREV_ACCOUNT_WASM` and `PERCH_PREV_COMPILER_WASM`, built from
 //! the commit before the change; the account with `stellar contract build
@@ -17,29 +15,28 @@
 //!   a contract instance by its storage, and the account's admin rules in
 //!   this source's layout (below).
 //! - **Hooks.** Each completion and install hook called directly, as the
-//!   account, over a grid of rule shapes, contexts and windows. The earlier
-//!   controller's `enforce(context, [], rule, account)` and `install(hash,
-//!   rule, account)` take the rule as OZ's `ContextRule`; this one's
-//!   `rcv_complete(account, context, rule)` and `rcv_install(account, hash,
-//!   rule)` take it as a `RecoveryRule`, its signer count and scope. Both
-//!   give the same verdict and leave the same ledger, and the marker an
-//!   accepted completion leaves completes the attempt alike. OZ passes
-//!   `enforce` only the rule's own signers that signed, so for a recovery
-//!   rule the authenticated signers are always empty
-//!   (`completion_differential.rs`); the grid passes no other value.
+//!   account, over a grid of rule shapes, contexts and windows. Both
+//!   controllers take them as `rcv_complete(account, context, rule)` and
+//!   `rcv_install(account, hash, rule)`, the rule as a `RecoveryRule`, its
+//!   signer count and scope. Both give the same verdict and leave the same
+//!   ledger, and the marker an accepted completion leaves completes the
+//!   attempt alike. Builds from before the account called the controller
+//!   through these hooks (#65) took OpenZeppelin's `Policy` hooks instead;
+//!   this harness as of that change compares against them.
 //!
 //! **The account's layout.** This source's account stores each admin rule
 //! once, as a record `{ id, name, policies, rule }` in its `RuleSet` entry.
 //! The earlier account stored `InstalledRules`, one `InstalledRule { id,
 //! recovery, name, context_type, valid_until, signers, policies }` per rule,
 //! and beside it, in `RuleSet`, the stored rule-eval rule each one
-//! enforces. Its two entries are compared as the one record entry they
-//! amount to ([`admin_records`]), and only if every field the records drop
+//! enforces. An earlier account with those two entries has them compared as
+//! the one record entry they amount to ([`admin_records`]), and only if every field the records drop
 //! is the one they derive: `context_type` is `CallContract` of the stored
 //! rule's contract, `valid_until` and `signers` are the stored rule's, and
 //! `recovery` is whether the id is the instance's `RecoveryRule`. The
 //! entry's TTL is the later of the two. Every other entry of every contract,
-//! the account's included, is compared as stored. The flows apply no grant
+//! the account's included, is compared as stored, as is the `RuleSet` of an
+//! earlier account that already stores records. The flows apply no grant
 //! document, whose layout also changed (`spec.md` §7.6), and enroll no ZK
 //! factor, which this source no longer has: the earlier controller's attempt
 //! and change-approval records still carry their ZK fields, always empty
@@ -60,7 +57,7 @@
 
 mod support;
 
-use perch_account_types::{AuthPayload, ContextRule, ContextRuleType, Signer};
+use perch_account_types::{AuthPayload, Signer};
 use perch_doc_compiler::DerivedTarget;
 use perch_recovery::{EvidenceDomain, RecoveryError};
 use perch_recovery_interface::controller::RecoveryRule;
@@ -682,32 +679,7 @@ fn other(e: &Env) -> Address {
     fixed_address(e, 201)
 }
 
-/// The rule as the earlier controller's hooks take it.
-fn context_rule(w: &World, signers: u32, scope: Scope) -> ContextRule {
-    let e = &w.env;
-    let mut list = soroban_sdk::Vec::new(e);
-    let mut ids = soroban_sdk::Vec::new(e);
-    for i in 0..signers {
-        list.push_back(Signer::Delegated(fixed_address(e, 202 + i as u8)));
-        ids.push_back(i);
-    }
-    ContextRule {
-        id: 1,
-        context_type: match scope {
-            Scope::Account => ContextRuleType::CallContract(w.account.clone()),
-            Scope::Other => ContextRuleType::CallContract(other(e)),
-            Scope::Default => ContextRuleType::Default,
-        },
-        name: soroban_sdk::String::from_str(e, "recovery"),
-        signers: list,
-        signer_ids: ids,
-        policies: vec![e, w.controller.clone()],
-        policy_ids: vec![e, 0u32],
-        valid_until: None,
-    }
-}
-
-/// The rule as this controller's hooks take it.
+/// The rule as both controllers' hooks take it.
 fn recovery_rule(w: &World, signers: u32, scope: Scope) -> RecoveryRule {
     RecoveryRule {
         signers,
@@ -777,63 +749,34 @@ fn hook(w: &World, fn_name: &str, args: soroban_sdk::Vec<Val>) -> String {
     format!("{:?}", out.map(|_| ()))
 }
 
-/// The completion hook: `enforce` on the earlier stack, `rcv_complete` on
-/// this one.
-fn complete_hook(w: &World, prev: bool, context: &Context, signers: u32, scope: Scope) -> String {
+/// The completion hook, `rcv_complete`.
+fn complete_hook(w: &World, context: &Context, signers: u32, scope: Scope) -> String {
     let e = &w.env;
-    if prev {
-        hook(
-            w,
-            "enforce",
-            vec![
-                e,
-                context.into_val(e),
-                soroban_sdk::Vec::<Signer>::new(e).into_val(e),
-                context_rule(w, signers, scope).into_val(e),
-                w.account.into_val(e),
-            ],
-        )
-    } else {
-        hook(
-            w,
-            "rcv_complete",
-            vec![
-                e,
-                w.account.into_val(e),
-                context.into_val(e),
-                recovery_rule(w, signers, scope).into_val(e),
-            ],
-        )
-    }
+    hook(
+        w,
+        "rcv_complete",
+        vec![
+            e,
+            w.account.into_val(e),
+            context.into_val(e),
+            recovery_rule(w, signers, scope).into_val(e),
+        ],
+    )
 }
 
-/// The install hook: `install` on the earlier stack, `rcv_install` on this
-/// one.
-fn install_hook(w: &World, prev: bool, hash: &BytesN<32>, signers: u32, scope: Scope) -> String {
+/// The install hook, `rcv_install`.
+fn install_hook(w: &World, hash: &BytesN<32>, signers: u32, scope: Scope) -> String {
     let e = &w.env;
-    if prev {
-        hook(
-            w,
-            "install",
-            vec![
-                e,
-                hash.into_val(e),
-                context_rule(w, signers, scope).into_val(e),
-                w.account.into_val(e),
-            ],
-        )
-    } else {
-        hook(
-            w,
-            "rcv_install",
-            vec![
-                e,
-                w.account.into_val(e),
-                hash.into_val(e),
-                recovery_rule(w, signers, scope).into_val(e),
-            ],
-        )
-    }
+    hook(
+        w,
+        "rcv_install",
+        vec![
+            e,
+            w.account.into_val(e),
+            hash.into_val(e),
+            recovery_rule(w, signers, scope).into_val(e),
+        ],
+    )
 }
 
 /// The hook grid on one stack: its transcript.
@@ -850,7 +793,7 @@ fn hook_transcript(prev: bool) -> std::vec::Vec<String> {
     // Install, before enrollment and after.
     let unrelated = BytesN::from_array(&w.env, &[9; 32]);
     for (signers, scope) in SHAPES {
-        let out = install_hook(&w, prev, &unrelated, signers, scope);
+        let out = install_hook(&w, &unrelated, signers, scope);
         push(format!("install unenrolled {signers} {scope:?}"), out, &w);
     }
     let doc = w.doc(Some(w.recovery("loss", Mode::Guardian)));
@@ -858,7 +801,7 @@ fn hook_transcript(prev: bool) -> std::vec::Vec<String> {
     let hash = w.config_hash(&doc);
     for (signers, scope) in SHAPES {
         for (name, h) in [("stored", &hash), ("other", &unrelated)] {
-            let out = install_hook(&w, prev, h, signers, scope);
+            let out = install_hook(&w, h, signers, scope);
             push(format!("install {name} {signers} {scope:?}"), out, &w);
         }
     }
@@ -872,7 +815,7 @@ fn hook_transcript(prev: bool) -> std::vec::Vec<String> {
     let grid = |phase: &str, push: &mut dyn FnMut(String, String, &World)| {
         for (name, context) in contexts(&w, &target) {
             for (signers, scope) in SHAPES {
-                let out = complete_hook(&w, prev, &context, signers, scope);
+                let out = complete_hook(&w, &context, signers, scope);
                 push(format!("{phase} {name} {signers} {scope:?}"), out, &w);
             }
         }
@@ -887,7 +830,7 @@ fn hook_transcript(prev: bool) -> std::vec::Vec<String> {
     grid("in the window", &mut push);
 
     // The marker the window's accepted calls left completes the attempt.
-    let out = complete_hook(&w, prev, &contexts(&w, &target)[0].1, 0, Scope::Account);
+    let out = complete_hook(&w, &contexts(&w, &target)[0].1, 0, Scope::Account);
     push("accepted".into(), out, &w);
     let compiled = w.compiler().compile_doc(&target);
     w.env.mock_all_auths();
@@ -915,7 +858,7 @@ fn hook_transcript(prev: bool) -> std::vec::Vec<String> {
     w.guardian(1, second, Initiate);
     w.advance(DELAY + EXPIRY);
     for (name, context) in contexts(&w, &second_target) {
-        let out = complete_hook(&w, prev, &context, 0, Scope::Account);
+        let out = complete_hook(&w, &context, 0, Scope::Account);
         push(format!("expired {name}"), out, &w);
     }
     t

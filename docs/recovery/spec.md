@@ -51,7 +51,7 @@ Other documents cite these requirements by ID.
 | D9 | Nullifiers | Retired with ZK recovery: no recovery mode has a nullifier. | §11 |
 | D10 | Stale state | Every configuration change and every completion bumps the per-account epoch, and evidence or attempts from an older epoch are dead. | §3 |
 | D11 | Upgrades | Owner authorization (plus, under `Protected`, condition evidence over an `Upgrade` statement binding the Wasm hash and the epoch). Executable after 120 960 ledgers. An account-owned **recovery generation** invalidates the request whenever recovery configuration changes, including across unenrolled → enrolled → unenrolled. Executing an upgrade advances it. Blocked during an authorized attempt. | §12 |
-| D12 | Invoker-only hooks | The account never authorizes a reserved hook name (`install`, `uninstall`, `enforce`, `rcv_sync`, `rcv_cancel`, `rcv_upgrade`, `rcv_insert`, `rcv_gate`) through `__check_auth`, and never calls one through `execute`. Controller and policy hooks are reachable only from the account's own controlled flows. That name guard, not a ban on rules scoped to the controller, is what protects the controller: a document may scope rules to its own controller so the account can act as a guardian there. Guardian and key-guardian evidence is always submitted through non-reserved entry points and recorded; hooks only read the records. | §2, §5, §15 |
+| D12 | Invoker-only hooks | The account never authorizes a reserved hook name (`install`, `uninstall`, `enforce`, `rcv_sync`, `rcv_cancel`, `rcv_upgrade`, `rcv_install`, `rcv_complete`, `rcv_insert`, `rcv_gate`) through `__check_auth`, and never calls one through `execute`. Controller and policy hooks are reachable only from the account's own controlled flows. That name guard, not a ban on rules scoped to the controller, is what protects the controller: a document may scope rules to its own controller so the account can act as a guardian there. Guardian and key-guardian evidence is always submitted through non-reserved entry points and recorded; hooks only read the records. | §2, §5, §15 |
 | D13 | Statement | One `RecoveryStatement`, encoded at fixed width and hashed with SHA-256. Address guardians authorize the digest; key guardians sign it. | §4 |
 | D14 | ZK boundary | Retired: no recovery mode calls a ZK adapter. | §13 |
 | D15 | Pool | Retired: no recovery mode inserts into or reads a membership pool. | §14 |
@@ -66,8 +66,9 @@ recovery-enrolled accounts.
 
 Not covered: carrying accounts, addresses, or attempts over from
 deployments built without this recovery support; mainnet rollout;
-zero-knowledge recovery, which this revision retires (§13); CAP-0085
-governance-managed executables.
+zero-knowledge recovery, which this revision retires (§13); hiding which
+keys guard an account (a key guardian's key is public configuration text,
+§3.2); CAP-0085 governance-managed executables.
 
 Recovery requires an account whose Wasm implements this specification. An
 account's doc compiler and `apply_doc` are fixed by its Wasm (§16), so an
@@ -124,8 +125,9 @@ account built without recovery support cannot enroll in place.
 
   The reserved-name guard (§15, invariant I1) is what keeps such a rule's
   signers away from the controller's sensitive entry points. It refuses all
-  eight reserved names — `install`, `uninstall`, `enforce`, `rcv_sync`,
-  `rcv_cancel`, `rcv_upgrade`, `rcv_insert`, and `rcv_gate` (D12, §15) — on any
+  ten reserved names — `install`, `uninstall`, `enforce`, `rcv_sync`,
+  `rcv_cancel`, `rcv_upgrade`, `rcv_install`, `rcv_complete`, `rcv_insert`,
+  and `rcv_gate` (D12, §15) — on any
   contract, whatever rule is selected. What such a rule
   grants is exactly what it says: its signers approve, as this account,
   statements for accounts that list this account as a guardian. The account
@@ -1285,7 +1287,8 @@ The account must therefore:
 
 1. **refuse in `__check_auth`** any context whose function name is in
    `account::RESERVED_INVOKER_ONLY_FNS` (`install`, `uninstall`, `enforce`,
-   `rcv_sync`, `rcv_cancel`, `rcv_upgrade`, `rcv_insert`, `rcv_gate`), on
+   `rcv_sync`, `rcv_cancel`, `rcv_upgrade`, `rcv_install`, `rcv_complete`,
+   `rcv_insert`, `rcv_gate`), on
    any contract, before OZ's `do_check_auth`
    (`PerchAuthError::ReservedFunction`). Names match exactly. Matching by
    name also covers controllers and policies the account adopted in the
@@ -1384,7 +1387,7 @@ the deployed contract (`apply_doc.rs::piecemeal_mutation_entry_points_do_not_exi
 | Account | `rcv_gate(attempt_id, frozen_until)` | Invoker-only: the adopted controller's authorization, and the caller must be the adopted controller |
 | Account | `renew(fingerprints)` | Permissionless (§3.6) |
 | Account | `applied_doc`, `applied_doc_hash`, `doc_compiler`, `infra`, `is_revoked`, `recovery_controller`, `recovery_gate`, `pending_upgrade`, `next_upgrade_request_id`, `recovery_generation`, `revision`, `configuration`, `document`, `capabilities`, `installed_rules`, `get_context_rules_count`, `get_context_rule` | None (read-only). The views the controller calls (`applied_doc`, `applied_doc_hash`, `doc_compiler`, `is_revoked`, `next_upgrade_request_id`) plus `rcv_gate` make up `account::RecoveryAccountClient`; the rest are for wallets. |
-| Controller | `rcv_sync`, `rcv_cancel`, `rcv_upgrade` (`controller::RecoveryHooksClient`), `install`, `uninstall`, `enforce` | Invoker-only: `account.require_auth()` reachable only from the account's own flows |
+| Controller | `rcv_sync`, `rcv_cancel`, `rcv_upgrade`, `rcv_install`, `rcv_complete` (`controller::RecoveryHooksClient`) | Invoker-only: `account.require_auth()` reachable only from the account's own flows. `install`, `uninstall` and `enforce` stay reserved for the policies and earlier controllers that export them (rule 1). |
 | Controller | `begin_lost_key`, `begin_compromise`, `publish_baseline`, `renew` | Permissionless |
 | Controller | `submit_guardian`, `approve_change` | The guardian's `require_auth_for_args((digest,))` (non-reserved names, so guardians that are perch accounts can sign) |
 | Controller | `submit_key_guardian`, `approve_change_key` | Permissionless: the signature, checked by the key guardian's verifier, is the evidence |

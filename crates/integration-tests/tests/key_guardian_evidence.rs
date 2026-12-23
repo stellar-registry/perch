@@ -23,8 +23,8 @@ use perch_recovery_interface::config::{
 };
 use perch_recovery_interface::{ConfigChange, RecoveryAction, StatementSubject};
 use soroban_sdk::testutils::Address as _;
-use soroban_sdk::{vec, Address, Bytes, BytesN, Env, InvokeError, String};
-use support::mldsa::{sig_data, MlDsaGuardian as Guardian, VERIFIER};
+use soroban_sdk::{vec, Address, Bytes, BytesN, Env, String};
+use support::mldsa::{deploy_verifier, guardians, sig_data, MlDsaGuardian as Guardian, Refusal};
 use support::*;
 
 use EvidenceDomain::{Cancel, Initiate};
@@ -39,16 +39,8 @@ struct Setup {
 /// `address_guardians`, instead of them), at `quorum`.
 fn setup(profile: &'static str, address_guardians: bool, quorum: u32) -> Setup {
     let w = world();
-    let verifier = perch_testkit::verifiers::deploy_wasm_named(
-        &w.env,
-        VERIFIER,
-        &std::format!(
-            "{}@{}",
-            support::mldsa::VERIFIER_PACKAGE,
-            support::mldsa::VERIFIER_VERSION
-        ),
-    );
-    let keys = [Guardian::new(1), Guardian::new(2), Guardian::new(3)];
+    let verifier = deploy_verifier(&w);
+    let keys = guardians();
     let mut r = w.recovery(profile, Mode::Guardian);
     if !address_guardians {
         r.guardians = Some(std::vec![]);
@@ -58,8 +50,6 @@ fn setup(profile: &'static str, address_guardians: bool, quorum: u32) -> Setup {
     w.enroll(&w.doc(Some(r)));
     Setup { w, keys }
 }
-
-type Refusal = Result<(), Result<RecoveryError, InvokeError>>;
 
 /// Submit `sig_data` as `key`'s evidence on an attempt's statement.
 fn submit_raw(
@@ -74,25 +64,12 @@ fn submit_raw(
         .map(|r| r.unwrap())
 }
 
-/// `g` signs the attempt's statement in `domain`, and anyone submits it.
 fn submit(w: &World, g: &Guardian, attempt: u64, domain: EvidenceDomain) -> Refusal {
-    let digest = w.digest(&w.statement(attempt, domain));
-    submit_raw(
-        w,
-        &g.key(&w.env),
-        &g.sign(&w.env, &digest, 0),
-        attempt,
-        domain,
-    )
+    g.submit(w, attempt, domain)
 }
 
-/// `g` signs a change statement, and anyone submits it.
 fn approve(w: &World, g: &Guardian, subject: &StatementSubject, valid_until: u32) -> Refusal {
-    let statement = w.ctl().change_statement(&w.account, subject, &valid_until);
-    let sig = g.sign(&w.env, &w.digest(&statement), 0);
-    w.ctl()
-        .try_approve_change_key(&w.account, subject, &valid_until, &g.key(&w.env), &sig)
-        .map(|r| r.unwrap())
+    g.approve(w, subject, valid_until)
 }
 
 /// Open a lost-key attempt replacing `owner`. Returns the attempt id, the

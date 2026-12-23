@@ -8,10 +8,34 @@
 
 use fips204::ml_dsa_65;
 use fips204::traits::{KeyGen, SerDes, Signer as _};
+use perch_recovery::{EvidenceDomain, RecoveryError};
+use perch_recovery_interface::StatementSubject;
 use soroban_sdk::xdr::ToXdr;
-use soroban_sdk::{contracttype, Address, Bytes, BytesN, Env};
+use soroban_sdk::{contracttype, Address, Bytes, BytesN, Env, InvokeError};
 
-use super::KeyGuardianDecl;
+use super::{KeyGuardianDecl, World};
+
+/// A controller call's refusal, as the try-client returns it.
+pub type Refusal = Result<(), Result<RecoveryError, InvokeError>>;
+
+/// The released verifier, deployed and named in the world's
+/// `perch/verifiers` like any verified verifier.
+pub fn deploy_verifier(w: &World) -> Address {
+    perch_testkit::verifiers::deploy_wasm_named(
+        &w.env,
+        VERIFIER,
+        &std::format!("{VERIFIER_PACKAGE}@{VERIFIER_VERSION}"),
+    )
+}
+
+/// Three key guardians, the keys every key-guardian suite uses.
+pub fn guardians() -> [MlDsaGuardian; 3] {
+    [
+        MlDsaGuardian::new(1),
+        MlDsaGuardian::new(2),
+        MlDsaGuardian::new(3),
+    ]
+}
 
 /// perch-mldsa-verifier 0.1.1's release wasm (GitHub release
 /// `perch-mldsa-verifier-v0.1.1`).
@@ -63,6 +87,30 @@ impl MlDsaGuardian {
     /// `sig_data` for `digest`, randomized by `rnd`.
     pub fn sign(&self, env: &Env, digest: &BytesN<32>, rnd: u8) -> Bytes {
         sig_data(env, &self.public_key, &self.signature(digest, rnd))
+    }
+
+    /// This key signs the attempt's statement in `domain`, and anyone
+    /// submits it.
+    pub fn submit(&self, w: &World, attempt: u64, domain: EvidenceDomain) -> Refusal {
+        let digest = w.digest(&w.statement(attempt, domain));
+        w.ctl()
+            .try_submit_key_guardian(
+                &w.account,
+                &attempt,
+                &domain,
+                &self.key(&w.env),
+                &self.sign(&w.env, &digest, 0),
+            )
+            .map(|r| r.unwrap())
+    }
+
+    /// This key signs a change statement, and anyone submits it.
+    pub fn approve(&self, w: &World, subject: &StatementSubject, valid_until: u32) -> Refusal {
+        let statement = w.ctl().change_statement(&w.account, subject, &valid_until);
+        let sig = self.sign(&w.env, &w.digest(&statement), 0);
+        w.ctl()
+            .try_approve_change_key(&w.account, subject, &valid_until, &self.key(&w.env), &sig)
+            .map(|r| r.unwrap())
     }
 
     /// This key as a document's key guardian under `verifier`.

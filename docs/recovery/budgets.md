@@ -188,8 +188,11 @@ row writes 24 more bytes for each record that gained a `keys` list (the
 stored configuration, the attempt, a change's approvals), so 48 more for
 completions, and moves by at most 0.1M instructions.
 
-**Key guardians** (`protected_key_guardian_freeze_and_cancellation`): three
-ML-DSA-65 key guardians, quorum 2, checked by perch-mldsa-verifier 0.1.1 as
+**Key guardians** (`protected_key_guardian_freeze_and_cancellation`: three
+ML-DSA-65 key guardians, quorum 2;
+`mixed_guardian_lost_key_recovery_and_the_loss_owner_can_veto`: three
+address and three key guardians, quorum 2, under `Loss`), checked by
+perch-mldsa-verifier 0.1.1 as
 released, which verifies in guest wasm. That is the costliest released ML-DSA
 verifier; 0.2.0 verifies with the protocol-30 host function, which this
 protocol-29 test host cannot run.
@@ -201,8 +204,13 @@ protocol-29 test host cannot run.
 | `submit_key_guardian` (promoting, sets the freeze) | 97.2M (24.3%) | 1.0 MB | 13 | 5 | 1 964 | 368 |
 | Cancellation (the key quorum's last signature, clears the freeze) | 96.7M (24.2%) | 0.8 MB | 12 | 5 | 1 908 | 332 |
 | `approve_change_key` | 95.5M (23.9%) | 0.8 MB | 8 | 1 | 324 | 192 |
+| Enroll three address and three key guardians (`Loss`) through `apply_doc` | 29.9M (7.5%) | 2.5 MB | 24 | 7 | 4 484 | 584 |
+| `submit_key_guardian` (promoting under `Loss`, after an address guardian) | 96.5M (24.1%) | 0.8 MB | 13 | 4 | 1 476 | 224 |
+| Lost-key completion after address and key guardians | 27.1M (6.8%) | 2.6 MB | 27 | 15 | 6 328 | 1 052 |
 
 Nearly all of each submission is the verifier's guest ML-DSA verification.
+A completion calls no verifier: its cost does not depend on which kind of
+guardian authorized the attempt.
 A key guardian's submission writes one entry fewer than an address
 guardian's: it consumes no authorization nonce.
 

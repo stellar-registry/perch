@@ -41,11 +41,12 @@
 #               any other. A rehearsal against its own registry is a dev
 #               build with a registry.path naming it, never committed.
 #   --out       where the wasm and build.json land (default target/stack)
-#   --builder   `scaffold` (default; what deployments use: `stellar scaffold
-#               build`, which adds name/version/source metadata) or
-#               `contract` (core `stellar contract build`: the same code
-#               without that metadata, so other hashes; what CI uses to run
-#               the release-stack suite on a PR's own source)
+#   --builder   `scaffold` (default: `stellar scaffold build`, which adds
+#               name/version/source metadata) or `contract` (core `stellar
+#               contract build`: the same code without that metadata, so
+#               other hashes). Every contract is on soroban-sdk 30, which only
+#               stellar-cli 30 builds and no scaffold release links yet, so
+#               the release's deploy build and CI pass `contract`
 #   --reuse     space-separated tier-0 names already published to the
 #               registry, to REUSE verbatim instead of building: each is
 #               fetched by the hash the registry serves for its crate's

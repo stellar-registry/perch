@@ -320,7 +320,10 @@ prepare_release() {
         next="$(released "$c")"
         [ -n "$next" ] || continue
         log "release: building $c $next"
-        (cd "$src" && "$STELLAR_BUILD" contract build --package "$c" --out-dir "$rel/build" >&2)
+        # contract-release (builder: stellar) adds the binver and name meta
+        # scaffold added; the mainnet leg checks binver, as release-mainnet.yml does.
+        (cd "$src" && "$STELLAR_BUILD" contract build --package "$c" --out-dir "$rel/build" \
+            --meta "binver=$next" --meta "name=$c" >&2)
         cp "$rel/build/${c//-/_}.wasm" "$(asset_of "$c")"
     done
 }

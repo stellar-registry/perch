@@ -15,13 +15,12 @@ use perch_ed25519_verifier::PerchEd25519Verifier;
 use perch_spending_limit::{PerchSpendingLimit, SpendingLimitAccountParams};
 use soroban_sdk::auth::{Context, ContractContext};
 use soroban_sdk::testutils::{Address as _, Ledger as _};
-use soroban_sdk::xdr::ToXdr;
 use soroban_sdk::{
     contract, crypto::Hash, map, vec, Address, Bytes, BytesN, Env, IntoVal, Map, String as SString,
     Symbol, Val,
 };
 use stellar_accounts::smart_account::{
-    add_context_rule, do_check_auth, AuthPayload, ContextRuleType, Signer,
+    add_context_rule, do_check_auth, AuthDigestPreimage, AuthPayload, ContextRuleType, Signer,
 };
 
 /// The token contract the cap is denominated in (also the rule's scope).
@@ -161,10 +160,14 @@ fn payload_hash(env: &Env) -> Hash<32> {
 
 fn signed_payload(w: &World) -> AuthPayload {
     let ids = vec![&w.env, w.rule_id];
-    // OZ's digest: `sha256(payload || rule_ids)`.
-    let mut preimage = payload_hash(&w.env).to_bytes().to_bytes();
-    preimage.append(&ids.clone().to_xdr(&w.env));
-    let digest = w.env.crypto().sha256(&preimage).to_array();
+    // OZ's digest: the account, the payload and the rule ids, hashed as XDR.
+    let digest = AuthDigestPreimage {
+        account: w.account.clone(),
+        signature_payload: payload_hash(&w.env).to_bytes(),
+        context_rule_ids: ids.clone(),
+    }
+    .digest(&w.env)
+    .to_array();
     let sig = w.signing_key.sign(&digest).to_bytes();
     let signer = Signer::External(w.verifier.clone(), w.pubkey.clone().into());
     let signers: Map<Signer, Bytes> = map![&w.env, (signer, Bytes::from_array(&w.env, &sig))];

@@ -1,7 +1,7 @@
 //! The release stack end to end: the exact wasm `scripts/build-stack.sh`
 //! built (or `scripts/fetch-infra-wasm.sh --stack` fetched from a deployment
-//! manifest), real UltraHonk proofs from the pinned nargo/bb, real WebAuthn
-//! signatures, and enforcing authorization throughout.
+//! manifest), real WebAuthn signatures, and enforcing authorization
+//! throughout.
 //!
 //! Every contract is registered from its release wasm at the address the
 //! deployment gives it: tier-0 contracts at their content addresses under the
@@ -10,11 +10,10 @@
 //! only stand-ins are guardian keys ([`support::Key`]), whose real G-account
 //! signatures the testnet exercise covers.
 //!
-//! `#[ignore]`d because it needs the stack and the proving toolchain:
+//! `#[ignore]`d because it needs the stack:
 //!
 //! ```text
 //! scripts/build-stack.sh --registry <C...>      # or fetch-infra-wasm.sh --stack
-//! eval "$(scripts/zk-toolchain.sh)"
 //! cargo test -p perch-integration-tests --test release_stack -- --ignored --nocapture
 //! ```
 //!
@@ -40,8 +39,7 @@ use perch_doc_compiler::{
     MAX_RULE_CONSTRAINTS,
 };
 use perch_recovery::{EvidenceDomain, PerchRecoveryClient, RecoveryError};
-use perch_recovery_interface::credential::{Credential, Replacement, ReplacementSet, ZkEnrollment};
-use perch_recovery_interface::zk::{ZkAdapterClient, ZkEvidence};
+use perch_recovery_interface::credential::{Credential, Replacement, ReplacementSet};
 use perch_recovery_interface::{
     ConfigChange, RecoveryAction, RecoveryStatement, StatementSubject, UpgradeSubject,
 };
@@ -49,9 +47,6 @@ use perch_smart_account::{MAX_NAME_SIZE, MAX_SIGNERS};
 use perch_testkit::delta::raw_entries;
 use perch_testkit::passkey::{auth_entry, auth_entry_for_keys, SoftPasskey};
 use perch_testkit::FIXTURE_NETWORK;
-use perch_zk_pool::{PerchZkPoolClient, PoolKey, TreeState};
-use perch_zk_primitives::{contract_id, ZERO_HASHES};
-use perch_zk_prover::{Inputs, Toolchain, Tree};
 use soroban_sdk::testutils::{Address as _, EnvTestConfig, Ledger as _};
 use soroban_sdk::token::{StellarAssetClient, TokenClient};
 use soroban_sdk::xdr::{
@@ -63,7 +58,7 @@ use soroban_sdk::{vec, Address, Bytes, BytesN, Env, IntoVal, Map, Symbol, TryFro
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::Mutex;
+use support::mldsa::MlDsaGuardian;
 use support::{strkey, Key, TargetClient};
 
 // ---------------------------------------------------------------------------
@@ -303,13 +298,15 @@ struct World {
     /// `verifier-name` a document names it by.
     webauthn: Address,
     webauthn_name: String,
+    /// The stack's perch-mldsa-verifier, published and `deploy_stateless`'d
+    /// through `perch/verifiers` like the WebAuthn verifier, and the
+    /// `verifier-name` an ML-DSA key guardian names it by.
+    mldsa: Address,
+    mldsa_name: String,
     compiler: Address,
     controller: Address,
-    adapter: Address,
-    pool: Address,
     target: Address,
     guardians: std::vec::Vec<Address>,
-    circuit_id: BytesN<32>,
     nonce: Cell<i64>,
     salt: Cell<u8>,
 }
@@ -320,24 +317,10 @@ struct Acct {
     owner: SoftPasskey,
 }
 
-#[derive(Clone)]
-struct Zk {
-    secret: [u8; 32],
-    id: [u8; 32],
-}
-
-#[derive(Clone, Copy, PartialEq)]
-enum Mode {
-    Guardian,
-    Zk,
-    Combined,
-}
-
+/// A guardian-only recovery member: the world's three guardians, quorum 2.
 #[derive(Clone)]
 struct Rec {
     profile: &'static str,
-    mode: Mode,
-    zk: Option<Zk>,
     delay: u32,
     baseline: Option<BytesN<32>>,
 }
@@ -412,8 +395,19 @@ fn world() -> World {
         reg.publish_hash(&name, &manager, &hash, &version);
         reg.deploy_stateless(&name, &Some(version), &None)
     };
-    let pool = content("perch-zk-pool");
-    let adapter = content("perch-zk-adapter");
+    let mldsa_package = support::mldsa::VERIFIER_PACKAGE;
+    let mldsa_version = stack.versions[mldsa_package].clone();
+    let mldsa = {
+        let name = soroban_sdk::String::from_str(&env, mldsa_package);
+        let version = soroban_sdk::String::from_str(&env, &mldsa_version);
+        let hash = env
+            .deployer()
+            .upload_contract_wasm(stack.wasm[mldsa_package].as_slice());
+        let reg =
+            perch_constructorless_registry::ConstructorlessRegistryClient::new(&env, &verifiers);
+        reg.publish_hash(&name, &manager, &hash, &version);
+        reg.deploy_stateless(&name, &Some(version), &None)
+    };
     let controller = content("perch-recovery");
     let factory = content("perch-account-factory");
     env.deployer()
@@ -421,7 +415,6 @@ fn world() -> World {
 
     let guardians = (0..3).map(|_| env.register(Key, ())).collect();
     let target = env.register(support::Target, ());
-    let circuit_id = ZkAdapterClient::new(&env, &adapter).circuit_id();
     env.set_auths(&[]);
     World {
         env,
@@ -429,33 +422,20 @@ fn world() -> World {
         factory,
         webauthn,
         webauthn_name: format!("perch-webauthn-verifier@{webauthn_version}"),
+        mldsa,
+        mldsa_name: format!("{mldsa_package}@{mldsa_version}"),
         compiler,
         controller,
-        adapter,
-        pool,
         target,
         guardians,
-        circuit_id,
         nonce: Cell::new(0),
         salt: Cell::new(0),
     }
 }
 
-/// A random canonical field element (top byte zero).
-fn field(tag: &str) -> [u8; 32] {
-    use sha2::{Digest, Sha256};
-    let mut out: [u8; 32] = Sha256::digest(tag.as_bytes()).into();
-    out[0] = 0;
-    out
-}
-
 impl World {
     fn ctl(&self) -> PerchRecoveryClient<'_> {
         PerchRecoveryClient::new(&self.env, &self.controller)
-    }
-
-    fn pool(&self) -> PerchZkPoolClient<'_> {
-        PerchZkPoolClient::new(&self.env, &self.pool)
     }
 
     fn factory(&self) -> PerchAccountFactoryClient<'_> {
@@ -584,10 +564,6 @@ impl World {
 
     // --- documents ----------------------------------------------------------
 
-    fn commitment(&self, zk: &Zk) -> [u8; 32] {
-        perch_zk_prover::commitment(&perch_zk_prover::host(), &zk.secret)
-    }
-
     fn recovery_json(&self, r: &Rec) -> String {
         self.recovery_json_replacing(r, &["owner"])
     }
@@ -598,25 +574,10 @@ impl World {
             .iter()
             .map(|g| format!(r#""{}""#, strkey(g)))
             .collect();
-        let guardian_fields = format!(r#""guardians":[{}],"quorum":2"#, guardians.join(","));
-        let zk_fields = || {
-            let z = r.zk.as_ref().expect("zk mode needs an enrollment");
-            format!(
-                r#""adapter":"{}","circuit-id":"{}","pool":"{}","enrollment-id":"{}","commitment":"{}""#,
-                strkey(&self.adapter),
-                hex(&self.circuit_id.to_array()),
-                strkey(&self.pool),
-                hex(&z.id),
-                hex(&self.commitment(z)),
-            )
-        };
-        let mode = match r.mode {
-            Mode::Guardian => format!(r#"{{"type":"guardian-only",{guardian_fields}}}"#),
-            Mode::Zk => format!(r#"{{"type":"zk-only",{}}}"#, zk_fields()),
-            Mode::Combined => {
-                format!(r#"{{"type":"combined",{guardian_fields},{}}}"#, zk_fields())
-            }
-        };
+        let mode = format!(
+            r#"{{"type":"guardian-only","guardians":[{}],"quorum":2}}"#,
+            guardians.join(",")
+        );
         let baseline = r
             .baseline
             .as_ref()
@@ -867,7 +828,7 @@ impl World {
 
     // --- recovery -----------------------------------------------------------
 
-    fn replacements(&self, new_owner: &SoftPasskey, zk: Option<&Zk>) -> ReplacementSet {
+    fn replacements(&self, new_owner: &SoftPasskey) -> ReplacementSet {
         ReplacementSet {
             signers: vec![
                 &self.env,
@@ -879,16 +840,6 @@ impl World {
                     ),
                 },
             ],
-            zk_enrollment: match zk {
-                Some(z) => vec![
-                    &self.env,
-                    ZkEnrollment {
-                        id: BytesN::from_array(&self.env, &z.id),
-                        commitment: BytesN::from_array(&self.env, &self.commitment(z)),
-                    },
-                ],
-                None => Vec::new(&self.env),
-            },
         }
     }
 
@@ -946,57 +897,81 @@ impl World {
         self.env.set_auths(&[]);
     }
 
-    /// Every leaf of `tree_id`, read from the pool's storage pages.
-    fn leaves(&self, tree_id: u32) -> std::vec::Vec<[u8; 32]> {
-        let size = self.pool().tree(&tree_id).size;
-        let mut out = std::vec::Vec::new();
-        let mut start = 0u64;
-        while start < size {
-            let count = (size - start).min(perch_zk_pool::MAX_PAGE as u64) as u32;
-            for leaf in self.pool().leaves(&tree_id, &start, &count).iter() {
-                out.push(leaf.to_array());
-            }
-            start += count as u64;
-        }
-        out
+    /// [`World::doc`] with `keys` as key guardians under the ML-DSA
+    /// verifier, quorum 2: beside the address guardians with
+    /// `with_address`, otherwise in place of them.
+    fn doc_key_guardians(
+        &self,
+        owner: &SoftPasskey,
+        r: &Rec,
+        keys: &[MlDsaGuardian],
+        with_address: bool,
+    ) -> Bytes {
+        let json = std::string::String::from_utf8(self.doc(owner, Some(r)).to_alloc_vec()).unwrap();
+        let guardians: std::vec::Vec<String> = self
+            .guardians
+            .iter()
+            .map(|g| format!(r#""{}""#, strkey(g)))
+            .collect();
+        let address_mode = format!(
+            r#"{{"type":"guardian-only","guardians":[{}],"quorum":2}}"#,
+            guardians.join(",")
+        );
+        let keys: std::vec::Vec<String> = keys
+            .iter()
+            .map(|k| k.decl(&self.env, &self.mldsa_name, &self.mldsa).json())
+            .collect();
+        let address = if with_address {
+            format!(r#""guardians":[{}],"#, guardians.join(","))
+        } else {
+            String::new()
+        };
+        let key_mode = format!(
+            r#"{{"type":"guardian-only",{address}"key-guardians":[{}],"quorum":2}}"#,
+            keys.join(",")
+        );
+        assert_eq!(json.matches(&address_mode).count(), 1);
+        Bytes::from_slice(
+            &self.env,
+            json.replacen(&address_mode, &key_mode, 1).as_bytes(),
+        )
     }
 
-    /// A real proof of `statement` by the credential `zk` enrolled for `a`,
-    /// against the root of its tree rebuilt from the pool's leaves (or, for
-    /// a synthesized full tree, the zero-subtree path the frontier implies).
-    fn prove(&self, a: &Acct, zk: &Zk, statement: &RecoveryStatement) -> ZkEvidence {
-        let at = self
-            .pool()
-            .enrollment(&a.address, &BytesN::from_array(&self.env, &zk.id))
-            .expect("the leaf was inserted");
-        let info = self.pool().tree(&at.tree_id);
-        let host = perch_zk_prover::host();
-        let siblings = if info.capacity == info.size && at.index == info.capacity - 1 {
-            ZERO_HASHES[..perch_zk_pool::TREE_DEPTH as usize].to_vec()
-        } else {
-            Tree::new(&host, perch_zk_pool::TREE_DEPTH, &self.leaves(at.tree_id)).path(at.index)
-        };
-        let inputs = Inputs::new(
-            &host,
-            zk.secret,
-            contract_id(&self.env, &a.address).unwrap().to_array(),
-            zk.id,
-            statement.digest(&self.env).unwrap().to_array(),
-            at.index,
-            siblings,
+    /// `key` signs the attempt's statement in `domain`; anyone submits it.
+    fn key_guardian(&self, key: &MlDsaGuardian, a: &Acct, attempt: u64, domain: EvidenceDomain) {
+        let digest = self
+            .statement(a, attempt, domain)
+            .digest(&self.env)
+            .unwrap();
+        self.ctl().submit_key_guardian(
+            &a.address,
+            &attempt,
+            &domain,
+            &key.key(&self.env),
+            &key.sign(&self.env, &digest, 0),
         );
-        assert!(
-            self.pool()
-                .is_known_root(&at.tree_id, &BytesN::from_array(&self.env, &inputs.root)),
-            "the rebuilt root is not one the pool recorded"
+    }
+
+    /// `key` signs a change statement; anyone submits it.
+    fn approve_change_key(
+        &self,
+        key: &MlDsaGuardian,
+        a: &Acct,
+        subject: &StatementSubject,
+        valid_until: u32,
+    ) {
+        let digest = self
+            .ctl()
+            .change_statement(&a.address, subject, &valid_until)
+            .digest(&self.env)
+            .unwrap();
+        self.ctl().approve_change_key(
+            &a.address,
+            subject,
+            &valid_until,
+            &key.key(&self.env),
+            &key.sign(&self.env, &digest, 0),
         );
-        let proof = prove_inputs(&inputs);
-        ZkEvidence {
-            tree_id: at.tree_id,
-            root: BytesN::from_array(&self.env, &inputs.root),
-            nullifier: BytesN::from_array(&self.env, &inputs.nullifier),
-            proof: Bytes::from_slice(&self.env, &proof),
-        }
     }
 }
 
@@ -1225,10 +1200,9 @@ impl World {
         assert!(compiled.canonical.len() <= MAX_DOC_CANONICAL_BYTES);
     }
 
-    /// Every signer replaced with `keys` (in [`signer_ids`] order), and
-    /// with `zk` a new ZK enrollment.
-    fn replacing_all(&self, keys: &[SoftPasskey], zk: Option<&Zk>) -> ReplacementSet {
-        let mut r = self.replacements(&keys[0], zk);
+    /// Every signer replaced with `keys` (in [`signer_ids`] order).
+    fn replacing_all(&self, keys: &[SoftPasskey]) -> ReplacementSet {
+        let mut r = self.replacements(&keys[0]);
         r.signers = Vec::new(&self.env);
         for (id, key) in signer_ids(keys.len()).iter().zip(keys) {
             r.signers.push_back(Replacement {
@@ -1261,271 +1235,41 @@ impl World {
     }
 }
 
-/// `nargo execute` + `bb prove` writes into the shared circuit target dir,
-/// keyed by process id: serialize the tests' proving.
-static PROVING: Mutex<()> = Mutex::new(());
-
-fn prove_inputs(inputs: &Inputs) -> std::vec::Vec<u8> {
-    let _guard = PROVING.lock().unwrap_or_else(|p| p.into_inner());
-    let tc = Toolchain::from_env().expect("pinned nargo/bb (eval \"$(scripts/zk-toolchain.sh)\")");
-    // `PERCH_PROOF_DIR` separates concurrent runs (each writes Prover.toml).
-    let work = repo().join(
-        std::env::var_os("PERCH_PROOF_DIR")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| "target/release-stack-proofs".into()),
-    );
-    let proof = perch_zk_prover::prove(
-        &tc,
-        &repo().join("circuits"),
-        "perch_zk_recovery",
-        inputs,
-        &work,
-    )
-    .expect("prove");
-    println!(
-        "\n{{\"case\":\"native prove\",\"execute_ms\":{},\"prove_ms\":{},\"peak_rss_bytes\":{}}}",
-        proof.execute_ms,
-        proof.prove_ms,
-        proof.prove_peak_rss_bytes.unwrap_or(0)
-    );
-    proof.proof
-}
-
-fn zk_err(
-    r: Result<
-        Result<(), soroban_sdk::ConversionError>,
-        Result<RecoveryError, soroban_sdk::InvokeError>,
-    >,
-) -> RecoveryError {
-    match r {
-        Err(Ok(e)) => e,
-        other => panic!("expected a recovery error, got {other:?}"),
-    }
-}
-
-fn tamper(e: &Env, ev: &ZkEvidence) -> ZkEvidence {
-    let mut proof = std::vec![0u8; ev.proof.len() as usize];
-    ev.proof.copy_into_slice(&mut proof);
-    proof[1000] ^= 1;
-    ZkEvidence {
-        proof: Bytes::from_slice(e, &proof),
-        ..ev.clone()
-    }
-}
-
 // ---------------------------------------------------------------------------
 // The flows
 // ---------------------------------------------------------------------------
 
-/// `ZkOnly` under `Loss`: a lost passkey is replaced with a real proof.
-///
-/// The account enrolls into the last slot of a full tree (synthesized
-/// frontier, so the tree is full without 2^32 inserts); its completion's
-/// rotation then opens the next tree. Every rejection along the way is
-/// a real verifier, pool, or controller refusal.
+/// `GuardianOnly` under `Protected`: a guardian quorum authorizes an
+/// attempt, the account freezes on every path, and the quorum's
+/// cancellation lifts it. Reconfiguring needs the quorum's approvals.
 #[test]
-#[ignore = "needs the built stack and the pinned proving toolchain"]
-fn zk_lost_key_recovery_with_real_proofs_across_a_rollover() {
-    let w = world();
-    let a = w.new_account(canonical_passkey([11; 32]));
-
-    // The pool's tree 0 has one slot left.
-    let depth = perch_zk_pool::TREE_DEPTH;
-    w.env.as_contract(&w.pool, || {
-        let mut frontier = Vec::new(&w.env);
-        for z in &ZERO_HASHES[..depth as usize] {
-            frontier.push_back(BytesN::from_array(&w.env, z));
-        }
-        w.env.storage().persistent().set(
-            &PoolKey::Tree(0),
-            &TreeState {
-                size: (1u64 << depth) - 1,
-                root: BytesN::from_array(&w.env, &ZERO_HASHES[depth as usize]),
-                frontier,
-            },
-        );
-    });
-
-    let zk1 = Zk {
-        secret: field("lost-key secret 1"),
-        id: field("lost-key enrollment 1"),
-    };
-    let rec = Rec {
-        profile: "loss",
-        mode: Mode::Zk,
-        zk: Some(zk1.clone()),
-        delay: DELAY,
-        baseline: None,
-    };
-    let doc = w.doc(&a.owner, Some(&rec));
-    assert!(w.try_apply(&a, &a.owner, &doc, 0), "enrollment apply_doc");
-    report("enroll ZK through apply_doc (seals tree 0)", &w.env);
-    assert!(w.pool().tree(&0).sealed);
-    assert!(
-        w.activity(&a, &a.owner),
-        "ordinary activity before recovery"
-    );
-
-    // The passkey is lost. A new passkey and a new ZK credential replace it.
-    let new_owner = canonical_passkey([12; 32]);
-    let zk2 = Zk {
-        secret: field("lost-key secret 2"),
-        id: field("lost-key enrollment 2"),
-    };
-    let replacements = w.replacements(&new_owner, Some(&zk2));
-    let attempt = w.ctl().begin_lost_key(&a.address, &replacements);
-    report("begin_lost_key", &w.env);
-    let decoy = w.ctl().begin_lost_key(&a.address, &replacements);
-
-    let statement = w.statement(&a, attempt, EvidenceDomain::Initiate);
-    let evidence = w.prove(&a, &zk1, &statement);
-
-    // Refused: a proof of another attempt's statement, of this attempt's
-    // cancellation, a tampered proof, and a root the pool never had.
-    let decoy_proof = w.prove(&a, &zk1, &w.statement(&a, decoy, EvidenceDomain::Initiate));
-    assert_eq!(
-        zk_err(w.ctl().try_submit_zk(
-            &a.address,
-            &attempt,
-            &EvidenceDomain::Initiate,
-            &decoy_proof
-        )),
-        RecoveryError::ZkEvidenceRejected
-    );
-    let cancel_proof = w.prove(&a, &zk1, &w.statement(&a, attempt, EvidenceDomain::Cancel));
-    assert_eq!(
-        zk_err(w.ctl().try_submit_zk(
-            &a.address,
-            &attempt,
-            &EvidenceDomain::Initiate,
-            &cancel_proof
-        )),
-        RecoveryError::ZkEvidenceRejected
-    );
-    assert_eq!(
-        zk_err(w.ctl().try_submit_zk(
-            &a.address,
-            &attempt,
-            &EvidenceDomain::Initiate,
-            &tamper(&w.env, &evidence)
-        )),
-        RecoveryError::ZkEvidenceRejected
-    );
-    let mut wrong_root = evidence.clone();
-    wrong_root.root = BytesN::from_array(&w.env, &field("not a root"));
-    assert_eq!(
-        zk_err(
-            w.ctl()
-                .try_submit_zk(&a.address, &attempt, &EvidenceDomain::Initiate, &wrong_root)
-        ),
-        RecoveryError::ZkEvidenceRejected
-    );
-
-    w.ctl()
-        .submit_zk(&a.address, &attempt, &EvidenceDomain::Initiate, &evidence);
-    report("submit_zk (promoting, ZkOnly)", &w.env);
-    assert!(w.ctl().activity_gate(&a.address).authorized_attempt == Some(attempt));
-    // Replay refused; the sibling attempt died when this one was authorized.
-    assert_eq!(
-        zk_err(
-            w.ctl()
-                .try_submit_zk(&a.address, &attempt, &EvidenceDomain::Initiate, &evidence)
-        ),
-        RecoveryError::AttemptNotCollecting
-    );
-    assert!(!w.ctl().attempt_live(&a.address, &decoy));
-
-    // Loss: ordinary activity continues, conflicting policy changes do not.
-    assert!(w.activity(&a, &a.owner));
-    assert!(!w.try_apply(&a, &a.owner, &w.doc(&a.owner, None), 0));
-
-    let target = w.target_bytes(&a, &replacements);
-    assert!(!w.try_complete(&a, &target), "completion before the delay");
-    w.advance(DELAY);
-    assert!(w.try_complete(&a, &target));
-    report("completion apply_doc (ZK rotation opens tree 1)", &w.env);
-
-    assert_eq!(
-        w.account(&a).applied_doc_hash().unwrap(),
-        w.env.crypto().sha256(&target).to_bytes()
-    );
-    assert!(w.ctl().nullifier_spent(&a.address, &evidence.nullifier));
-    let rotated = w
-        .pool()
-        .enrollment(&a.address, &BytesN::from_array(&w.env, &zk2.id))
-        .unwrap();
-    assert_eq!(rotated.tree_id, 1, "the rotation opened the next tree");
-
-    // The lost passkey is revoked; the new one runs the account.
-    assert!(!w.activity(&a, &a.owner));
-    assert!(!w.try_apply(&a, &a.owner, &doc, 0));
-    assert!(w.activity(&a, &new_owner));
-
-    // The spent credential can never recover again, and the rotated one can,
-    // from the new tree.
-    let next_owner = canonical_passkey([13; 32]);
-    let zk3 = Zk {
-        secret: field("lost-key secret 3"),
-        id: field("lost-key enrollment 3"),
-    };
-    let again = w
-        .ctl()
-        .begin_lost_key(&a.address, &w.replacements(&next_owner, Some(&zk3)));
-    let stale = w.prove(&a, &zk1, &w.statement(&a, again, EvidenceDomain::Initiate));
-    assert_eq!(
-        zk_err(
-            w.ctl()
-                .try_submit_zk(&a.address, &again, &EvidenceDomain::Initiate, &stale)
-        ),
-        RecoveryError::ZkEvidenceRejected,
-        "the consumed credential is no longer the enrolled binding"
-    );
-    let fresh = w.prove(&a, &zk2, &w.statement(&a, again, EvidenceDomain::Initiate));
-    w.ctl()
-        .submit_zk(&a.address, &again, &EvidenceDomain::Initiate, &fresh);
-    report("submit_zk (proof from the rolled-over tree)", &w.env);
-}
-
-/// `Combined` under `Protected`: guardians and a real proof authorize an
-/// attempt, the account freezes on every path, and the enrolled condition's
-/// cancellation (guardian quorum and a real `Cancel` proof) lifts it.
-#[test]
-#[ignore = "needs the built stack and the pinned proving toolchain"]
-fn protected_combined_freeze_and_cancellation_with_real_proofs() {
+#[ignore = "needs the built stack"]
+fn protected_guardian_freeze_and_cancellation() {
     let w = world();
     let a = w.new_account(canonical_passkey([21; 32]));
-    let zk = Zk {
-        secret: field("combined secret"),
-        id: field("combined enrollment"),
-    };
     let rec = Rec {
         profile: "protected",
-        mode: Mode::Combined,
-        zk: Some(zk.clone()),
         delay: DELAY,
         baseline: None,
     };
     assert!(w.try_apply(&a, &a.owner, &w.doc(&a.owner, Some(&rec)), 0));
-    report("enroll Combined through apply_doc", &w.env);
+    report("enroll GuardianOnly (Protected) through apply_doc", &w.env);
 
     let thief_key = canonical_passkey([22; 32]);
-    let zk2 = Zk {
-        secret: field("combined thief secret"),
-        id: field("combined thief enrollment"),
-    };
     let attempt = w
         .ctl()
-        .begin_lost_key(&a.address, &w.replacements(&thief_key, Some(&zk2)));
+        .begin_lost_key(&a.address, &w.replacements(&thief_key));
     // Collecting attempts freeze nothing.
     assert!(w.activity(&a, &a.owner));
 
     w.guardian(0, &a, attempt, EvidenceDomain::Initiate);
-    report("submit_guardian (Combined, not promoting)", &w.env);
+    report("submit_guardian (not promoting)", &w.env);
+    assert!(w.activity(&a, &a.owner), "one guardian short of the quorum");
     w.guardian(1, &a, attempt, EvidenceDomain::Initiate);
-    let evidence = w.prove(&a, &zk, &w.statement(&a, attempt, EvidenceDomain::Initiate));
-    w.ctl()
-        .submit_zk(&a.address, &attempt, &EvidenceDomain::Initiate, &evidence);
-    report("submit_zk (promoting, Combined, sets the freeze)", &w.env);
+    report(
+        "submit_guardian (promoting, Protected, sets the freeze)",
+        &w.env,
+    );
 
     // Frozen on every path: direct authorization, execute, apply_doc.
     assert!(
@@ -1538,29 +1282,19 @@ fn protected_combined_freeze_and_cancellation_with_real_proofs() {
         "apply_doc while frozen"
     );
 
-    // An initiation proof is not a cancellation proof.
-    assert_eq!(
-        zk_err(
-            w.ctl()
-                .try_submit_zk(&a.address, &attempt, &EvidenceDomain::Cancel, &evidence)
-        ),
-        RecoveryError::ZkEvidenceRejected
-    );
     w.guardian(0, &a, attempt, EvidenceDomain::Cancel);
-    w.guardian(2, &a, attempt, EvidenceDomain::Cancel);
-    let cancel = w.prove(&a, &zk, &w.statement(&a, attempt, EvidenceDomain::Cancel));
-    w.ctl()
-        .submit_zk(&a.address, &attempt, &EvidenceDomain::Cancel, &cancel);
-    report(
-        "cancellation (Combined: ZK last, clears the freeze)",
-        &w.env,
+    assert!(
+        w.ctl().attempt_live(&a.address, &attempt),
+        "one cancellation short of the quorum"
     );
+    w.guardian(2, &a, attempt, EvidenceDomain::Cancel);
+    report("cancellation (guardian quorum, clears the freeze)", &w.env);
 
     assert!(!w.ctl().attempt_live(&a.address, &attempt));
     assert!(w.activity(&a, &a.owner), "the freeze is lifted");
     assert!(w.execute(&a, &a.owner));
 
-    // Reconfiguring a Combined account needs both factors' evidence.
+    // Reconfiguring a Protected account needs the guardian quorum.
     let next = Rec {
         delay: DELAY * 2,
         ..rec.clone()
@@ -1568,16 +1302,9 @@ fn protected_combined_freeze_and_cancellation_with_real_proofs() {
     let next_doc = w.doc(&a.owner, Some(&next));
     let valid_until = w.ledger() + EXPIRY;
     let subject = StatementSubject::Reconfigure(ConfigChange::Set(w.config_hash(&next_doc)));
-    let proof = w.prove(
-        &a,
-        &zk,
-        &w.ctl().change_statement(&a.address, &subject, &valid_until),
-    );
-    w.ctl()
-        .submit_zk_change(&a.address, &subject, &valid_until, &proof);
     assert!(
         !w.try_apply(&a, &a.owner, &next_doc, valid_until),
-        "ZK alone"
+        "owner alone"
     );
     w.approve_change(0, &a, &subject, valid_until);
     assert!(
@@ -1587,24 +1314,88 @@ fn protected_combined_freeze_and_cancellation_with_real_proofs() {
     w.approve_change(1, &a, &subject, valid_until);
     report("approve_change (Reconfigure, one guardian)", &w.env);
     assert!(w.try_apply(&a, &a.owner, &next_doc, valid_until));
-    report("Protected Combined reconfiguration apply_doc", &w.env);
+    report("Protected reconfiguration apply_doc", &w.env);
 }
 
-/// `ZkOnly` under `Protected`: reconfiguration and an upgrade each need a
-/// real proof over their own `Reconfigure`/`Upgrade` statement.
+/// Key guardians under `Protected`, the same flow as
+/// [`protected_guardian_freeze_and_cancellation`]: three ML-DSA-65 key
+/// guardians, quorum 2, whose signatures anyone submits and
+/// perch-mldsa-verifier checks with the protocol-30 host function.
 #[test]
-#[ignore = "needs the built stack and the pinned proving toolchain"]
-fn protected_reconfiguration_and_upgrade_need_real_proofs() {
+#[ignore = "needs the built stack"]
+fn protected_key_guardian_freeze_and_cancellation() {
     let w = world();
-    let a = w.new_account(canonical_passkey([31; 32]));
-    let zk = Zk {
-        secret: field("protected secret"),
-        id: field("protected enrollment"),
-    };
+    let a = w.new_account(canonical_passkey([23; 32]));
+    let keys = [
+        MlDsaGuardian::new(1),
+        MlDsaGuardian::new(2),
+        MlDsaGuardian::new(3),
+    ];
     let rec = Rec {
         profile: "protected",
-        mode: Mode::Zk,
-        zk: Some(zk.clone()),
+        delay: DELAY,
+        baseline: None,
+    };
+    let doc = w.doc_key_guardians(&a.owner, &rec, &keys, false);
+    assert!(w.try_apply(&a, &a.owner, &doc, 0));
+    report(
+        "enroll GuardianOnly, three key guardians (Protected) through apply_doc",
+        &w.env,
+    );
+
+    let thief_key = canonical_passkey([24; 32]);
+    let attempt = w
+        .ctl()
+        .begin_lost_key(&a.address, &w.replacements(&thief_key));
+    w.key_guardian(&keys[0], &a, attempt, EvidenceDomain::Initiate);
+    report("submit_key_guardian (not promoting)", &w.env);
+    assert!(w.activity(&a, &a.owner), "one key short of the quorum");
+    w.key_guardian(&keys[1], &a, attempt, EvidenceDomain::Initiate);
+    report(
+        "submit_key_guardian (promoting, Protected, sets the freeze)",
+        &w.env,
+    );
+    assert!(!w.activity(&a, &a.owner), "frozen");
+
+    w.key_guardian(&keys[0], &a, attempt, EvidenceDomain::Cancel);
+    w.key_guardian(&keys[2], &a, attempt, EvidenceDomain::Cancel);
+    report(
+        "cancellation (key guardian quorum, clears the freeze)",
+        &w.env,
+    );
+    assert!(!w.ctl().attempt_live(&a.address, &attempt));
+    assert!(w.activity(&a, &a.owner), "the freeze is lifted");
+
+    let next = Rec {
+        delay: DELAY * 2,
+        ..rec.clone()
+    };
+    let next_doc = w.doc_key_guardians(&a.owner, &next, &keys, false);
+    let valid_until = w.ledger() + EXPIRY;
+    let subject = StatementSubject::Reconfigure(ConfigChange::Set(w.config_hash(&next_doc)));
+    w.approve_change_key(&keys[0], &a, &subject, valid_until);
+    assert!(
+        !w.try_apply(&a, &a.owner, &next_doc, valid_until),
+        "one approval short of the quorum"
+    );
+    w.approve_change_key(&keys[1], &a, &subject, valid_until);
+    report(
+        "approve_change_key (Reconfigure, the quorum's second)",
+        &w.env,
+    );
+    assert!(w.try_apply(&a, &a.owner, &next_doc, valid_until));
+}
+
+/// `GuardianOnly` under `Protected`: reconfiguration and an upgrade each
+/// need the guardian quorum's approvals of their own `Reconfigure`/`Upgrade`
+/// statement.
+#[test]
+#[ignore = "needs the built stack"]
+fn protected_reconfiguration_and_upgrade_need_guardian_approvals() {
+    let w = world();
+    let a = w.new_account(canonical_passkey([31; 32]));
+    let rec = Rec {
+        profile: "protected",
         delay: DELAY,
         baseline: None,
     };
@@ -1622,7 +1413,8 @@ fn protected_reconfiguration_and_upgrade_need_real_proofs() {
         "owner alone cannot reconfigure under Protected"
     );
 
-    // A proof for some other configuration does not count.
+    // A quorum's approvals of some other configuration approve only that
+    // one.
     let other = Rec {
         delay: DELAY * 3,
         ..rec.clone()
@@ -1630,28 +1422,14 @@ fn protected_reconfiguration_and_upgrade_need_real_proofs() {
     let other_subject = StatementSubject::Reconfigure(ConfigChange::Set(
         w.config_hash(&w.doc(&a.owner, Some(&other))),
     ));
-    let other_statement = w
-        .ctl()
-        .change_statement(&a.address, &other_subject, &valid_until);
-    let other_proof = w.prove(&a, &zk, &other_statement);
-    let subject = StatementSubject::Reconfigure(ConfigChange::Set(w.config_hash(&next_doc)));
-    assert_eq!(
-        zk_err(
-            w.ctl()
-                .try_submit_zk_change(&a.address, &subject, &valid_until, &other_proof)
-        ),
-        RecoveryError::ZkEvidenceRejected
-    );
-    // Recording the other configuration's proof approves only that one.
-    w.ctl()
-        .submit_zk_change(&a.address, &other_subject, &valid_until, &other_proof);
+    w.approve_change(0, &a, &other_subject, valid_until);
+    w.approve_change(1, &a, &other_subject, valid_until);
     assert!(!w.try_apply(&a, &a.owner, &next_doc, valid_until));
 
-    let statement = w.ctl().change_statement(&a.address, &subject, &valid_until);
-    let proof = w.prove(&a, &zk, &statement);
-    w.ctl()
-        .submit_zk_change(&a.address, &subject, &valid_until, &proof);
-    report("submit_zk_change (Reconfigure)", &w.env);
+    let subject = StatementSubject::Reconfigure(ConfigChange::Set(w.config_hash(&next_doc)));
+    w.approve_change(0, &a, &subject, valid_until);
+    w.approve_change(1, &a, &subject, valid_until);
+    report("approve_change (Reconfigure, the quorum's second)", &w.env);
     assert!(w.try_apply(&a, &a.owner, &next_doc, valid_until));
     report("Protected reconfiguration apply_doc", &w.env);
     assert_eq!(w.ctl().config(&a.address).unwrap().delay_ledgers, DELAY * 2);
@@ -1685,14 +1463,10 @@ fn protected_reconfiguration_and_upgrade_need_real_proofs() {
         ok
     };
     assert!(!schedule(&w), "owner alone cannot schedule under Protected");
-    let proof = w.prove(
-        &a,
-        &zk,
-        &w.ctl().change_statement(&a.address, &subject, &valid_until),
-    );
-    w.ctl()
-        .submit_zk_change(&a.address, &subject, &valid_until, &proof);
-    report("submit_zk_change (Upgrade)", &w.env);
+    w.approve_change(0, &a, &subject, valid_until);
+    assert!(!schedule(&w), "one approval short of the quorum");
+    w.approve_change(1, &a, &subject, valid_until);
+    report("approve_change (Upgrade, the quorum's second)", &w.env);
     assert!(schedule(&w));
     report("Protected schedule_upgrade", &w.env);
 
@@ -1819,17 +1593,15 @@ fn one_build_resolves_each_networks_own_registry() {
     }
 }
 
-/// `GuardianOnly` under `Loss`: no ZK enrollment, proof, or pool access
-/// anywhere on the path, and the owner can always veto.
+/// `GuardianOnly` under `Loss`: a guardian quorum replaces a lost passkey,
+/// and the owner can always veto.
 #[test]
 #[ignore = "needs the built stack"]
-fn guardian_only_recovery_needs_no_zk_and_the_loss_owner_can_veto() {
+fn guardian_only_lost_key_recovery_and_the_loss_owner_can_veto() {
     let w = world();
     let a = w.new_account(canonical_passkey([41; 32]));
     let rec = Rec {
         profile: "loss",
-        mode: Mode::Guardian,
-        zk: None,
         delay: DELAY,
         baseline: None,
     };
@@ -1837,7 +1609,7 @@ fn guardian_only_recovery_needs_no_zk_and_the_loss_owner_can_veto() {
     report("enroll GuardianOnly through apply_doc", &w.env);
 
     let new_owner = canonical_passkey([42; 32]);
-    let replacements = w.replacements(&new_owner, None);
+    let replacements = w.replacements(&new_owner);
 
     // The owner vetoes a quorum-authorized attempt.
     let vetoed = w.ctl().begin_lost_key(&a.address, &replacements);
@@ -1861,64 +1633,104 @@ fn guardian_only_recovery_needs_no_zk_and_the_loss_owner_can_veto() {
     assert!(!w.activity(&a, &a.owner));
 }
 
-/// `Combined` under `Loss`: guardians and a real proof authorize, ordinary
-/// activity continues, and the completion spends the nullifier and rotates
-/// the ZK credential.
+/// Address and key guardians fill one quorum under `Loss`: one of each
+/// authorizes, the owner vetoes, and one of each authorizes again; anyone
+/// completes on the release wasm, through the factory-deployed account.
 #[test]
-#[ignore = "needs the built stack and the pinned proving toolchain"]
-fn combined_loss_lost_key_recovery_rotates_the_zk_credential() {
+#[ignore = "needs the built stack"]
+fn mixed_guardian_lost_key_recovery_and_the_loss_owner_can_veto() {
     let w = world();
-    let a = w.new_account(canonical_passkey([51; 32]));
-    let zk1 = Zk {
-        secret: field("combined loss secret 1"),
-        id: field("combined loss enrollment 1"),
-    };
+    let a = w.new_account(canonical_passkey([43; 32]));
+    let keys = [
+        MlDsaGuardian::new(4),
+        MlDsaGuardian::new(5),
+        MlDsaGuardian::new(6),
+    ];
     let rec = Rec {
         profile: "loss",
-        mode: Mode::Combined,
-        zk: Some(zk1.clone()),
         delay: DELAY,
         baseline: None,
     };
-    assert!(w.try_apply(&a, &a.owner, &w.doc(&a.owner, Some(&rec)), 0));
-
-    let new_owner = canonical_passkey([52; 32]);
-    let zk2 = Zk {
-        secret: field("combined loss secret 2"),
-        id: field("combined loss enrollment 2"),
-    };
-    let replacements = w.replacements(&new_owner, Some(&zk2));
-    let attempt = w.ctl().begin_lost_key(&a.address, &replacements);
-    w.guardian(0, &a, attempt, EvidenceDomain::Initiate);
-    let evidence = w.prove(
-        &a,
-        &zk1,
-        &w.statement(&a, attempt, EvidenceDomain::Initiate),
-    );
-    w.ctl()
-        .submit_zk(&a.address, &attempt, &EvidenceDomain::Initiate, &evidence);
-    assert_eq!(
-        w.ctl().activity_gate(&a.address).authorized_attempt,
-        None,
-        "one guardian short"
-    );
-    w.guardian(1, &a, attempt, EvidenceDomain::Initiate);
+    let doc = w.doc_key_guardians(&a.owner, &rec, &keys, true);
+    assert!(w.try_apply(&a, &a.owner, &doc, 0));
     report(
-        "submit_guardian (promoting, Combined: ZK already in)",
+        "enroll GuardianOnly, three address and three key guardians (Loss) through apply_doc",
         &w.env,
     );
-    assert!(w.activity(&a, &a.owner), "Loss keeps ordinary activity");
 
+    let new_owner = canonical_passkey([44; 32]);
+    let replacements = w.replacements(&new_owner);
+    let vetoed = w.ctl().begin_lost_key(&a.address, &replacements);
+    w.guardian(0, &a, vetoed, EvidenceDomain::Initiate);
+    w.key_guardian(&keys[0], &a, vetoed, EvidenceDomain::Initiate);
+    report(
+        "submit_key_guardian (promoting, Loss, after an address guardian)",
+        &w.env,
+    );
+    let root = w.invocation(&a.address, "cancel_recovery", std::vec![w.sc(vetoed)]);
+    w.env
+        .set_auths(&[w.passkey_entry(&a.address, &a.owner, "admin", root)]);
+    w.account(&a).cancel_recovery(&vetoed);
+    w.env.set_auths(&[]);
+    assert!(!w.ctl().attempt_live(&a.address, &vetoed));
+
+    let attempt = w.ctl().begin_lost_key(&a.address, &replacements);
+    w.key_guardian(&keys[1], &a, attempt, EvidenceDomain::Initiate);
+    w.guardian(2, &a, attempt, EvidenceDomain::Initiate);
+    let target = w.target_bytes(&a, &replacements);
+    assert!(!w.try_complete(&a, &target), "timelock not elapsed");
     w.advance(DELAY);
-    assert!(w.try_complete(&a, &w.target_bytes(&a, &replacements)));
-    report("completion apply_doc (Combined, ZK rotation)", &w.env);
-    assert!(w.ctl().nullifier_spent(&a.address, &evidence.nullifier));
-    assert!(w
-        .pool()
-        .enrollment(&a.address, &BytesN::from_array(&w.env, &zk2.id))
-        .is_some());
+    assert!(w.try_complete(&a, &target));
+    report(
+        "completion apply_doc (GuardianOnly, address and key guardians)",
+        &w.env,
+    );
     assert!(w.activity(&a, &new_owner));
     assert!(!w.activity(&a, &a.owner));
+}
+
+/// The retired ZK factor (`docs/recovery/spec.md`, "Recovery mode"): the
+/// built compiler refuses a document whose recovery mode is `zk-only` or
+/// `combined`, or a guardian-only mode carrying a ZK field, so no account
+/// enrolls one. The same account still enrolls the guardian-only member.
+#[test]
+#[ignore = "needs the built stack"]
+fn the_stack_refuses_the_retired_zk_recovery_modes() {
+    let w = world();
+    let a = w.new_account(canonical_passkey([43; 32]));
+    let rec = Rec {
+        profile: "loss",
+        delay: DELAY,
+        baseline: None,
+    };
+    let guardian_only = w.doc(&a.owner, Some(&rec));
+    let text = String::from_utf8(guardian_only.to_alloc_vec()).unwrap();
+    let start = text.find(r#""mode":{"#).unwrap() + r#""mode":{"#.len();
+    let end = start + text[start..].find('}').unwrap();
+    let members = text[start..end]
+        .strip_prefix(r#""type":"guardian-only","#)
+        .unwrap();
+    let zk = format!(
+        r#""adapter":"{c}","circuit-id":"{h}","pool":"{c}","enrollment-id":"{h}","commitment":"{h}""#,
+        c = strkey(&w.controller),
+        h = "0a".repeat(32),
+    );
+    let compiler = PerchDocCompilerClient::new(&w.env, &w.compiler);
+    for mode in [
+        format!(r#""type":"zk-only",{zk}"#),
+        format!(r#""type":"combined",{members},{zk}"#),
+        format!(r#""type":"guardian-only",{members},{zk}"#),
+    ] {
+        let json = format!("{}{mode}{}", &text[..start], &text[end..]);
+        let doc = Bytes::from_slice(&w.env, json.as_bytes());
+        assert_eq!(
+            compiler.try_compile_doc(&doc).err(),
+            Some(Ok(perch_doc_compiler::DocCompilerError::DocParse)),
+            "{mode}"
+        );
+        assert!(!w.try_apply(&a, &a.owner, &doc, 0), "{mode}");
+    }
+    assert!(w.try_apply(&a, &a.owner, &guardian_only, 0));
 }
 
 /// `GuardianOnly` under `Protected`, compromise recovery: a thief holding
@@ -1933,8 +1745,6 @@ fn guardian_protected_compromise_restores_the_baseline_and_revokes_the_thief() {
     let baseline = w.doc(&a.owner, None);
     let rec = Rec {
         profile: "protected",
-        mode: Mode::Guardian,
-        zk: None,
         delay: DELAY,
         baseline: Some(w.doc_hash(&baseline)),
     };
@@ -1948,7 +1758,7 @@ fn guardian_protected_compromise_restores_the_baseline_and_revokes_the_thief() {
     assert!(w.activity_via(&a, &thief, "thief"));
 
     let new_owner = canonical_passkey([63; 32]);
-    let replacements = w.replacements(&new_owner, None);
+    let replacements = w.replacements(&new_owner);
     assert_eq!(
         w.ctl().try_begin_compromise(&a.address, &replacements),
         Err(Ok(RecoveryError::BaselineNotPublished))
@@ -2027,27 +1837,24 @@ fn label(shape: Shape, what: &str) -> String {
     )
 }
 
-/// `Combined` lost-key recovery of a `shape` document under `Loss`, every
-/// signer replaced: enrollment, `begin_lost_key`, and the completion that
-/// compiles the target, replaces every rule with its policies, revokes
-/// every replaced credential, and rotates the ZK credential.
+/// Lost-key recovery of a `shape` document under `Loss`, every signer
+/// replaced: enrollment, `begin_lost_key`, and the completion that compiles
+/// the target, replaces every rule with its policies, and revokes every
+/// replaced credential.
 fn worst_lost_key(w: &World, shape: Shape, bytes: usize, seed: u8) {
     let keys = passkeys(seed, shape.signers);
     let a = w.new_account(passkeys(seed, 1).swap_remove(0));
-    let zk1 = Zk {
-        secret: field(&format!("worst lost-key {seed} 1")),
-        id: field(&format!("worst lost-key id {seed} 1")),
-    };
     let rec = Rec {
         profile: "loss",
-        mode: Mode::Combined,
-        zk: Some(zk1.clone()),
         delay: DELAY,
         baseline: None,
     };
     let doc = w.shaped_doc(&keys, &rec, shape, bytes, true);
     assert!(w.try_apply(&a, &keys[0], &doc, 0));
-    report(&label(shape, "enroll Combined through apply_doc"), &w.env);
+    report(
+        &label(shape, "enroll GuardianOnly through apply_doc"),
+        &w.env,
+    );
     let owner_grants = OWNER_GRANTS.with(Cell::get);
     let grant = owner_grants.map(|(docs, per)| {
         let token = w.funded_token(&a);
@@ -2056,27 +1863,16 @@ fn worst_lost_key(w: &World, shape: Shape, bytes: usize, seed: u8) {
     });
 
     let new_keys = passkeys(seed + 1, shape.signers);
-    let zk2 = Zk {
-        secret: field(&format!("worst lost-key {seed} 2")),
-        id: field(&format!("worst lost-key id {seed} 2")),
-    };
-    let replacements = w.replacing_all(&new_keys, Some(&zk2));
+    let replacements = w.replacing_all(&new_keys);
     let attempt = w.ctl().begin_lost_key(&a.address, &replacements);
     report(&label(shape, "begin_lost_key"), &w.env);
     let target = w.target_bytes(&a, &replacements);
     w.assert_shape(&target, shape);
 
-    let evidence = w.prove(
-        &a,
-        &zk1,
-        &w.statement(&a, attempt, EvidenceDomain::Initiate),
-    );
-    w.ctl()
-        .submit_zk(&a.address, &attempt, &EvidenceDomain::Initiate, &evidence);
     w.guardian(0, &a, attempt, EvidenceDomain::Initiate);
     w.guardian(1, &a, attempt, EvidenceDomain::Initiate);
     w.advance(DELAY);
-    let what = "completion apply_doc (Combined, ZK rotation, every signer revoked)";
+    let what = "completion apply_doc (GuardianOnly, every signer revoked)";
     match (owner_grants, grant) {
         (Some((docs, per)), Some((token, grant))) => {
             // Budgeted on a forked host, as the compromise completion with
@@ -2096,11 +1892,6 @@ fn worst_lost_key(w: &World, shape: Shape, bytes: usize, seed: u8) {
         }
     }
     assert!(w.all_revoked(&a, &keys));
-    assert!(w.ctl().nullifier_spent(&a.address, &evidence.nullifier));
-    assert!(w
-        .pool()
-        .enrollment(&a.address, &BytesN::from_array(&w.env, &zk2.id))
-        .is_some());
     assert!(w.activity(&a, &new_keys[0]));
     assert!(!w.activity(&a, &keys[0]));
 }
@@ -2151,7 +1942,7 @@ impl Thief {
     }
 }
 
-/// `Combined` compromise recovery of a `shape` document under `Protected`,
+/// Compromise recovery of a `shape` document under `Protected`,
 /// revoking the most a completion can: a thief holding the owner key swaps
 /// every signer's key (no recovery text changes, so no condition), and the
 /// completion restores the baseline with new keys, revoking the replaced
@@ -2172,14 +1963,8 @@ fn worst_compromise(w: &World, shape: Shape, bytes: usize, seed: u8, variant: Th
     let keys = passkeys(seed, shape.signers);
     let a = w.new_account(passkeys(seed, 1).swap_remove(0));
     let token = w.funded_token(&a);
-    let zk1 = Zk {
-        secret: field(&format!("worst compromise {seed} 1")),
-        id: field(&format!("worst compromise id {seed} 1")),
-    };
     let mut rec = Rec {
         profile: "protected",
-        mode: Mode::Combined,
-        zk: Some(zk1.clone()),
         delay: DELAY,
         // Sized with a baseline hash of the real one's length.
         baseline: Some(BytesN::from_array(&w.env, &[0; 32])),
@@ -2225,23 +2010,12 @@ fn worst_compromise(w: &World, shape: Shape, bytes: usize, seed: u8, variant: Th
     report(&label(shape, "publish_baseline"), &w.env);
 
     let new_keys = passkeys(seed + 2, shape.signers);
-    let zk2 = Zk {
-        secret: field(&format!("worst compromise {seed} 2")),
-        id: field(&format!("worst compromise id {seed} 2")),
-    };
-    let replacements = w.replacing_all(&new_keys, Some(&zk2));
+    let replacements = w.replacing_all(&new_keys);
     let attempt = w.ctl().begin_compromise(&a.address, &replacements);
     report(&label(shape, "begin_compromise"), &w.env);
     let target = w.compromise_target(&a, &replacements);
     w.assert_shape(&target, shape);
 
-    let evidence = w.prove(
-        &a,
-        &zk1,
-        &w.statement(&a, attempt, EvidenceDomain::Initiate),
-    );
-    w.ctl()
-        .submit_zk(&a.address, &attempt, &EvidenceDomain::Initiate, &evidence);
     w.guardian(0, &a, attempt, EvidenceDomain::Initiate);
     w.guardian(1, &a, attempt, EvidenceDomain::Initiate);
     assert!(!w.activity_via(&a, &thief[0], &thief_rule), "frozen");
@@ -2258,7 +2032,7 @@ fn worst_compromise(w: &World, shape: Shape, bytes: usize, seed: u8, variant: Th
         });
     }
     let what = format!(
-        "completion apply_doc (compromise, Combined, ZK rotation, both key sets revoked; {how}; {docs} thief grant documents of {})",
+        "completion apply_doc (compromise, GuardianOnly, both key sets revoked; {how}; {docs} thief grant documents of {})",
         grants_of(per)
     );
     // Budgeted on a forked host, which holds only what the transaction
@@ -2370,22 +2144,15 @@ fn install_grants(
     last
 }
 
-/// A `Protected` `Combined` reconfiguration of a `shape` document: the
-/// recorded guardian quorum and proof are read, every signer's key changes
-/// (so `apply_doc`'s diff keeps nothing) and, with `next_tag`, every rule's
-/// name too (so it replaces every rule instead of editing it), and the new
-/// configuration enrolls a new ZK credential (a pool insert).
+/// A `Protected` reconfiguration of a `shape` document: the recorded
+/// guardian quorum is read, every signer's key changes (so `apply_doc`'s
+/// diff keeps nothing) and, with `next_tag`, every rule's name too (so it
+/// replaces every rule instead of editing it).
 fn worst_reconfiguration(w: &World, shape: Shape, bytes: usize, seed: u8, next_tag: &'static str) {
     let keys = passkeys(seed, shape.signers);
     let a = w.new_account(passkeys(seed, 1).swap_remove(0));
-    let zk1 = Zk {
-        secret: field(&format!("worst reconfiguration {seed} 1")),
-        id: field(&format!("worst reconfiguration id {seed} 1")),
-    };
     let rec = Rec {
         profile: "protected",
-        mode: Mode::Combined,
-        zk: Some(zk1.clone()),
         delay: DELAY,
         baseline: None,
     };
@@ -2396,12 +2163,7 @@ fn worst_reconfiguration(w: &World, shape: Shape, bytes: usize, seed: u8, next_t
         0
     ));
 
-    let zk2 = Zk {
-        secret: field(&format!("worst reconfiguration {seed} 2")),
-        id: field(&format!("worst reconfiguration id {seed} 2")),
-    };
     let next = Rec {
-        zk: Some(zk2.clone()),
         delay: DELAY * 2,
         ..rec.clone()
     };
@@ -2420,30 +2182,26 @@ fn worst_reconfiguration(w: &World, shape: Shape, bytes: usize, seed: u8, next_t
     let subject = StatementSubject::Reconfigure(ConfigChange::Set(w.config_hash(&next_doc)));
     w.approve_change(0, &a, &subject, valid_until);
     w.approve_change(1, &a, &subject, valid_until);
-    let statement = w.ctl().change_statement(&a.address, &subject, &valid_until);
-    let proof = w.prove(&a, &zk1, &statement);
-    w.ctl()
-        .submit_zk_change(&a.address, &subject, &valid_until, &proof);
     assert!(w.try_apply(&a, &keys[0], &next_doc, valid_until));
     report(
         &label(
             shape,
             &format!(
-                "Protected reconfiguration apply_doc (Combined: recorded quorum and proof, a new enrollment; {})",
-                if next_tag.is_empty() { "every rule edited" } else { "every rule replaced" }
+                "Protected reconfiguration apply_doc (recorded quorum; {})",
+                if next_tag.is_empty() {
+                    "every rule edited"
+                } else {
+                    "every rule replaced"
+                }
             ),
         ),
         &w.env,
     );
     assert_eq!(w.ctl().config(&a.address).unwrap().delay_ledgers, DELAY * 2);
-    assert!(w
-        .pool()
-        .enrollment(&a.address, &BytesN::from_array(&w.env, &zk2.id))
-        .is_some());
 }
 
 #[test]
-#[ignore = "needs the built stack and the pinned proving toolchain"]
+#[ignore = "needs the built stack"]
 fn worst_case_lost_key_recovery_at_the_document_caps() {
     worst_lost_key(
         &world(),
@@ -2499,7 +2257,7 @@ const WORST_FLOWS: [Flow; 8] = [
 ];
 
 #[test]
-#[ignore = "needs the built stack and the pinned proving toolchain"]
+#[ignore = "needs the built stack"]
 fn worst_case_compromise_at_the_document_caps_edits_every_rule() {
     worst_compromise_in_place(
         &world(),
@@ -2510,7 +2268,7 @@ fn worst_case_compromise_at_the_document_caps_edits_every_rule() {
 }
 
 #[test]
-#[ignore = "needs the built stack and the pinned proving toolchain"]
+#[ignore = "needs the built stack"]
 fn worst_case_compromise_at_the_document_caps_replaces_every_rule() {
     worst_compromise_renamed(
         &world(),
@@ -2521,7 +2279,7 @@ fn worst_case_compromise_at_the_document_caps_replaces_every_rule() {
 }
 
 #[test]
-#[ignore = "needs the built stack and the pinned proving toolchain"]
+#[ignore = "needs the built stack"]
 fn worst_case_compromise_at_the_document_caps_reparameterizes_every_rule() {
     worst_compromise_reparam(
         &world(),
@@ -2532,7 +2290,7 @@ fn worst_case_compromise_at_the_document_caps_reparameterizes_every_rule() {
 }
 
 #[test]
-#[ignore = "needs the built stack and the pinned proving toolchain"]
+#[ignore = "needs the built stack"]
 fn worst_case_compromise_at_the_document_caps_reprograms_every_rule() {
     worst_compromise_reprogram(
         &world(),
@@ -2543,7 +2301,7 @@ fn worst_case_compromise_at_the_document_caps_reprograms_every_rule() {
 }
 
 #[test]
-#[ignore = "needs the built stack and the pinned proving toolchain"]
+#[ignore = "needs the built stack"]
 fn worst_case_compromise_at_the_document_caps_recaps_every_rule() {
     worst_compromise_recap(
         &world(),
@@ -2559,7 +2317,7 @@ fn worst_case_compromise_at_the_document_caps_recaps_every_rule() {
 /// metered footprint must equal the simulated read-only plus read-write
 /// keys, its written entries the read-write keys.
 #[test]
-#[ignore = "needs the built stack and the pinned proving toolchain"]
+#[ignore = "needs the built stack"]
 fn the_metered_footprint_is_the_simulated_transactions() {
     SIMULATE.with(|s| s.set(true));
     let flows: [(Flow, u8); 4] = [
@@ -2582,7 +2340,7 @@ fn the_metered_footprint_is_the_simulated_transactions() {
 }
 
 #[test]
-#[ignore = "needs the built stack and the pinned proving toolchain"]
+#[ignore = "needs the built stack"]
 fn worst_case_protected_reconfiguration_at_the_document_caps_edits_every_rule() {
     worst_reconfiguration_in_place(
         &world(),
@@ -2593,7 +2351,7 @@ fn worst_case_protected_reconfiguration_at_the_document_caps_edits_every_rule() 
 }
 
 #[test]
-#[ignore = "needs the built stack and the pinned proving toolchain"]
+#[ignore = "needs the built stack"]
 fn worst_case_protected_reconfiguration_at_the_document_caps_replaces_every_rule() {
     worst_reconfiguration_renamed(
         &world(),
@@ -3074,11 +2832,6 @@ fn cap_sweep() {
         let w = world();
         let rec = Rec {
             profile: "protected",
-            mode: Mode::Combined,
-            zk: Some(Zk {
-                secret: field("fit"),
-                id: field("fit id"),
-            }),
             delay: DELAY,
             baseline: Some(BytesN::from_array(&w.env, &[0; 32])),
         };
@@ -4633,8 +4386,6 @@ fn grant_flows(w: &World, shape: GrantShape, seed: u8) {
     let token = w.funded_token(&a);
     let rec = Rec {
         profile: "loss",
-        mode: Mode::Guardian,
-        zk: None,
         delay: DELAY,
         baseline: None,
     };
@@ -4714,7 +4465,7 @@ fn grant_flows(w: &World, shape: GrantShape, seed: u8) {
 
     // A lost-key recovery wipes the grant document.
     let new_owner = canonical_passkey([seed.wrapping_add(1); 32]);
-    let replacements = w.replacements(&new_owner, None);
+    let replacements = w.replacements(&new_owner);
     let attempt = w.ctl().begin_lost_key(&a.address, &replacements);
     w.guardian(1, &a, attempt, EvidenceDomain::Initiate);
     w.guardian(2, &a, attempt, EvidenceDomain::Initiate);
@@ -5154,8 +4905,6 @@ fn exact_root_wasm_at_document_caps() {
     let a = w.new_account(canonical_passkey([65; 32]));
     let rec = Rec {
         profile: "loss",
-        mode: Mode::Guardian,
-        zk: None,
         delay: DELAY,
         baseline: None,
     };
@@ -5171,7 +4920,7 @@ fn exact_root_wasm_at_document_caps() {
         MAX_DOC_RULES as usize - 1
     );
     let replacement_keys = passkeys(90, shape.signers);
-    let replacements = w.replacing_all(&replacement_keys, None);
+    let replacements = w.replacing_all(&replacement_keys);
     let attempt = w.ctl().begin_lost_key(&a.address, &replacements);
     let target = w.target_bytes(&a, &replacements);
     report(

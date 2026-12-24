@@ -31,7 +31,7 @@ fn world_of(compiler: TestCompiler) -> World {
 
 fn open_lost_key(w: &World) -> (u64, Address, Bytes) {
     let new_owner = w.new_key();
-    let replacements = w.replacements(&new_owner, None);
+    let replacements = w.replacements(&new_owner);
     let source = w.client().applied_doc().unwrap();
     let id = w.ctl().begin_lost_key(&w.account, &replacements);
     let target = w.target_bytes(RecoveryAction::LostKey, &source, &replacements);
@@ -111,7 +111,7 @@ fn substituted_target_bytes_are_refused_at_authorization() {
         let other = w.target_bytes(
             RecoveryAction::LostKey,
             &current,
-            &w.replacements(&w.new_key(), None),
+            &w.replacements(&w.new_key()),
         );
         assert!(w.complete(&other).is_err());
         // The target in a non-canonical spelling: the same identity, other
@@ -209,7 +209,7 @@ fn a_compromise_source_is_the_enrolled_baseline_identity() {
         w.enroll(&stolen);
         w.ctl().publish_baseline(&w.account, &baseline.bytes(&w));
 
-        let replacements = w.replacements(&w.new_key(), None);
+        let replacements = w.replacements(&w.new_key());
         let id = w.ctl().begin_compromise(&w.account, &replacements);
         let attempt = w.ctl().attempt(&w.account, &id).unwrap();
         assert_eq!(attempt.source_doc_hash, w.doc_hash(&baseline), "{scheme:?}");

@@ -1,7 +1,7 @@
 //! The XDR the core reads: the account's `SorobanAuthorizationEntry`, as the
 //! wallet signs it, and each of the account's ledger entries as
-//! `getLedgerEntries` returns it (`LedgerEntryData`), at stellar-xdr 28.0.0,
-//! the version soroban-sdk 29.0.1 reads.
+//! `getLedgerEntries` returns it (`LedgerEntryData`), at stellar-xdr 30.0.0,
+//! the version soroban-sdk 30.1.0 reads.
 //!
 //! Every value inside them is read with soroban-facade's `ScVal` codec
 //! (`soroban_facade::xdr::decode`), the one rule-core tests against the

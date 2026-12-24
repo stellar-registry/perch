@@ -1,6 +1,6 @@
 [package]
 name = "perch-recovery-interface"
-description = "The one recovery statement, its canonical encoding, and the ZK adapter / membership-pool interfaces the recovery controller calls"
+description = "The one recovery statement, its canonical encoding, and the interfaces between the recovery controller and the account"
 version = "0.1.0"
 edition.workspace = true
 license.workspace = true
@@ -10,10 +10,9 @@ repository.workspace = true
 doctest = false
 
 # A plain library: no `#[contract]` lives here, so linking it into the
-# controller, the ZK adapter, the pool, and the account never collides
-# exported entry points, and none of those deployables has to depend on
-# another deployable's crate to agree on the statement (no circular
-# build-time pins — see docs/recovery/spec.md §16).
+# controller and the account never collides exported entry points, and
+# neither deployable has to depend on the other's crate to agree on the
+# statement (no circular build-time pins — see docs/recovery/spec.md §16).
 [dependencies]
 soroban-sdk = { workspace = true }
 soroban-sdk-tools = { workspace = true }

@@ -1,16 +1,16 @@
-//! Recovery-configuration schema tests: the `ci-publish-recovery{,-combined}`
-//! golden fixtures (canonical form + doc_hash, mirrored in
+//! Recovery-configuration schema tests: the `ci-publish-recovery` golden
+//! fixture (canonical form + doc_hash, mirrored in
 //! `packages/perch-js/test/parity.test.ts`), and semantic validation of
 //! [`perch_ir::RecoveryConfig`]. See `CANONICAL.md` and `docs/recovery/`.
 
 mod common;
 
 use common::{assert_accepts, assert_rejects, base_doc};
-use perch_ir::recovery::{derive_target, DeriveAction, DeriveError, Replacement, ZkRotation};
+use perch_ir::recovery::{derive_target, DeriveAction, DeriveError, Replacement};
 use perch_ir::{
     canonical_json, doc_hash_hex, from_json, recovery_canonical_json, validate, BaselineCommitment,
-    GuardianSet, PolicyDoc, RecoveryConfig, RecoveryMode, RecoveryProfile, SignerMethod,
-    ValidationError, ZkFactor,
+    GuardianSet, KeyGuardian, PolicyDoc, RecoveryConfig, RecoveryMode, RecoveryProfile, SignerDecl,
+    SignerMethod, ValidationError,
 };
 use std::fs;
 use std::path::PathBuf;
@@ -26,8 +26,6 @@ fn read(name: &str) -> String {
 }
 
 const RECOVERY_HASH_HEX: &str = "d348912f20a15189922d12a06e00a68498bef4f16c8c7e2eeaa919dae9d060b0";
-const RECOVERY_COMBINED_HASH_HEX: &str =
-    "91ca693d888c0f77ad354e92a6a91cc316e202448b65637e2c59ecc3edf6f63c";
 
 #[test]
 fn guardian_only_fixture_parses_validates_and_matches_committed_files() {
@@ -52,48 +50,53 @@ fn guardian_only_fixture_parses_validates_and_matches_committed_files() {
     assert_eq!(doc, reparsed);
 }
 
-#[test]
-fn combined_mode_fixture_parses_validates_and_matches_committed_files() {
-    let doc = from_json(&read("ci-publish-recovery-combined.json")).expect("fixture must parse");
-    validate(&doc).expect("fixture must validate");
-
-    let recovery = doc.recovery.as_ref().expect("fixture must enroll recovery");
-    assert_eq!(recovery.profile, RecoveryProfile::Loss);
-    assert!(matches!(recovery.mode, RecoveryMode::Combined(_, _)));
-    // Loss profile with no baseline: lost-key recovery only.
-    assert!(recovery.baseline.is_none());
-
-    let committed = read("ci-publish-recovery-combined.canonical.json");
-    assert_eq!(canonical_json(&doc), committed.trim_end_matches('\n'));
-
-    let hash = doc_hash_hex(&doc);
-    assert_eq!(hash, read("ci-publish-recovery-combined.doc-hash").trim());
-    assert_eq!(hash, RECOVERY_COMBINED_HASH_HEX);
-}
-
 // --- recovery-only canonical fixtures ----------------------------------------
 //
-// `recovery_canonical_json` (the `config_hash` text) of one valid document per
-// mode, committed under `testdata/recovery/` so the Lean model's verified
-// parser replays the Rust bytes (`lake exe drt ... --recovery ...`). Between
-// them they reach both profiles, both baseline shapes, and all three modes.
-// Regenerate with `PERCH_BLESS=1 cargo test -p perch-ir --test recovery`.
+// `recovery_canonical_json` (the `config_hash` text) of valid documents,
+// committed under `testdata/recovery/` so the Lean model's verified parser
+// can replay the Rust bytes (`lake exe drt ... --recovery ...`). Between them
+// they reach both profiles, both baseline shapes, and each guardian set shape:
+// address guardians only, both kinds, and key guardians only. The replay
+// lists in the `justfile` and `.github/workflows/assurance.yml` name all
+// four. Regenerate with `PERCH_BLESS=1 cargo test -p perch-ir --test
+// recovery`.
 
-fn recovery_fixture_docs() -> [(&'static str, PolicyDoc); 3] {
-    let guardian_only = from_json(&read("ci-publish-recovery.json")).unwrap();
-    let combined = from_json(&read("ci-publish-recovery-combined.json")).unwrap();
-    let RecoveryMode::Combined(_, zk) = &combined.recovery.as_ref().unwrap().mode else {
-        panic!("ci-publish-recovery-combined.json must use combined mode");
+fn recovery_fixture_docs() -> [(&'static str, PolicyDoc); 4] {
+    let protected = from_json(&read("ci-publish-recovery.json")).unwrap();
+    let mut loss = protected.clone();
+    let r = loss.recovery.as_mut().unwrap();
+    assert_eq!(r.profile, RecoveryProfile::Protected);
+    assert!(r.baseline.is_some());
+    r.profile = RecoveryProfile::Loss;
+    r.baseline = None;
+
+    // Two key guardians beside the address guardians, then instead of them.
+    let fixture_key = |key: &str| KeyGuardian {
+        verifier_name: "perch-mldsa-verifier@0.2.0".into(),
+        verifier: "CCYWLNWRYDCAEM2A2EMTWAMIGWESQGUJNDTRRFIOS5CBPRO54EZ27ABG".into(),
+        key: key.into(),
     };
-    let mut zk_only = guardian_only.clone();
-    zk_only.recovery.as_mut().unwrap().mode = RecoveryMode::ZkOnly(zk.clone());
+    let keys = vec![
+        fixture_key("619e07251dc77fab57848cc26e24da309a973a9f0a816e073768a87ed1bce34d"),
+        fixture_key("2e33d8d59452b5ced1cacb117cb94eacaff158eca9e911dec1d6aabbf13ade44"),
+    ];
+    let mut both = protected.clone();
+    let RecoveryMode::GuardianOnly(g) = &mut both.recovery.as_mut().unwrap().mode;
+    g.key_guardians = keys.clone();
+    g.quorum = 3;
+    let mut keys_only = loss.clone();
+    let RecoveryMode::GuardianOnly(g) = &mut keys_only.recovery.as_mut().unwrap().mode;
+    g.guardians = Vec::new();
+    g.key_guardians = keys;
+    g.quorum = 2;
     [
+        ("recovery/config-guardian-only.canonical.json", protected),
+        ("recovery/config-guardian-only-loss.canonical.json", loss),
+        ("recovery/config-key-guardians.canonical.json", both),
         (
-            "recovery/config-guardian-only.canonical.json",
-            guardian_only,
+            "recovery/config-key-guardians-only.canonical.json",
+            keys_only,
         ),
-        ("recovery/config-zk-only.canonical.json", zk_only),
-        ("recovery/config-combined.canonical.json", combined),
     ]
 }
 
@@ -128,6 +131,7 @@ fn guardian_only_recovery() -> RecoveryConfig {
                 "GALZMP2YGMVP6N57D2E6YVKMK3AONEOSC3F2RAXPOAKRIQVTSHJOOBVH".into(),
                 "GASP3KHU7JDP23WQINN5DDWC6BYMJ4MFBRLXBPGRAS3EX726YY67JISR".into(),
             ],
+            key_guardians: Vec::new(),
             quorum: 1,
         }),
         controller: "CC5QACNC45UM2FLTKPXD2TME7647YHUPF4PGHQBFRP26PHHDQ6LWAPBF".into(),
@@ -139,37 +143,10 @@ fn guardian_only_recovery() -> RecoveryConfig {
     }
 }
 
-const ADAPTER: &str = "CBIRQ266AYZMRM4XFEUR4CHXLIZVHSCK7HWX674P37V4BLTREEH35OHZ";
-const POOL: &str = "CDGGTZJDHAPV3S5LD36GAETRHWZ6ASCEZ5YRH7O5JOK3WXW55RRHOLL5";
-const CIRCUIT: &str = "21d53d237ccdb61c57f0b128d9efaf6d96b844b224c2c19a973eaf7b5ee18bbb";
-const ENROLLMENT: &str = "6f0d1c2b3a49586776859483a2b1c0dfeefdfcfbfaf9f8f7f6f5f4f3f2f1f0e1";
-const COMMITMENT: &str = "0a1b2c3d4e5f60718293a4b5c6d7e8f90112233445566778899aabbccddeeff0";
-
-fn zk_factor() -> ZkFactor {
-    ZkFactor {
-        adapter: ADAPTER.into(),
-        circuit_id: CIRCUIT.into(),
-        pool: POOL.into(),
-        enrollment_id: ENROLLMENT.into(),
-        commitment: COMMITMENT.into(),
-    }
-}
-
 #[test]
 fn accepts_minimal_guardian_only_recovery() {
     let mut doc = base_doc();
     doc.recovery = Some(guardian_only_recovery());
-    assert_accepts(&doc);
-}
-
-#[test]
-fn accepts_zk_only_recovery_with_no_guardian_field_at_all() {
-    // Guardian-only requires no ZK machinery; symmetrically, zk-only carries
-    // no guardian field to leave unset.
-    let mut doc = base_doc();
-    let mut r = guardian_only_recovery();
-    r.mode = RecoveryMode::ZkOnly(zk_factor());
-    doc.recovery = Some(r);
     assert_accepts(&doc);
 }
 
@@ -276,6 +253,7 @@ fn rejects_empty_guardian_set() {
     let mut r = guardian_only_recovery();
     r.mode = RecoveryMode::GuardianOnly(GuardianSet {
         guardians: vec![],
+        key_guardians: Vec::new(),
         quorum: 1,
     });
     doc.recovery = Some(r);
@@ -289,6 +267,7 @@ fn rejects_duplicate_guardian() {
     let addr = "GALZMP2YGMVP6N57D2E6YVKMK3AONEOSC3F2RAXPOAKRIQVTSHJOOBVH";
     r.mode = RecoveryMode::GuardianOnly(GuardianSet {
         guardians: vec![addr.into(), addr.into()],
+        key_guardians: Vec::new(),
         quorum: 1,
     });
     doc.recovery = Some(r);
@@ -306,6 +285,7 @@ fn rejects_guardian_quorum_out_of_range() {
     let mut r = guardian_only_recovery();
     r.mode = RecoveryMode::GuardianOnly(GuardianSet {
         guardians: vec!["GALZMP2YGMVP6N57D2E6YVKMK3AONEOSC3F2RAXPOAKRIQVTSHJOOBVH".into()],
+        key_guardians: Vec::new(),
         quorum: 0,
     });
     doc.recovery = Some(r);
@@ -318,6 +298,7 @@ fn rejects_guardian_quorum_out_of_range() {
     let mut r = guardian_only_recovery();
     r.mode = RecoveryMode::GuardianOnly(GuardianSet {
         guardians: vec!["GALZMP2YGMVP6N57D2E6YVKMK3AONEOSC3F2RAXPOAKRIQVTSHJOOBVH".into()],
+        key_guardians: Vec::new(),
         quorum: 2,
     });
     doc.recovery = Some(r);
@@ -327,98 +308,194 @@ fn rejects_guardian_quorum_out_of_range() {
     );
 }
 
-fn rejects_zk(mutate: impl FnOnce(&mut ZkFactor), expected: ValidationError) {
-    let mut doc = base_doc();
-    let mut r = guardian_only_recovery();
-    let mut z = zk_factor();
-    mutate(&mut z);
-    r.mode = RecoveryMode::ZkOnly(z);
-    doc.recovery = Some(r);
-    assert_rejects(&doc, &expected);
-}
+// --- key guardians (spec D17) ------------------------------------------------
 
-#[test]
-fn rejects_malformed_zk_fields() {
-    rejects_zk(
-        |z| z.adapter = "not-an-address".into(),
-        ValidationError::InvalidRecoveryAdapter {
-            address: "not-an-address".into(),
-        },
-    );
-    rejects_zk(
-        |z| z.pool = "not-an-address".into(),
-        ValidationError::InvalidRecoveryPool {
-            address: "not-an-address".into(),
-        },
-    );
-    // Circuit and enrollment ids are exactly 32 bytes of lowercase hex: a
-    // shorter id or an uppercase spelling would give one value two
-    // configuration hashes.
-    for bad in ["abcd", &CIRCUIT.to_uppercase()] {
-        rejects_zk(
-            |z| z.circuit_id = bad.into(),
-            ValidationError::InvalidCircuitId {
-                circuit_id: bad.into(),
-            },
-        );
-        rejects_zk(
-            |z| z.enrollment_id = bad.into(),
-            ValidationError::InvalidEnrollmentId {
-                enrollment_id: bad.into(),
-            },
-        );
+/// A well-formed key guardian with the given key byte (all 32 bytes equal).
+fn key_guardian(byte: u8) -> KeyGuardian {
+    KeyGuardian {
+        verifier_name: "perch-mldsa-verifier@0.2.0".into(),
+        verifier: "CC5QACNC45UM2FLTKPXD2TME7647YHUPF4PGHQBFRP26PHHDQ6LWAPBF".into(),
+        key: format!("{byte:02x}").repeat(32),
     }
 }
 
-#[test]
-fn rejects_non_canonical_commitments() {
-    // r itself and anything above it would verify as a smaller element.
-    let modulus = "30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001";
-    let above = "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff";
-    for bad in [modulus, above, "0a1b"] {
-        rejects_zk(
-            |z| z.commitment = bad.into(),
-            ValidationError::InvalidCommitment {
-                commitment: bad.into(),
-            },
-        );
-    }
-    // r - 1 is the largest canonical element.
+fn with_guardians(guardians: Vec<String>, keys: Vec<KeyGuardian>, quorum: u32) -> PolicyDoc {
     let mut doc = base_doc();
     let mut r = guardian_only_recovery();
-    let mut z = zk_factor();
-    z.commitment = "30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000000".into();
-    r.mode = RecoveryMode::ZkOnly(z);
+    r.mode = RecoveryMode::GuardianOnly(GuardianSet {
+        guardians,
+        key_guardians: keys,
+        quorum,
+    });
     doc.recovery = Some(r);
-    assert_accepts(&doc);
+    doc
 }
 
+const GUARDIAN: &str = "GALZMP2YGMVP6N57D2E6YVKMK3AONEOSC3F2RAXPOAKRIQVTSHJOOBVH";
+
 #[test]
-fn rules_scoped_to_the_zk_adapter_or_pool_are_refused_but_the_controller_is_not() {
-    let combined = from_json(&read("ci-publish-recovery-combined.json")).unwrap();
-    for (target, refused) in [
-        (ADAPTER, true),
-        (POOL, true),
-        (
-            "CC5QACNC45UM2FLTKPXD2TME7647YHUPF4PGHQBFRP26PHHDQ6LWAPBF",
-            false,
-        ),
+fn key_guardians_count_toward_the_quorum_alone_or_beside_addresses() {
+    assert_accepts(&with_guardians(vec![], vec![key_guardian(1)], 1));
+    assert_accepts(&with_guardians(
+        vec![GUARDIAN.into()],
+        vec![key_guardian(1), key_guardian(2)],
+        3,
+    ));
+    assert_rejects(
+        &with_guardians(vec![GUARDIAN.into()], vec![key_guardian(1)], 3),
+        &ValidationError::InvalidGuardianQuorum { quorum: 3, n: 2 },
+    );
+    assert_rejects(
+        &with_guardians(vec![], vec![], 1),
+        &ValidationError::EmptyGuardianSet,
+    );
+}
+
+/// The canonical form sorts members per JCS (RFC 8785): `guardians` <
+/// `key-guardians` < `quorum` < `type`, and within a key guardian `key` <
+/// `verifier` < `verifier-name`. An empty member is omitted.
+#[test]
+fn key_guardians_have_one_canonical_spelling() {
+    let doc = with_guardians(vec![], vec![key_guardian(0xab)], 1);
+    let text = canonical_json(&doc);
+    let want = format!(
+        r#""mode":{{"key-guardians":[{{"key":"{k}","verifier":"CC5QACNC45UM2FLTKPXD2TME7647YHUPF4PGHQBFRP26PHHDQ6LWAPBF","verifier-name":"perch-mldsa-verifier@0.2.0"}}],"quorum":1,"type":"guardian-only"}}"#,
+        k = "ab".repeat(32)
+    );
+    assert!(text.contains(&want), "{text}");
+    assert_eq!(from_json(&canonical_json(&doc)).unwrap(), doc);
+
+    let mixed = with_guardians(vec![GUARDIAN.into()], vec![key_guardian(1)], 2);
+    let text = canonical_json(&mixed);
+    assert!(
+        text.contains(&format!(
+            r#""mode":{{"guardians":["{GUARDIAN}"],"key-guardians":["#
+        )),
+        "{text}"
+    );
+    assert_eq!(from_json(&canonical_json(&mixed)).unwrap(), mixed);
+}
+
+/// An absent member is the empty list and a present one is non-empty, so a
+/// guardian set has one spelling.
+#[test]
+fn an_empty_guardian_member_is_refused_rather_than_omitted() {
+    let keys_only = canonical_json(&with_guardians(vec![], vec![key_guardian(1)], 1));
+    let addresses_only = canonical_json(&with_guardians(vec![GUARDIAN.into()], vec![], 1));
+    for (text, empty) in [
+        (&keys_only, r#""guardians":[],"#),
+        (&addresses_only, r#""key-guardians":[],"#),
     ] {
-        let mut doc = combined.clone();
-        doc.rules[1].scope = perch_ir::Scope::contract(target);
-        doc.rules[1].args = None;
-        if refused {
-            assert_rejects(
-                &doc,
-                &ValidationError::RuleScopedToRecoveryContract {
-                    rule: "ci-publish".into(),
-                    address: target.into(),
-                },
-            );
-        } else {
-            assert_accepts(&doc);
-        }
+        assert!(from_json(text).is_ok());
+        let json = text.replacen(r#""mode":{"#, &format!(r#""mode":{{{empty}"#), 1);
+        assert_ne!(&json, text);
+        assert!(from_json(&json).is_err(), "{json}");
     }
+}
+
+#[test]
+fn malformed_key_guardians_are_refused() {
+    let cases = [
+        (
+            KeyGuardian {
+                key: "AB".repeat(32),
+                ..key_guardian(1)
+            },
+            ValidationError::InvalidKeyGuardianKey {
+                key: "AB".repeat(32),
+            },
+        ),
+        (
+            KeyGuardian {
+                key: "ab".repeat(31),
+                ..key_guardian(1)
+            },
+            ValidationError::InvalidKeyGuardianKey {
+                key: "ab".repeat(31),
+            },
+        ),
+        (
+            KeyGuardian {
+                verifier: GUARDIAN.into(),
+                ..key_guardian(1)
+            },
+            ValidationError::InvalidKeyGuardianVerifier {
+                verifier: GUARDIAN.into(),
+            },
+        ),
+        (
+            KeyGuardian {
+                verifier_name: "perch-mldsa-verifier".into(),
+                ..key_guardian(1)
+            },
+            ValidationError::InvalidKeyGuardianVerifierName {
+                name: "perch-mldsa-verifier".into(),
+            },
+        ),
+    ];
+    for (k, err) in cases {
+        assert_rejects(&with_guardians(vec![], vec![k], 1), &err);
+    }
+}
+
+#[test]
+fn a_key_is_one_guardian_and_never_a_signer_of_the_same_document() {
+    assert_rejects(
+        &with_guardians(vec![], vec![key_guardian(1), key_guardian(1)], 1),
+        &ValidationError::DuplicateKeyGuardian {
+            key: "01".repeat(32),
+        },
+    );
+
+    // A key with hex letters, so its upper-case spelling differs.
+    let k = key_guardian(0x7c);
+    let mut doc = with_guardians(vec![], vec![k.clone()], 1);
+    doc.signers.push(SignerDecl {
+        id: "mldsa".into(),
+        method: SignerMethod::External {
+            verifier: k.verifier.clone(),
+            key: k.key.clone(),
+            verifier_name: Some(k.verifier_name.clone()),
+        },
+    });
+    assert_rejects(
+        &doc,
+        &ValidationError::KeyGuardianIsSigner { key: k.key.clone() },
+    );
+    // A signer's key may be written in upper case; it is the same key.
+    doc.signers[1].method = SignerMethod::External {
+        verifier: k.verifier.clone(),
+        key: k.key.to_ascii_uppercase(),
+        verifier_name: Some(k.verifier_name.clone()),
+    };
+    assert_rejects(
+        &doc,
+        &ValidationError::KeyGuardianIsSigner { key: k.key.clone() },
+    );
+    // The same key under another verifier (say, another version of the
+    // same verifier) is the same key.
+    doc.signers[1].method = SignerMethod::External {
+        verifier: "CCYWLNWRYDCAEM2A2EMTWAMIGWESQGUJNDTRRFIOS5CBPRO54EZ27ABG".into(),
+        key: k.key.clone(),
+        verifier_name: None,
+    };
+    assert_rejects(
+        &doc,
+        &ValidationError::KeyGuardianIsSigner { key: k.key.clone() },
+    );
+    // Another key as that signer is fine.
+    doc.signers[1].method = SignerMethod::External {
+        verifier: k.verifier.clone(),
+        key: key_guardian(0x7d).key,
+        verifier_name: None,
+    };
+    let errors = validate(&doc).err().unwrap_or_default();
+    assert!(
+        !errors
+            .iter()
+            .any(|e| matches!(e, ValidationError::KeyGuardianIsSigner { .. })),
+        "{errors:?}"
+    );
 }
 
 #[test]
@@ -431,8 +508,21 @@ fn pending_activity_is_no_longer_part_of_the_schema() {
 }
 
 #[test]
+fn retired_zk_modes_are_refused() {
+    for mode in ["zk-only", "combined"] {
+        let json = read("ci-publish-recovery.json").replace(
+            "\"type\": \"guardian-only\"",
+            &format!("\"type\": \"{mode}\""),
+        );
+        assert_ne!(json, read("ci-publish-recovery.json"));
+        let err = from_json(&json).expect_err(mode).to_string();
+        assert!(err.contains("unknown variant"), "{mode}: {err}");
+    }
+}
+
+#[test]
 fn recovery_canonical_json_is_the_members_slice_of_the_document() {
-    let doc = from_json(&read("ci-publish-recovery-combined.json")).unwrap();
+    let doc = from_json(&read("ci-publish-recovery.json")).unwrap();
     let member = recovery_canonical_json(doc.recovery.as_ref().unwrap());
     let whole = canonical_json(&doc);
     assert!(
@@ -489,7 +579,6 @@ fn lost_key_target_is_the_source_with_exactly_the_declared_replacement() {
         &source,
         DeriveAction::LostKey,
         &[replacement("admin", external(verifier, NEW_ADMIN_KEY))],
-        None,
     )
     .unwrap();
     validate(&target).unwrap();
@@ -502,11 +591,11 @@ fn lost_key_target_is_the_source_with_exactly_the_declared_replacement() {
 fn lost_key_requires_a_replacement_and_compromise_does_not() {
     let source = recovery_doc();
     assert_eq!(
-        derive_target(&source, &source, DeriveAction::LostKey, &[], None),
+        derive_target(&source, &source, DeriveAction::LostKey, &[]),
         Err(DeriveError::EmptyReplacements)
     );
     assert_eq!(
-        derive_target(&source, &source, DeriveAction::Compromise, &[], None),
+        derive_target(&source, &source, DeriveAction::Compromise, &[]),
         Ok(source)
     );
 }
@@ -516,8 +605,7 @@ fn only_replaceable_declared_signers_of_the_same_kind_may_change() {
     let source = recovery_doc();
     let admin_verifier = "CD4IF75DNQJKCT35PAJAQDPW3K337EK6SJZDMQEVLXAH65K7ZVZMLXYN";
     let ci_verifier = "CCYWLNWRYDCAEM2A2EMTWAMIGWESQGUJNDTRRFIOS5CBPRO54EZ27ABG";
-    let derive =
-        |r: Vec<Replacement>| derive_target(&source, &source, DeriveAction::LostKey, &r, None);
+    let derive = |r: Vec<Replacement>| derive_target(&source, &source, DeriveAction::LostKey, &r);
     assert_eq!(
         derive(vec![replacement("ci", external(ci_verifier, CI_KEY))]),
         Err(DeriveError::NotReplaceable { id: "ci".into() })
@@ -556,64 +644,10 @@ fn compromise_keeps_the_current_recovery_member_not_the_baselines() {
     let mut stale = current.recovery.clone().unwrap();
     stale.max_cancels = 99;
     baseline.recovery = Some(stale);
-    let target = derive_target(&baseline, &current, DeriveAction::Compromise, &[], None).unwrap();
+    let target = derive_target(&baseline, &current, DeriveAction::Compromise, &[]).unwrap();
     assert_eq!(target.recovery, current.recovery);
     assert_eq!(target.rules, baseline.rules);
     assert_eq!(target.signers, baseline.signers);
-}
-
-#[test]
-fn zk_rotation_is_required_exactly_for_zk_modes() {
-    let guardian = recovery_doc();
-    let rotation = ZkRotation {
-        enrollment_id: "11".repeat(32),
-        commitment: "0b".repeat(32),
-    };
-    let admin = replacement(
-        "admin",
-        external(
-            "CD4IF75DNQJKCT35PAJAQDPW3K337EK6SJZDMQEVLXAH65K7ZVZMLXYN",
-            NEW_ADMIN_KEY,
-        ),
-    );
-    assert_eq!(
-        derive_target(
-            &guardian,
-            &guardian,
-            DeriveAction::LostKey,
-            core::slice::from_ref(&admin),
-            Some(&rotation)
-        ),
-        Err(DeriveError::ZkEnrollmentMismatch)
-    );
-
-    let combined = from_json(&read("ci-publish-recovery-combined.json")).unwrap();
-    let derive = |zk: Option<&ZkRotation>| {
-        derive_target(
-            &combined,
-            &combined,
-            DeriveAction::LostKey,
-            core::slice::from_ref(&admin),
-            zk,
-        )
-    };
-    assert_eq!(derive(None), Err(DeriveError::ZkEnrollmentMismatch));
-    // Freshness is the controller's check (it needs the account's enrolled
-    // ids); the pure derivation accepts the current id.
-    let reuse = ZkRotation {
-        enrollment_id: ENROLLMENT.into(),
-        commitment: "0b".repeat(32),
-    };
-    assert!(derive(Some(&reuse)).is_ok());
-
-    let target = derive(Some(&rotation)).unwrap();
-    validate(&target).unwrap();
-    let RecoveryMode::Combined(_, z) = &target.recovery.as_ref().unwrap().mode else {
-        panic!("mode changed");
-    };
-    assert_eq!(z.enrollment_id, rotation.enrollment_id);
-    assert_eq!(z.commitment, rotation.commitment);
-    assert_eq!(z.adapter, ADAPTER);
 }
 
 #[test]

@@ -27,8 +27,6 @@ contract_of() {
         account) echo perch-account ;;
         factory) echo perch-account-factory ;;
         recovery) echo perch-recovery ;;
-        pool) echo perch-zk-pool ;;
-        adapter) echo perch-zk-adapter ;;
         webauthn-verifier) echo perch-webauthn-verifier ;;
         doc-compiler) echo perch-doc-compiler ;;
         *) echo "unknown module: $1" >&2; exit 1 ;;
@@ -88,8 +86,6 @@ stack="$repo_root/target/stack-$network"
 MODULES="account:perch-account
 factory:perch-account-factory
 recovery:perch-recovery
-pool:perch-zk-pool
-adapter:perch-zk-adapter
 webauthn-verifier:perch-webauthn-verifier
 doc-compiler:perch-doc-compiler"
 

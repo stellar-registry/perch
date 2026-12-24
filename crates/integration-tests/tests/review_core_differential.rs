@@ -38,7 +38,6 @@ use ed25519_dalek::{Signer as _, SigningKey};
 use perch_account::PerchAccountError;
 use perch_account_types::{AuthPayload, Signer};
 use perch_ed25519_verifier::PerchEd25519Verifier;
-use perch_recovery_interface::config::CompiledZkFactor;
 use perch_review_core::{Claimed, Outcome, Request, Review, Snapshot, Verified};
 use perch_rule_eval::StoredRule;
 use perch_smart_account::testutils::{install_rule, set_grant_generation, spend_record};
@@ -400,8 +399,7 @@ fn instance_key(account: &[u8]) -> Vec<u8> {
 
 #[test]
 fn the_core_agrees_with_the_account_on_every_document_trace() {
-    let mut traces = documents::load_dir(&rule_core::vectors().join("documents"))
-        .unwrap_or_else(|e| panic!("{e}"));
+    let mut traces = rule_core::traces::load(&rule_core::vectors().join("documents")).traces;
     let rule_core_traces = traces.len();
     traces
         .extend(documents::load_dir(&rule_core::perch_vectors()).unwrap_or_else(|e| panic!("{e}")));
@@ -1664,49 +1662,29 @@ fn gate_cases() -> (Vec<String>, Tally) {
     );
     done(g, "guardian approvals and token admin under grants");
 
-    // 6. The excluded set, adopted after the grant: the recovery controller,
-    // and the ZK factor's adapter and pool.
-    for which in ["controller", "adapter", "pool"] {
+    // 6. The excluded set, adopted after the grant: the recovery controller.
+    {
         let mut g = Gate::new();
         let (app, key) = (g.app.clone(), g.key.clone());
         g.grant("g", &app, &key, "").expect("a grant");
         let id = g.grant_id("g");
         let e = g.w.env.clone();
-        e.as_contract(&g.w.account, || match which {
-            "controller" => e
-                .storage()
+        e.as_contract(&g.w.account, || {
+            e.storage()
                 .instance()
-                .set(&Symbol::new(&e, "RecoveryController"), &app),
-            _ => {
-                let other = g.w.adapter.clone();
-                let (adapter, pool) = if which == "adapter" {
-                    (app.clone(), other)
-                } else {
-                    (other, app.clone())
-                };
-                e.storage().instance().set(
-                    &Symbol::new(&e, "CurrentZk"),
-                    &CompiledZkFactor {
-                        adapter,
-                        circuit_id: BytesN::from_array(&e, &[1; 32]),
-                        pool,
-                        enrollment_id: BytesN::from_array(&e, &[2; 32]),
-                        commitment: BytesN::from_array(&e, &[3; 32]),
-                    },
-                )
-            }
+                .set(&Symbol::new(&e, "RecoveryController"), &app)
         });
         let a = g.val(1u32);
         assert_eq!(
             g.call(
-                &format!("a grant on the {which}"),
+                "a grant on the controller",
                 &[(&app, "f", vec![a])],
                 &[id],
                 &[&key]
             ),
             code(A::GrantEscalation)
         );
-        done(g, &format!("the excluded set: {which}"));
+        done(g, "the excluded set: controller");
     }
 
     // 7. The rest of the gate: an unknown id, own funds under a cap and

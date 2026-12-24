@@ -6,7 +6,6 @@ per-transaction limit (docs/recovery/budgets.md, "Document caps"); with
 ("Grant-document caps").
 
 Usage:
-  eval "$(scripts/zk-toolchain.sh)"
   scripts/cap-sweep.py [--stack target/stack] [--bytes N|0] [--budget 75]
                        [--flows 0,1,...] [--simulate] [--save sweep.log] S,R [S,R ...]
   scripts/cap-sweep.py --grants [--stack ...] [--save ...] S,R[,F[,B[,D]]] [...]

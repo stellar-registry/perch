@@ -8,7 +8,6 @@
 //! depending on another deployable's crate.
 
 use crate::statement::{ConfigBinding, StatementTiming};
-use crate::zk::ZkBinding;
 use soroban_sdk::{contracttype, Address, Bytes, BytesN, Env, String, Vec};
 
 /// Domain tag for [`config_hash`].
@@ -43,51 +42,36 @@ pub enum RecoveryProfile {
 #[contracttype]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CompiledGuardianSet {
-    /// Guardian addresses (`G...` or `C...`), never the account itself.
+    /// Address guardians (`G...` or `C...`), never the account itself.
     pub guardians: Vec<Address>,
-    /// `1 <= quorum <= guardians.len()`.
+    /// Key guardians, distinct by key.
+    pub keys: Vec<CompiledKeyGuardian>,
+    /// `1 <= quorum <= guardians.len() + keys.len()`.
     pub quorum: u32,
 }
 
-/// The ZK factor (spec §3.1, §3.4).
+/// A guardian that is a key (spec D17): it approves by a signature over the
+/// statement digest that `verifier` accepts for `key`. The document's
+/// `verifier-name` is resolved by the doc compiler and bound by
+/// `config_hash`; it is not carried here.
 #[contracttype]
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CompiledZkFactor {
-    /// The constructorless ZK adapter the controller calls.
-    pub adapter: Address,
-    /// `sha256` of the adapter's verification key; must equal the adapter's
-    /// `circuit_id()`.
-    pub circuit_id: BytesN<32>,
-    /// The membership pool roots are accepted from.
-    pub pool: Address,
-    /// The current credential's id, bound into its leaf and nullifier.
-    pub enrollment_id: BytesN<32>,
-    /// The current credential's inner commitment, `Poseidon2(DOM_LEAF,
-    /// secret)`, from which the account inserts the leaf.
-    pub commitment: BytesN<32>,
+pub struct CompiledKeyGuardian {
+    /// The verifier contract, published in `perch/verifiers`.
+    pub verifier: Address,
+    /// The verifier's canonical key data: for `perch-mldsa-verifier`,
+    /// `sha256` of the ML-DSA-65 public key.
+    pub key: BytesN<32>,
 }
 
-impl CompiledZkFactor {
-    /// What the adapter checks a proof against.
-    pub fn binding(&self) -> ZkBinding {
-        ZkBinding {
-            pool: self.pool.clone(),
-            enrollment_id: self.enrollment_id.clone(),
-            circuit_id: self.circuit_id.clone(),
-        }
-    }
-}
-
-/// Which factors a statement needs.
+/// What evidence a statement needs. One variant: the enum keeps the
+/// tagged wire shape (`["GuardianOnly", {...}]`) of configurations stored
+/// before the ZK modes were retired.
 #[contracttype]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CompiledRecoveryMode {
     /// A quorum of guardians.
     GuardianOnly(CompiledGuardianSet),
-    /// One ZK proof.
-    ZkOnly(CompiledZkFactor),
-    /// A quorum of guardians and one ZK proof.
-    Combined(CompiledGuardianSet, CompiledZkFactor),
 }
 
 /// A compiled `recovery` member.
@@ -121,20 +105,23 @@ pub struct CompiledRecoveryConfig {
     pub max_cancels: u32,
 }
 
-impl CompiledRecoveryConfig {
-    /// The guardian factor, if the mode has one.
-    pub fn guardians(&self) -> Option<&CompiledGuardianSet> {
-        match &self.mode {
-            CompiledRecoveryMode::GuardianOnly(g) | CompiledRecoveryMode::Combined(g, _) => Some(g),
-            CompiledRecoveryMode::ZkOnly(_) => None,
-        }
+impl CompiledGuardianSet {
+    /// The enrolled key guardian with `key`, if any.
+    pub fn key_guardian(&self, key: &BytesN<32>) -> Option<CompiledKeyGuardian> {
+        self.keys.iter().find(|k| &k.key == key)
     }
 
-    /// The ZK factor, if the mode has one.
-    pub fn zk(&self) -> Option<&CompiledZkFactor> {
+    /// The number of guardians, address and key: the quorum's upper bound.
+    pub fn size(&self) -> u32 {
+        self.guardians.len().saturating_add(self.keys.len())
+    }
+}
+
+impl CompiledRecoveryConfig {
+    /// The guardian set evidence must satisfy.
+    pub fn guardians(&self) -> &CompiledGuardianSet {
         match &self.mode {
-            CompiledRecoveryMode::ZkOnly(z) | CompiledRecoveryMode::Combined(_, z) => Some(z),
-            CompiledRecoveryMode::GuardianOnly(_) => None,
+            CompiledRecoveryMode::GuardianOnly(g) => g,
         }
     }
 
@@ -157,48 +144,10 @@ impl CompiledRecoveryConfig {
     }
 }
 
-/// Spec §3.4: across one `apply_doc`, the ZK factor either stays entirely
-/// unchanged or carries a new enrollment id. Adding or removing the factor
-/// is always allowed here (whether the change itself is authorized is
-/// §10's question).
-pub fn zk_factor_transition_ok(
-    old: Option<&CompiledZkFactor>,
-    new: Option<&CompiledZkFactor>,
-) -> bool {
-    match (old, new) {
-        (Some(a), Some(b)) => a == b || a.enrollment_id != b.enrollment_id,
-        _ => true,
-    }
-}
-
-/// Spec §14.2: the leaf the account must insert when applying `new` over
-/// `old`, i.e. exactly when the enrollment id changes. Returns the factor
-/// whose `(pool, enrollment_id, commitment)` to insert.
-pub fn leaf_to_insert<'a>(
-    old: Option<&CompiledZkFactor>,
-    new: Option<&'a CompiledZkFactor>,
-) -> Option<&'a CompiledZkFactor> {
-    let new = new?;
-    match old {
-        Some(o) if o.enrollment_id == new.enrollment_id => None,
-        _ => Some(new),
-    }
-}
-
 #[cfg(test)]
 mod test {
     use super::*;
     use soroban_sdk::{testutils::Address as _, vec, Env};
-
-    fn factor(e: &Env, pool: &Address, id: u8, commitment: u8) -> CompiledZkFactor {
-        CompiledZkFactor {
-            adapter: Address::generate(e),
-            circuit_id: BytesN::from_array(e, &[0xc1; 32]),
-            pool: pool.clone(),
-            enrollment_id: BytesN::from_array(e, &[id; 32]),
-            commitment: BytesN::from_array(e, &[commitment; 32]),
-        }
-    }
 
     #[test]
     fn config_hash_is_domain_separated() {
@@ -212,49 +161,14 @@ mod test {
     }
 
     #[test]
-    fn zk_factor_changes_need_a_new_enrollment_id() {
-        let e = Env::default();
-        let pool = Address::generate(&e);
-        let a = factor(&e, &pool, 1, 1);
-        let mut same_id_new_pool = a.clone();
-        same_id_new_pool.pool = Address::generate(&e);
-        let mut same_id_new_commitment = a.clone();
-        same_id_new_commitment.commitment = BytesN::from_array(&e, &[2; 32]);
-        let rotated = factor(&e, &Address::generate(&e), 2, 2);
-
-        assert!(zk_factor_transition_ok(Some(&a), Some(&a)));
-        assert!(zk_factor_transition_ok(Some(&a), Some(&rotated)));
-        assert!(!zk_factor_transition_ok(Some(&a), Some(&same_id_new_pool)));
-        assert!(!zk_factor_transition_ok(
-            Some(&a),
-            Some(&same_id_new_commitment)
-        ));
-        assert!(zk_factor_transition_ok(None, Some(&a)));
-        assert!(zk_factor_transition_ok(Some(&a), None));
-    }
-
-    #[test]
-    fn a_leaf_is_inserted_exactly_when_the_enrollment_id_changes() {
-        let e = Env::default();
-        let pool = Address::generate(&e);
-        let a = factor(&e, &pool, 1, 1);
-        let b = factor(&e, &pool, 2, 2);
-        assert_eq!(leaf_to_insert(None, Some(&a)), Some(&a));
-        assert_eq!(leaf_to_insert(Some(&a), Some(&b)), Some(&b));
-        assert_eq!(leaf_to_insert(Some(&a), Some(&a)), None);
-        assert_eq!(leaf_to_insert(Some(&a), None), None);
-        assert_eq!(leaf_to_insert(None, None), None);
-    }
-
-    #[test]
     fn accessors_follow_the_mode() {
         let e = Env::default();
         let g = CompiledGuardianSet {
             guardians: vec![&e, Address::generate(&e)],
+            keys: vec![&e],
             quorum: 1,
         };
-        let z = factor(&e, &Address::generate(&e), 1, 1);
-        let mut cfg = CompiledRecoveryConfig {
+        let cfg = CompiledRecoveryConfig {
             config_hash: BytesN::from_array(&e, &[9; 32]),
             profile: RecoveryProfile::Protected,
             mode: CompiledRecoveryMode::GuardianOnly(g.clone()),
@@ -265,13 +179,7 @@ mod test {
             expiry_ledgers: 20,
             max_cancels: 3,
         };
-        assert_eq!(cfg.guardians(), Some(&g));
-        assert_eq!(cfg.zk(), None);
-        cfg.mode = CompiledRecoveryMode::ZkOnly(z.clone());
-        assert_eq!(cfg.guardians(), None);
-        assert_eq!(cfg.zk().map(|z| z.binding()), Some(z.binding()));
-        cfg.mode = CompiledRecoveryMode::Combined(g.clone(), z.clone());
-        assert!(cfg.guardians().is_some() && cfg.zk().is_some());
+        assert_eq!(cfg.guardians(), &g);
 
         let b = cfg.binding(4);
         assert_eq!((b.epoch, b.config_hash), (4, cfg.config_hash.clone()));

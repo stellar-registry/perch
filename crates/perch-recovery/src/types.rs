@@ -93,8 +93,8 @@ pub struct Attempt {
     /// equals `target_doc_hash`; a structured identity would differ (spec
     /// §6.3 T1, T5).
     pub target_bytes_hash: BytesN<32>,
-    /// The derived target's recovery `config_hash` (the current one, or the
-    /// current one with the declared ZK rotation).
+    /// The derived target's recovery `config_hash`: the current one, which
+    /// the target keeps.
     pub target_config_hash: BytesN<32>,
     /// `ReplacementSet::hash` of the declared replacements.
     pub replacements_hash: BytesN<32>,
@@ -106,13 +106,38 @@ pub struct Attempt {
     pub state: AttemptState,
     /// Distinct enrolled guardians that approved the initiation statement.
     pub guardians: Vec<Address>,
-    /// The nullifier of the initiation proof, once one was accepted. A
-    /// completion spends it.
-    pub zk_nullifier: Option<BytesN<32>>,
     /// Distinct enrolled guardians that approved the cancel statement.
     pub cancel_guardians: Vec<Address>,
-    /// Whether a cancellation proof was accepted.
-    pub cancel_zk: bool,
+    /// Key guardians whose signature over the statement in a domain their
+    /// verifier accepted, at most once per key and domain. One list for both
+    /// domains, so an attempt only address guardians approve stores one empty
+    /// member.
+    pub keys: Vec<KeyApproval>,
+}
+
+/// One key guardian's accepted signature over an attempt's statement.
+#[contracttype]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KeyApproval {
+    /// The statement's domain.
+    pub domain: EvidenceDomain,
+    /// The key guardian, by key.
+    pub key: BytesN<32>,
+}
+
+impl Attempt {
+    /// Whether `key` counted in `domain`.
+    pub fn key_counted(&self, domain: EvidenceDomain, key: &BytesN<32>) -> bool {
+        self.keys
+            .iter()
+            .any(|a| a.domain == domain && &a.key == key)
+    }
+
+    /// The key guardians counted in `domain`.
+    pub fn key_count(&self, domain: EvidenceDomain) -> u32 {
+        let counted = self.keys.iter().filter(|a| a.domain == domain).count();
+        u32::try_from(counted).unwrap_or(u32::MAX)
+    }
 }
 
 /// Evidence recorded for one `Reconfigure` or `Upgrade` statement digest
@@ -123,8 +148,9 @@ pub struct Attempt {
 pub struct ChangeApproval {
     /// Distinct enrolled guardians that approved the statement.
     pub guardians: Vec<Address>,
-    /// Whether a proof for the statement was accepted.
-    pub zk: bool,
+    /// Distinct enrolled key guardians, by key, whose signature over the
+    /// statement their verifier accepted.
+    pub keys: Vec<BytesN<32>>,
 }
 
 impl ChangeApproval {
@@ -132,7 +158,7 @@ impl ChangeApproval {
     pub fn empty(e: &Env) -> Self {
         Self {
             guardians: Vec::new(e),
-            zk: false,
+            keys: Vec::new(e),
         }
     }
 }

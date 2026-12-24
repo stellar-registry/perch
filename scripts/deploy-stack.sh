@@ -388,10 +388,9 @@ fi
 # 4. Manifest
 # ---------------------------------------------------------------------------
 mkdir -p "$(dirname "$manifest")"
-# The zk adapter and pool compile their circuit in: a fetched stack's
-# build.json carries the circuit its deployment recorded, and a stack built
-# here has this checkout's.
-circuit="$repo_root/circuits/manifest.json"
+# A fetched stack of an earlier deployment carries the ZK circuit its adapter
+# and pool compiled in (build.json's zk), and the manifest keeps it; a stack
+# built from this checkout has none.
 jq -n \
     --arg network "$STELLAR_NETWORK" --arg passphrase "$PASSPHRASE" --arg rpc "$RPC_URL" \
     --arg channel "$channel" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
@@ -401,8 +400,6 @@ jq -n \
     --arg ver "$verifiers" --arg ver_wasm "$verifiers_wasm" --arg ver_admin "$ver_admin" \
     --arg ver_manager "$ver_manager" --arg ver_root "$verifiers_root" --argjson verified "$verified" \
     --slurpfile build "$build" --argjson contracts "$deployed" \
-    --arg circuit_id "$(jq -r '.circuits.perch_zk_recovery.vk_sha256 | ltrimstr("0x")' "$circuit")" \
-    --argjson depth "$(jq -r '.circuits.perch_zk_recovery.depth' "$circuit")" \
     '{
       schema: 1,
       network: $network,
@@ -415,8 +412,8 @@ jq -n \
       toolchain: $build[0].toolchain,
       registry: {id: $reg, wasm_hash: $reg_wasm, admin: $admin, manager: $manager, root: $root},
       verifiers: {id: $ver, wasm_hash: $ver_wasm, admin: $ver_admin, manager: $ver_manager, root: $ver_root,
-                  contracts: $verified},
-      zk: ($build[0].zk // {circuit_id: $circuit_id, tree_depth: $depth, circuit_manifest: "circuits/manifest.json"}),
+                  contracts: $verified}
+    } + (if $build[0].zk then {zk: $build[0].zk} else {} end) + {
       contracts: ($contracts | with_entries(.value |= del(.package)))
     }' >"$manifest"
 log "wrote ${manifest#"$repo_root"/}; check it with scripts/verify-deployment.sh --manifest ${manifest#"$repo_root"/}"

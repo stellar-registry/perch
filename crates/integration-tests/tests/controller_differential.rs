@@ -1,10 +1,13 @@
-//! The recovery controller against the build it replaces, which the account
-//! reached through OpenZeppelin's `Policy` hooks (`install`, `enforce`).
-//! That controller and the account that calls it are loaded from
-//! `PERCH_PREV_CONTROLLER_WASM` and `PERCH_PREV_ACCOUNT_WASM`, built from
-//! the commit before the change; the account with `stellar contract build
-//! --package perch-account`, so it pins the same committed infra hashes.
-//! This source's account and controller run natively.
+//! The recovery controller against the build it replaces. That controller,
+//! the account that calls it and the doc compiler both call are loaded from
+//! `PERCH_PREV_CONTROLLER_WASM`, `PERCH_PREV_ACCOUNT_WASM` and
+//! `PERCH_PREV_COMPILER_WASM`, built from the commit before the change; the
+//! account with `stellar contract build --package perch-account`, so it pins
+//! the same committed infra hashes. This source's account, controller and
+//! compiler run natively. The earlier compiler requires the replacement set
+//! in the earlier layout, which this source's controller does not send, and
+//! mixed generations are not supported (`spec.md` §16), so each stack is one
+//! generation throughout.
 //!
 //! - **Flows.** Each recovery flow runs on both stacks, at fixed addresses
 //!   so both hold the same documents and keys. After every step, the two
@@ -13,48 +16,53 @@
 //!   a contract instance by its storage, and the account's admin rules in
 //!   this source's layout (below).
 //! - **Hooks.** Each completion and install hook called directly, as the
-//!   account, over a grid of rule shapes, contexts and windows. The earlier
-//!   controller's `enforce(context, [], rule, account)` and `install(hash,
-//!   rule, account)` take the rule as OZ's `ContextRule`; this one's
-//!   `rcv_complete(account, context, rule)` and `rcv_install(account, hash,
-//!   rule)` take it as a `RecoveryRule`, its signer count and scope. Both
-//!   give the same verdict and leave the same ledger, and the marker an
-//!   accepted completion leaves completes the attempt alike. OZ passes
-//!   `enforce` only the rule's own signers that signed, so for a recovery
-//!   rule the authenticated signers are always empty
-//!   (`completion_differential.rs`); the grid passes no other value.
+//!   account, over a grid of rule shapes, contexts and windows. Both
+//!   controllers take them as `rcv_complete(account, context, rule)` and
+//!   `rcv_install(account, hash, rule)`, the rule as a `RecoveryRule`, its
+//!   signer count and scope. Both give the same verdict and leave the same
+//!   ledger, and the marker an accepted completion leaves completes the
+//!   attempt alike. Builds from before the account called the controller
+//!   through these hooks (#65) took OpenZeppelin's `Policy` hooks instead;
+//!   this harness as of that change compares against them.
 //!
 //! **The account's layout.** This source's account stores each admin rule
 //! once, as a record `{ id, name, policies, rule }` in its `RuleSet` entry.
 //! The earlier account stored `InstalledRules`, one `InstalledRule { id,
 //! recovery, name, context_type, valid_until, signers, policies }` per rule,
 //! and beside it, in `RuleSet`, the stored rule-eval rule each one
-//! enforces. Its two entries are compared as the one record entry they
-//! amount to ([`admin_records`]), and only if every field the records drop
+//! enforces. An earlier account with those two entries has them compared as
+//! the one record entry they amount to ([`admin_records`]), and only if every field the records drop
 //! is the one they derive: `context_type` is `CallContract` of the stored
 //! rule's contract, `valid_until` and `signers` are the stored rule's, and
 //! `recovery` is whether the id is the instance's `RecoveryRule`. The
 //! entry's TTL is the later of the two. Every other entry of every contract,
-//! the account's included, is compared as stored. The flows apply no grant
-//! document, whose layout also changed (`spec.md` §7.6).
+//! the account's included, is compared as stored, as is the `RuleSet` of an
+//! earlier account that already stores records. The flows apply no grant
+//! document, whose layout also changed (`spec.md` §7.6), and enroll no ZK
+//! factor, which this source no longer has: the earlier controller's attempt
+//! and change-approval records still carry their ZK fields, always empty
+//! here, and are compared without them ([`without_retired_fields`]).
 //!
 //! `#[ignore]`d because it needs those builds:
 //!
 //! ```text
 //! git archive <base> | tar -x -C <dir>
 //! (cd <dir> && stellar contract build --package perch-account --out-dir <out> \
-//!   && stellar contract build --package perch-recovery --out-dir <out>)
+//!   && stellar contract build --package perch-recovery --out-dir <out> \
+//!   && stellar contract build --package perch-doc-compiler --out-dir <out>)
 //! PERCH_PREV_ACCOUNT_WASM=<out>/perch_account.wasm \
 //! PERCH_PREV_CONTROLLER_WASM=<out>/perch_recovery.wasm \
+//! PERCH_PREV_COMPILER_WASM=<out>/perch_doc_compiler.wasm \
 //!   cargo test -p perch-integration-tests --test controller_differential -- --ignored --nocapture
 //! ```
 
 mod support;
 
-use perch_account_types::{AuthPayload, ContextRule, ContextRuleType, Signer};
+use perch_account_types::{AuthPayload, Signer};
+use perch_doc_compiler::DerivedTarget;
 use perch_recovery::{EvidenceDomain, RecoveryError};
 use perch_recovery_interface::controller::RecoveryRule;
-use perch_recovery_interface::zk::ZkEvidence;
+use perch_recovery_interface::credential::ReplacementSet;
 use perch_recovery_interface::RecoveryAction;
 use perch_testkit::delta::render;
 use soroban_sdk::auth::{Context, ContractContext, CreateContractHostFnContext};
@@ -62,12 +70,12 @@ use soroban_sdk::testutils::Events as _;
 use soroban_sdk::xdr::{
     ContractEventBody, LedgerEntryData, LedgerKey, ScAddress, ScMap, ScMapEntry, ScSymbol, ScVal,
 };
-use soroban_sdk::{vec, Address, Bytes, BytesN, ContractExecutable, Env, IntoVal, Symbol, Val};
+use soroban_sdk::{
+    vec, Address, Bytes, BytesN, ContractExecutable, Env, IntoVal, InvokeError, Symbol, Val,
+};
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
-use support::{
-    enrollment, fixed_address, mock_proof, nullifier, world_with, Mode, Opts, World, DELAY, EXPIRY,
-};
+use support::{fixed_address, world_with, Mode, Opts, World, DELAY, EXPIRY};
 use EvidenceDomain::{Cancel, Initiate};
 
 fn wasm(var: &'static str, cell: &'static OnceLock<std::vec::Vec<u8>>) -> &'static [u8] {
@@ -87,6 +95,11 @@ fn prev_controller() -> &'static [u8] {
     wasm("PERCH_PREV_CONTROLLER_WASM", &WASM)
 }
 
+fn prev_compiler() -> &'static [u8] {
+    static WASM: OnceLock<std::vec::Vec<u8>> = OnceLock::new();
+    wasm("PERCH_PREV_COMPILER_WASM", &WASM)
+}
+
 /// A world on the earlier stack (`prev`) or this source's, at fixed
 /// addresses.
 fn stack(prev: bool) -> World {
@@ -95,6 +108,7 @@ fn stack(prev: bool) -> World {
         skip_snapshot: true,
         account_wasm: prev.then(prev_account),
         controller_wasm: prev.then(prev_controller),
+        compiler_wasm: prev.then(prev_compiler),
         ..Opts::default()
     })
 }
@@ -167,7 +181,10 @@ fn ledger(w: &World) -> BTreeMap<String, String> {
                     .map(|m| render(&ScVal::Map(Some(m.clone())), None))
                     .unwrap_or_default()
             ),
-            v => format!("{} ttl {ttl:?}", render(v, None)),
+            v => format!(
+                "{} ttl {ttl:?}",
+                render(&without_retired_fields(v.clone()), None)
+            ),
         };
         out.insert(
             format!(
@@ -189,6 +206,22 @@ fn ledger(w: &World) -> BTreeMap<String, String> {
         );
     }
     out
+}
+
+/// `v` without the earlier controller's ZK fields at their empty values:
+/// `Attempt`'s `zk_nullifier` (none) and `cancel_zk` (false), and
+/// `ChangeApproval`'s `zk` (false). This source's records have no such
+/// field, so on its stack this changes nothing.
+fn without_retired_fields(v: ScVal) -> ScVal {
+    let ScVal::Map(Some(m)) = v else {
+        return v;
+    };
+    let retired = |e: &ScMapEntry| {
+        matches!(&e.key, ScVal::Symbol(s) if matches!(s.to_utf8_string_lossy().as_str(), "zk_nullifier" | "cancel_zk" | "zk"))
+            && matches!(e.val, ScVal::Void | ScVal::Bool(false))
+    };
+    let kept: std::vec::Vec<ScMapEntry> = m.0.iter().filter(|e| !retired(e)).cloned().collect();
+    ScVal::Map(Some(ScMap(kept.try_into().unwrap())))
 }
 
 fn field<'a>(v: &'a ScVal, name: &str) -> &'a ScVal {
@@ -272,6 +305,75 @@ fn admin_records(
     ))
 }
 
+/// The replacement set as the stack's contracts take it. The earlier
+/// builds' layout also had a `zk_enrollment` member, empty here.
+fn replacement_set(w: &World, prev: bool, replacements: &ReplacementSet) -> Val {
+    let e = &w.env;
+    if !prev {
+        return replacements.into_val(e);
+    }
+    soroban_sdk::map![
+        e,
+        (Symbol::new(e, "signers"), replacements.signers.to_val()),
+        (
+            Symbol::new(e, "zk_enrollment"),
+            soroban_sdk::Vec::<Val>::new(e).to_val()
+        )
+    ]
+    .to_val()
+}
+
+/// `begin_lost_key` or `begin_compromise` (`name`) at the stack's
+/// controller.
+fn try_begin(
+    w: &World,
+    prev: bool,
+    name: &str,
+    replacements: &ReplacementSet,
+) -> Result<Result<u64, soroban_sdk::Error>, Result<RecoveryError, InvokeError>> {
+    let e = &w.env;
+    e.try_invoke_contract(
+        &w.controller,
+        &Symbol::new(e, name),
+        vec![
+            e,
+            w.account.to_val(),
+            replacement_set(w, prev, replacements),
+        ],
+    )
+}
+
+fn begin_lost_key(w: &World, prev: bool, replacements: &ReplacementSet) -> u64 {
+    try_begin(w, prev, "begin_lost_key", replacements)
+        .unwrap()
+        .unwrap()
+}
+
+/// The canonical target an attempt installs, from the stack's compiler
+/// (`World::target_bytes`).
+fn target_bytes(
+    w: &World,
+    prev: bool,
+    action: RecoveryAction,
+    source: &Bytes,
+    replacements: &ReplacementSet,
+) -> Bytes {
+    let e = &w.env;
+    let current = w.client().applied_doc().unwrap();
+    let derived: DerivedTarget = e.invoke_contract(
+        &w.compiler,
+        &Symbol::new(e, "derive_target"),
+        vec![
+            e,
+            source.to_val(),
+            current.to_val(),
+            action.into_val(e),
+            replacement_set(w, prev, replacements),
+        ],
+    );
+    derived.canonical
+}
+
 /// One stack's transcript of a flow.
 struct Run {
     w: World,
@@ -300,18 +402,21 @@ impl Run {
         }
     }
 
-    /// Open a lost-key attempt replacing `owner` (with `zk`, a fresh
-    /// enrollment). Returns the attempt id, the new owner, and the target.
-    fn open_lost_key(
-        &mut self,
-        zk: Option<perch_recovery_interface::credential::ZkEnrollment>,
-    ) -> (u64, Address, Bytes) {
+    /// Open a lost-key attempt replacing `owner`. Returns the attempt id,
+    /// the new owner, and the target.
+    fn open_lost_key(&mut self) -> (u64, Address, Bytes) {
         let w = &self.w;
         let new_owner = w.new_key();
-        let replacements = w.replacements(&new_owner, zk);
+        let replacements = w.replacements(&new_owner);
         let source = w.client().applied_doc().unwrap();
-        let id = w.ctl().try_begin_lost_key(&w.account, &replacements);
-        let target = w.target_bytes(RecoveryAction::LostKey, &source, &replacements);
+        let id = try_begin(w, self.prev, "begin_lost_key", &replacements);
+        let target = target_bytes(
+            w,
+            self.prev,
+            RecoveryAction::LostKey,
+            &source,
+            &replacements,
+        );
         self.step("begin_lost_key", id.as_ref());
         (id.unwrap().unwrap(), new_owner, target)
     }
@@ -405,7 +510,7 @@ fn lost_key_flow(r: &mut Run) {
     let out = r.w.apply(&r.w.doc(Some(loss)), 0);
     r.step("reconfigure", out);
 
-    let (id, new_owner, target) = r.open_lost_key(None);
+    let (id, new_owner, target) = r.open_lost_key();
     r.guardian(0, id, Initiate);
     r.complete("completion before the delay", &target);
     r.w.advance(DELAY);
@@ -447,13 +552,18 @@ fn compromise_flow(r: &mut Run) {
     r.step("publish_baseline", out);
 
     let new_owner = r.w.new_key();
-    let replacements = r.w.replacements(&new_owner, None);
-    let out = r.w.ctl().try_begin_compromise(&r.w.account, &replacements);
+    let replacements = r.w.replacements(&new_owner);
+    let out = try_begin(&r.w, r.prev, "begin_compromise", &replacements);
     r.step("begin_compromise", out.as_ref());
     let id = out.unwrap().unwrap();
     let source = r.w.ctl().baseline(&r.w.account).unwrap();
-    let target =
-        r.w.target_bytes(RecoveryAction::Compromise, &source, &replacements);
+    let target = target_bytes(
+        &r.w,
+        r.prev,
+        RecoveryAction::Compromise,
+        &source,
+        &replacements,
+    );
     r.guardian(0, id, Initiate);
     r.guardian(1, id, Initiate);
     let owner = r.w.owner.clone();
@@ -463,62 +573,25 @@ fn compromise_flow(r: &mut Run) {
     r.activity("new owner", &new_owner);
 }
 
-/// ZK, `Loss`: a proof, a completion that rotates the enrollment (the
-/// recovery rule installed again under a new id), and the spent nullifier.
-fn zk_flow(r: &mut Run) {
-    let out = r.w.apply(&r.w.doc(Some(r.w.recovery("loss", Mode::Zk))), 0);
-    r.step("enroll", out);
-    let first = enrollment(&r.w.env, 1);
-    let (id, _, target) = r.open_lost_key(Some(enrollment(&r.w.env, 2)));
-    let out = r.w.try_zk(id, Initiate, &first.id);
-    r.step("submit_zk", out);
-    r.w.advance(DELAY);
-    r.complete("completion", &target);
-
-    // The spent nullifier, in a proof the adapter accepts for the rotated
-    // enrollment.
-    let next = enrollment(&r.w.env, 2);
-    let (later, _, _) = r.open_lost_key(Some(enrollment(&r.w.env, 3)));
-    let w = &r.w;
-    let at = w.pool_client().enrollment(&w.account, &next.id).unwrap();
-    let spent = nullifier(&w.env, &first.id);
-    let digest = w.digest(&w.statement(later, Initiate));
-    let evidence = ZkEvidence {
-        tree_id: at.tree_id,
-        root: w.pool_client().tree(&at.tree_id).root,
-        nullifier: spent.clone(),
-        proof: mock_proof(&w.env, &digest, &next.id, &spent),
-    };
-    let out = w
-        .ctl()
-        .try_submit_zk(&w.account, &later, &Initiate, &evidence);
-    r.step("submit_zk with the spent nullifier", out);
-}
-
-/// Combined, `Loss`, one cancel allowed: an owner cancellation, an evidence
+/// Guardian, `Loss`, one cancel allowed: an owner cancellation, an evidence
 /// cancellation that counts, one refused by the cap, and an attempt left to
 /// expire.
 fn cancel_flow(r: &mut Run) {
-    let mut combined = r.w.recovery("loss", Mode::Combined);
-    combined.max_cancels = 1;
-    let out = r.w.apply(&r.w.doc(Some(combined)), 0);
+    let mut loss = r.w.recovery("loss", Mode::Guardian);
+    loss.max_cancels = 1;
+    let out = r.w.apply(&r.w.doc(Some(loss)), 0);
     r.step("enroll", out);
-    let zk = enrollment(&r.w.env, 1).id;
 
     let authorize = |r: &mut Run, id: u64| {
         r.guardian(0, id, Initiate);
         r.guardian(1, id, Initiate);
-        let out = r.w.try_zk(id, Initiate, &zk);
-        r.step("submit_zk", out);
     };
     let cancel_evidence = |r: &mut Run, id: u64| {
         r.guardian(0, id, Cancel);
         r.guardian(1, id, Cancel);
-        let out = r.w.try_zk(id, Cancel, &zk);
-        r.step("submit_zk cancel", out);
     };
 
-    let (first, _, _) = r.open_lost_key(Some(enrollment(&r.w.env, 2)));
+    let (first, _, _) = r.open_lost_key();
     authorize(r, first);
     let cancel =
         r.w.invocation(&r.w.account, "cancel_recovery", std::vec![r.w.sc(first)]);
@@ -527,11 +600,11 @@ fn cancel_flow(r: &mut Run) {
     r.w.env.set_auths(&[]);
     r.step("cancel_recovery", out);
 
-    let (second, _, _) = r.open_lost_key(Some(enrollment(&r.w.env, 3)));
+    let (second, _, _) = r.open_lost_key();
     authorize(r, second);
     cancel_evidence(r, second);
 
-    let (third, _, target) = r.open_lost_key(Some(enrollment(&r.w.env, 4)));
+    let (third, _, target) = r.open_lost_key();
     authorize(r, third);
     cancel_evidence(r, third);
     r.w.advance(DELAY + EXPIRY);
@@ -565,7 +638,7 @@ fn switch_flow(r: &mut Run) {
     let out = r.w.apply(&r.w.doc(Some(moved)), 0);
     r.step("switch", out);
     r.w.controller = second;
-    let (id, _, target) = r.open_lost_key(None);
+    let (id, _, target) = r.open_lost_key();
     r.guardian(0, id, Initiate);
     r.guardian(1, id, Initiate);
     r.w.advance(DELAY);
@@ -577,7 +650,6 @@ fn switch_flow(r: &mut Run) {
 fn recovery_flows_read_the_same() {
     same("lost key", lost_key_flow);
     same("compromise", compromise_flow);
-    same("zk", zk_flow);
     same("cancel", cancel_flow);
     same("switch", switch_flow);
 }
@@ -608,32 +680,7 @@ fn other(e: &Env) -> Address {
     fixed_address(e, 201)
 }
 
-/// The rule as the earlier controller's hooks take it.
-fn context_rule(w: &World, signers: u32, scope: Scope) -> ContextRule {
-    let e = &w.env;
-    let mut list = soroban_sdk::Vec::new(e);
-    let mut ids = soroban_sdk::Vec::new(e);
-    for i in 0..signers {
-        list.push_back(Signer::Delegated(fixed_address(e, 202 + i as u8)));
-        ids.push_back(i);
-    }
-    ContextRule {
-        id: 1,
-        context_type: match scope {
-            Scope::Account => ContextRuleType::CallContract(w.account.clone()),
-            Scope::Other => ContextRuleType::CallContract(other(e)),
-            Scope::Default => ContextRuleType::Default,
-        },
-        name: soroban_sdk::String::from_str(e, "recovery"),
-        signers: list,
-        signer_ids: ids,
-        policies: vec![e, w.controller.clone()],
-        policy_ids: vec![e, 0u32],
-        valid_until: None,
-    }
-}
-
-/// The rule as this controller's hooks take it.
+/// The rule as both controllers' hooks take it.
 fn recovery_rule(w: &World, signers: u32, scope: Scope) -> RecoveryRule {
     RecoveryRule {
         signers,
@@ -703,63 +750,34 @@ fn hook(w: &World, fn_name: &str, args: soroban_sdk::Vec<Val>) -> String {
     format!("{:?}", out.map(|_| ()))
 }
 
-/// The completion hook: `enforce` on the earlier stack, `rcv_complete` on
-/// this one.
-fn complete_hook(w: &World, prev: bool, context: &Context, signers: u32, scope: Scope) -> String {
+/// The completion hook, `rcv_complete`.
+fn complete_hook(w: &World, context: &Context, signers: u32, scope: Scope) -> String {
     let e = &w.env;
-    if prev {
-        hook(
-            w,
-            "enforce",
-            vec![
-                e,
-                context.into_val(e),
-                soroban_sdk::Vec::<Signer>::new(e).into_val(e),
-                context_rule(w, signers, scope).into_val(e),
-                w.account.into_val(e),
-            ],
-        )
-    } else {
-        hook(
-            w,
-            "rcv_complete",
-            vec![
-                e,
-                w.account.into_val(e),
-                context.into_val(e),
-                recovery_rule(w, signers, scope).into_val(e),
-            ],
-        )
-    }
+    hook(
+        w,
+        "rcv_complete",
+        vec![
+            e,
+            w.account.into_val(e),
+            context.into_val(e),
+            recovery_rule(w, signers, scope).into_val(e),
+        ],
+    )
 }
 
-/// The install hook: `install` on the earlier stack, `rcv_install` on this
-/// one.
-fn install_hook(w: &World, prev: bool, hash: &BytesN<32>, signers: u32, scope: Scope) -> String {
+/// The install hook, `rcv_install`.
+fn install_hook(w: &World, hash: &BytesN<32>, signers: u32, scope: Scope) -> String {
     let e = &w.env;
-    if prev {
-        hook(
-            w,
-            "install",
-            vec![
-                e,
-                hash.into_val(e),
-                context_rule(w, signers, scope).into_val(e),
-                w.account.into_val(e),
-            ],
-        )
-    } else {
-        hook(
-            w,
-            "rcv_install",
-            vec![
-                e,
-                w.account.into_val(e),
-                hash.into_val(e),
-                recovery_rule(w, signers, scope).into_val(e),
-            ],
-        )
-    }
+    hook(
+        w,
+        "rcv_install",
+        vec![
+            e,
+            w.account.into_val(e),
+            hash.into_val(e),
+            recovery_rule(w, signers, scope).into_val(e),
+        ],
+    )
 }
 
 /// The hook grid on one stack: its transcript.
@@ -776,7 +794,7 @@ fn hook_transcript(prev: bool) -> std::vec::Vec<String> {
     // Install, before enrollment and after.
     let unrelated = BytesN::from_array(&w.env, &[9; 32]);
     for (signers, scope) in SHAPES {
-        let out = install_hook(&w, prev, &unrelated, signers, scope);
+        let out = install_hook(&w, &unrelated, signers, scope);
         push(format!("install unenrolled {signers} {scope:?}"), out, &w);
     }
     let doc = w.doc(Some(w.recovery("loss", Mode::Guardian)));
@@ -784,7 +802,7 @@ fn hook_transcript(prev: bool) -> std::vec::Vec<String> {
     let hash = w.config_hash(&doc);
     for (signers, scope) in SHAPES {
         for (name, h) in [("stored", &hash), ("other", &unrelated)] {
-            let out = install_hook(&w, prev, h, signers, scope);
+            let out = install_hook(&w, h, signers, scope);
             push(format!("install {name} {signers} {scope:?}"), out, &w);
         }
     }
@@ -792,19 +810,19 @@ fn hook_transcript(prev: bool) -> std::vec::Vec<String> {
     // Completion: no attempt, collecting, authorized before the delay,
     // inside the window, at expiry.
     let new_owner = w.new_key();
-    let replacements = w.replacements(&new_owner, None);
+    let replacements = w.replacements(&new_owner);
     let source = w.client().applied_doc().unwrap();
-    let target = w.target_bytes(RecoveryAction::LostKey, &source, &replacements);
+    let target = target_bytes(&w, prev, RecoveryAction::LostKey, &source, &replacements);
     let grid = |phase: &str, push: &mut dyn FnMut(String, String, &World)| {
         for (name, context) in contexts(&w, &target) {
             for (signers, scope) in SHAPES {
-                let out = complete_hook(&w, prev, &context, signers, scope);
+                let out = complete_hook(&w, &context, signers, scope);
                 push(format!("{phase} {name} {signers} {scope:?}"), out, &w);
             }
         }
     };
     grid("no attempt", &mut push);
-    let id = w.ctl().begin_lost_key(&w.account, &replacements);
+    let id = begin_lost_key(&w, prev, &replacements);
     grid("collecting", &mut push);
     w.guardian(0, id, Initiate);
     w.guardian(1, id, Initiate);
@@ -813,7 +831,7 @@ fn hook_transcript(prev: bool) -> std::vec::Vec<String> {
     grid("in the window", &mut push);
 
     // The marker the window's accepted calls left completes the attempt.
-    let out = complete_hook(&w, prev, &contexts(&w, &target)[0].1, 0, Scope::Account);
+    let out = complete_hook(&w, &contexts(&w, &target)[0].1, 0, Scope::Account);
     push("accepted".into(), out, &w);
     let compiled = w.compiler().compile_doc(&target);
     w.env.mock_all_auths();
@@ -831,17 +849,17 @@ fn hook_transcript(prev: bool) -> std::vec::Vec<String> {
     // A second attempt, authorized and left to expire.
     let (second, _, second_target) = {
         let new_owner = w.new_key();
-        let replacements = w.replacements(&new_owner, None);
+        let replacements = w.replacements(&new_owner);
         let source = w.client().applied_doc().unwrap();
-        let id = w.ctl().begin_lost_key(&w.account, &replacements);
-        let target = w.target_bytes(RecoveryAction::LostKey, &source, &replacements);
+        let id = begin_lost_key(&w, prev, &replacements);
+        let target = target_bytes(&w, prev, RecoveryAction::LostKey, &source, &replacements);
         (id, new_owner, target)
     };
     w.guardian(0, second, Initiate);
     w.guardian(1, second, Initiate);
     w.advance(DELAY + EXPIRY);
     for (name, context) in contexts(&w, &second_target) {
-        let out = complete_hook(&w, prev, &context, 0, Scope::Account);
+        let out = complete_hook(&w, &context, 0, Scope::Account);
         push(format!("expired {name}"), out, &w);
     }
     t

@@ -20,7 +20,7 @@
 
 use crate::doc::{
     ArgPred, GuardianSet, PolicyDoc, Principals, RecoveryConfig, RecoveryMode, Rule, Scope,
-    SignerMethod, ZkFactor,
+    SignerDecl, SignerMethod,
 };
 use alloc::collections::{btree_map::Entry, BTreeMap, BTreeSet};
 #[cfg(not(feature = "std"))]
@@ -334,23 +334,6 @@ pub enum ValidationError {
         /// The rule's contract scope address.
         scope: String,
     },
-    /// A rule is scoped to the document's own ZK adapter or membership pool.
-    /// The account has no reason to authorize calls to either (the adapter
-    /// is pure, and the pool's only account-facing entry point is the
-    /// invoker-only `rcv_insert`), so such a rule is refused as defence in
-    /// depth behind the account's reserved-name guard
-    /// (`docs/recovery/spec.md` §15). A rule scoped to the controller is
-    /// allowed: a perch account approves, as a guardian, recoveries at the
-    /// controller it uses itself. The reserved-name guard is what protects
-    /// the controller: every entry point acting on the account's own
-    /// recovery state is reserved, and every other one takes a guardian's
-    /// approval of another account's statement (spec §15, I1-I3).
-    RuleScopedToRecoveryContract {
-        /// The offending rule name.
-        rule: String,
-        /// The adapter or pool address it is scoped to.
-        address: String,
-    },
     /// `recovery.replaceable` is empty. Recovery enrolled with nothing to
     /// replace can never restore access.
     EmptyRecoveryReplaceable,
@@ -387,8 +370,8 @@ pub enum ValidationError {
         /// The malformed hash string.
         doc_hash: String,
     },
-    /// A recovery mode's guardian set is empty. Guardian-based recovery with
-    /// no guardians can never satisfy quorum.
+    /// A recovery mode's guardian set has no guardian, address or key.
+    /// Guardian-based recovery with no guardians can never satisfy quorum.
     EmptyGuardianSet,
     /// A recovery mode's guardian set lists the same address twice.
     DuplicateGuardian {
@@ -402,44 +385,48 @@ pub enum ValidationError {
         address: String,
     },
     /// A recovery mode's guardian `quorum` is out of range. Must satisfy
-    /// `1 <= quorum <= guardians.len()`, mirroring [`ValidationError::InvalidThreshold`]'s
-    /// rationale: zero would authorize with no guardian approvals, and a
-    /// quorum above the guardian count could never be met.
+    /// `1 <= quorum <= guardians.len() + key_guardians.len()`, mirroring
+    /// [`ValidationError::InvalidThreshold`]'s rationale: zero would
+    /// authorize with no guardian approvals, and a quorum above the guardian
+    /// count could never be met.
     InvalidGuardianQuorum {
         /// The declared quorum.
         quorum: u32,
-        /// The guardian count (the N).
+        /// The guardian count, address and key (the N).
         n: u32,
     },
-    /// A recovery mode's `adapter` is not shaped like a C-address strkey
-    /// (including the CRC16 checksum).
-    InvalidRecoveryAdapter {
+    /// A key guardian's `verifier` is not shaped like a C-address strkey.
+    InvalidKeyGuardianVerifier {
         /// The malformed address string.
-        address: String,
+        verifier: String,
     },
-    /// A recovery mode's `circuit-id` is not 64 lowercase hex characters
-    /// (the `sha256` of a verification key).
-    InvalidCircuitId {
-        /// The malformed circuit id string.
-        circuit_id: String,
+    /// A key guardian's `verifier-name` is not `<name>@<version>` with an
+    /// exact version ([`crate::verifier::parse_verifier_name`]).
+    InvalidKeyGuardianVerifierName {
+        /// The malformed name.
+        name: String,
     },
-    /// A recovery mode's `enrollment-id` is not 64 lowercase hex characters.
-    InvalidEnrollmentId {
-        /// The malformed enrollment id string.
-        enrollment_id: String,
+    /// A key guardian's `key` is not 64 lowercase hex characters (32 bytes).
+    InvalidKeyGuardianKey {
+        /// The malformed key string.
+        key: String,
     },
-    /// A recovery mode's `commitment` is not 64 lowercase hex characters, or
-    /// encodes a value at or above the BN254 scalar modulus (a
-    /// non-canonical field element).
-    InvalidCommitment {
-        /// The malformed commitment string.
-        commitment: String,
+    /// A recovery mode's guardian set lists the same key twice. The
+    /// controller identifies a key guardian by its key, so two entries with
+    /// one key would be one guardian counted as two.
+    DuplicateKeyGuardian {
+        /// The duplicated key.
+        key: String,
     },
-    /// A recovery mode's `pool` is not shaped like a C-address strkey
-    /// (including the CRC16 checksum).
-    InvalidRecoveryPool {
-        /// The malformed address string.
-        address: String,
+    /// A key guardian's key is also an external signer's key in the same
+    /// document, under any verifier (a signer's key may be written in either
+    /// hex case). A key guardian is never a signer of the document it guards
+    /// (spec D17), so one key's signatures cannot serve both; as with
+    /// distinct key guardians, one key under two verifiers, such as two
+    /// versions of one verifier, is one key.
+    KeyGuardianIsSigner {
+        /// The shared key.
+        key: String,
     },
 }
 
@@ -580,10 +567,6 @@ impl fmt::Display for ValidationError {
                 f,
                 "rule `{rule}`: cap token `{token}` differs from the contract scope `{scope}` (omit it or set it equal)"
             ),
-            E::RuleScopedToRecoveryContract { rule, address } => write!(
-                f,
-                "rule `{rule}`: scoped to the document's own ZK adapter or pool `{address}`"
-            ),
             E::EmptyRecoveryReplaceable => write!(
                 f,
                 "recovery: replaceable is empty (nothing for recovery to restore)"
@@ -618,25 +601,25 @@ impl fmt::Display for ValidationError {
                 f,
                 "recovery: guardian quorum={quorum} out of range 1..={n} (guardian count)"
             ),
-            E::InvalidRecoveryAdapter { address } => write!(
+            E::InvalidKeyGuardianVerifier { verifier } => write!(
                 f,
-                "recovery: adapter `{address}` is not a C-address strkey"
+                "recovery: key guardian verifier `{verifier}` is not a C-address strkey"
             ),
-            E::InvalidCircuitId { circuit_id } => write!(
+            E::InvalidKeyGuardianVerifierName { name } => write!(
                 f,
-                "recovery: circuit-id `{circuit_id}` is not 64 lowercase hex characters"
+                "recovery: key guardian verifier-name `{name}` is not `<name>@<version>`"
             ),
-            E::InvalidEnrollmentId { enrollment_id } => write!(
+            E::InvalidKeyGuardianKey { key } => write!(
                 f,
-                "recovery: enrollment-id `{enrollment_id}` is not 64 lowercase hex characters"
+                "recovery: key guardian key `{key}` is not 64 lowercase hex characters"
             ),
-            E::InvalidCommitment { commitment } => write!(
-                f,
-                "recovery: commitment `{commitment}` is not a canonical BN254 field element in 64 lowercase hex characters"
-            ),
-            E::InvalidRecoveryPool { address } => {
-                write!(f, "recovery: pool `{address}` is not a C-address strkey")
+            E::DuplicateKeyGuardian { key } => {
+                write!(f, "recovery: duplicate key guardian `{key}`")
             }
+            E::KeyGuardianIsSigner { key } => write!(
+                f,
+                "recovery: key guardian `{key}` is also a signer of the document"
+            ),
         }
     }
 }
@@ -836,8 +819,7 @@ pub fn validate(doc: &PolicyDoc) -> Result<(), Vec<ValidationError>> {
     }
 
     if let Some(recovery) = &doc.recovery {
-        validate_recovery(recovery, &declared, &mut errors);
-        validate_rules_avoid_zk_contracts(doc, recovery, &mut errors);
+        validate_recovery(recovery, &declared, &doc.signers, &mut errors);
     }
 
     if errors.is_empty() {
@@ -1079,29 +1061,6 @@ fn validate_rule(rule: &Rule, declared: &BTreeSet<&str>, errors: &mut Vec<Valida
     }
 }
 
-/// Refuse rules scoped to the document's own ZK adapter or pool (see
-/// [`ValidationError::RuleScopedToRecoveryContract`]).
-fn validate_rules_avoid_zk_contracts(
-    doc: &PolicyDoc,
-    r: &RecoveryConfig,
-    errors: &mut Vec<ValidationError>,
-) {
-    let zk = match &r.mode {
-        RecoveryMode::GuardianOnly(_) => return,
-        RecoveryMode::ZkOnly(z) | RecoveryMode::Combined(_, z) => z,
-    };
-    for rule in &doc.rules {
-        if let Scope::Contract(scope) = &rule.scope {
-            if scope.address == zk.adapter || scope.address == zk.pool {
-                errors.push(ValidationError::RuleScopedToRecoveryContract {
-                    rule: rule.name.clone(),
-                    address: scope.address.clone(),
-                });
-            }
-        }
-    }
-}
-
 /// Whether `s` is 64 lowercase hex characters — the shape of a SHA-256 digest
 /// as [`RecoveryConfig`]'s baseline commitment stores it.
 fn is_sha256_hex(s: &str) -> bool {
@@ -1112,6 +1071,7 @@ fn is_sha256_hex(s: &str) -> bool {
 fn validate_recovery(
     r: &RecoveryConfig,
     declared: &BTreeSet<&str>,
+    signers: &[SignerDecl],
     errors: &mut Vec<ValidationError>,
 ) {
     if r.replaceable.is_empty() {
@@ -1152,21 +1112,23 @@ fn validate_recovery(
     }
 
     match &r.mode {
-        RecoveryMode::GuardianOnly(g) => validate_guardian_set(g, errors),
-        RecoveryMode::ZkOnly(z) => validate_zk_factor(z, errors),
-        RecoveryMode::Combined(g, z) => {
-            validate_guardian_set(g, errors);
-            validate_zk_factor(z, errors);
-        }
+        RecoveryMode::GuardianOnly(g) => validate_guardian_set(g, signers, errors),
     }
 }
 
-/// Shared checks for a [`GuardianSet`]: non-empty, no repeated address, every
-/// address address-shaped, and `1 <= quorum <= guardians.len()` (mirroring
-/// [`Principals::Threshold`]'s INV-1 rationale — a zero quorum authorizes
-/// with no approvals; a quorum above the guardian count could never be met).
-fn validate_guardian_set(g: &GuardianSet, errors: &mut Vec<ValidationError>) {
-    if g.guardians.is_empty() {
+/// Checks for a [`GuardianSet`]: at least one guardian, no repeated address
+/// or key, every address address-shaped, every key guardian well formed and
+/// not a signer of the document, and `1 <= quorum <= n` over both kinds
+/// (mirroring [`Principals::Threshold`]'s INV-1 rationale — a zero quorum
+/// authorizes with no approvals; a quorum above the guardian count could
+/// never be met).
+fn validate_guardian_set(
+    g: &GuardianSet,
+    signers: &[SignerDecl],
+    errors: &mut Vec<ValidationError>,
+) {
+    let n = g.guardians.len() + g.key_guardians.len();
+    if n == 0 {
         errors.push(ValidationError::EmptyGuardianSet);
     }
     let mut seen: BTreeSet<&str> = BTreeSet::new();
@@ -1182,46 +1144,39 @@ fn validate_guardian_set(g: &GuardianSet, errors: &mut Vec<ValidationError>) {
             });
         }
     }
-    if g.quorum == 0 || (g.quorum as usize) > g.guardians.len() {
+    let mut seen_keys: BTreeSet<&str> = BTreeSet::new();
+    for k in &g.key_guardians {
+        if !is_contract_address_shape(&k.verifier) {
+            errors.push(ValidationError::InvalidKeyGuardianVerifier {
+                verifier: k.verifier.clone(),
+            });
+        }
+        if crate::verifier::parse_verifier_name(&k.verifier_name).is_none() {
+            errors.push(ValidationError::InvalidKeyGuardianVerifierName {
+                name: k.verifier_name.clone(),
+            });
+        }
+        if !is_sha256_hex(&k.key) {
+            errors.push(ValidationError::InvalidKeyGuardianKey { key: k.key.clone() });
+        }
+        if !seen_keys.insert(&k.key) {
+            errors.push(ValidationError::DuplicateKeyGuardian { key: k.key.clone() });
+        }
+        // By key alone, as key guardians are distinct. A signer's key is hex
+        // in either case, a key guardian's lowercase: equal ignoring ASCII
+        // case is equal bytes.
+        let is_signer = signers.iter().any(|s| {
+            matches!(&s.method, SignerMethod::External { key, .. }
+                if key.eq_ignore_ascii_case(&k.key))
+        });
+        if is_signer {
+            errors.push(ValidationError::KeyGuardianIsSigner { key: k.key.clone() });
+        }
+    }
+    if g.quorum == 0 || (g.quorum as usize) > n {
         errors.push(ValidationError::InvalidGuardianQuorum {
             quorum: g.quorum,
-            n: g.guardians.len() as u32,
-        });
-    }
-}
-
-/// The BN254 scalar field modulus `r`, as 64 lowercase hex characters.
-/// Fixed-width lowercase hex compares in the same order as the number.
-const BN254_SCALAR_MODULUS_HEX: &str =
-    "30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001";
-
-/// Shared checks for a [`ZkFactor`]: adapter and pool are C-address shaped,
-/// the circuit and enrollment ids are 32-byte lowercase hex, and the
-/// commitment is a canonical field element in 32-byte lowercase hex.
-fn validate_zk_factor(z: &ZkFactor, errors: &mut Vec<ValidationError>) {
-    if !is_contract_address_shape(&z.adapter) {
-        errors.push(ValidationError::InvalidRecoveryAdapter {
-            address: z.adapter.clone(),
-        });
-    }
-    if !is_sha256_hex(&z.circuit_id) {
-        errors.push(ValidationError::InvalidCircuitId {
-            circuit_id: z.circuit_id.clone(),
-        });
-    }
-    if !is_contract_address_shape(&z.pool) {
-        errors.push(ValidationError::InvalidRecoveryPool {
-            address: z.pool.clone(),
-        });
-    }
-    if !is_sha256_hex(&z.enrollment_id) {
-        errors.push(ValidationError::InvalidEnrollmentId {
-            enrollment_id: z.enrollment_id.clone(),
-        });
-    }
-    if !is_sha256_hex(&z.commitment) || z.commitment.as_str() >= BN254_SCALAR_MODULUS_HEX {
-        errors.push(ValidationError::InvalidCommitment {
-            commitment: z.commitment.clone(),
+            n: n as u32,
         });
     }
 }

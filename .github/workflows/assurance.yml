@@ -81,11 +81,11 @@ jobs:
             ../testdata/ci-publish-delegated.canonical.json \
             ../testdata/ci-publish-threshold.canonical.json \
             ../testdata/ci-publish-recovery.canonical.json \
-            ../testdata/ci-publish-recovery-combined.canonical.json \
             --recovery \
             ../testdata/recovery/config-guardian-only.canonical.json \
-            ../testdata/recovery/config-zk-only.canonical.json \
-            ../testdata/recovery/config-combined.canonical.json
+            ../testdata/recovery/config-guardian-only-loss.canonical.json \
+            ../testdata/recovery/config-key-guardians.canonical.json \
+            ../testdata/recovery/config-key-guardians-only.canonical.json
 
   fuzz:
     runs-on: ubuntu-latest

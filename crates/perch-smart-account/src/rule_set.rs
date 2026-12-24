@@ -135,7 +135,7 @@ pub(crate) fn lowered(e: &Env, compiled: &CompiledDoc) -> Result<Stored, PerchAc
 /// The rule set the grant document `compiled` asks for on this account
 /// under the grant generation `gen`, as stored: every rule carries `gen`.
 /// `excluded` is the account's excluded set beyond the account itself: its
-/// adopted recovery controller and its ZK factor's adapter and pool.
+/// adopted recovery controller.
 ///
 /// Refuses with `ModelInvalid` as [`lowered`] does, with `GrantEscalation`
 /// when a rule's `functions` names a guardian approval (spec §2) or a

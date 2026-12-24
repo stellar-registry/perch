@@ -1,15 +1,14 @@
 # Recovery resource budgets
 
-The resource budgets every recovery transaction and client proof must meet,
-the rule that chooses the membership pool's depth from them
-([`spec.md`](spec.md) §14, D15), the results against them, and how the
-document caps (spec §7.5) were sized.
+The resource budgets every recovery transaction must meet, the results
+against them, and how the document caps (spec §7.5) were sized. ZK recovery
+is retired: no recovery mode proves anything on the client or uses the
+membership pool, so the proving budgets (§1) and the pool's depth rule (§5)
+no longer apply to recovery.
 
 Where each number lives:
 
-- **ZK components and client proving** (adapter, pool, proof generation,
-  client downloads) and the network limits:
-  [`docs/zk/measurements.md`](../zk/measurements.md).
+- **The network limits**: [Network limits](#network-limits), below.
 - **Full transactions on testnet**, against the deployed wasm:
   [`docs/deploy/testnet-exercise.md`](../deploy/testnet-exercise.md), from
   the raw record `deployments/testnet-exercise.json`.
@@ -18,55 +17,64 @@ Where each number lives:
 
 ## What to record with every measurement
 
-- Commit, toolchain versions (nargo, bb or bb.js, soroban-sdk,
-  stellar-cli), and the circuit's `circuit_id`.
+- Commit and toolchain versions (rustc, soroban-sdk, stellar-cli).
 - The network's resource limits at measurement time, read from the
   network's config settings. Budgets below are fractions of those limits,
   not absolute numbers, so a limit change moves the threshold with it.
-- The device (model, OS, browser and version, RAM) for client-side numbers.
 
-## 1. Proving (client)
+## Network limits
 
-Per depth `D ∈ {24, 32}`, for one proof of any action. All actions share one
-circuit.
+`stellar network settings` on testnet, 2026-12-23, at protocol 30. Every
+value equals what testnet and mainnet both reported at protocol 29 on
+2026-10-03, and soroban-sdk 30's test environment enforces the same
+per-transaction limits. Every per-transaction budget in this file is a
+fraction of these.
 
-| Workload | Reference device | Metric | Proposed budget |
-| --- | --- | --- | --- |
-| Witness fetch (indexer to path) | — | latency p95 | ≤ 2 s |
-| Witness generation | browser, mid-range phone | time p95 | ≤ 2 s |
-| Proof generation, bb.js in the browser | mid-range phone (named in results) | time p95 | ≤ 30 s |
-| Proof generation, bb.js in the browser | mid-range phone | peak memory | ≤ 1 GiB |
-| Proof generation, bb.js in the browser | mid-range laptop | time p95 | ≤ 10 s |
-| Proof generation, native `bb` | mid-range laptop | time p95 | ≤ 5 s |
-| Artifacts the client downloads (circuit, CRS slice, prover Wasm) | — | bytes | ≤ 50 MiB |
-| Proof size | — | bytes | fits the transaction-size budget below |
+| Limit | Value |
+| --- | --- |
+| `tx_max_instructions` | 400,000,000 |
+| `tx_memory_limit` | 41,943,040 B (40 MiB) |
+| `tx_max_size_bytes` | 132,096 B |
+| `contract_max_size_bytes` | 131,072 B |
+| `tx_max_write_ledger_entries` / `tx_max_write_bytes` | 200 / 132,096 B |
+| `tx_max_footprint_entries` (distinct ledger keys, read-only plus read-write) | 400 |
+| `tx_max_contract_events_size_bytes` | 16,384 B |
+| `max_entry_ttl` | 3,110,400 ledgers (about 180 days) |
+
+## 1. Proving (retired)
+
+No recovery flow proves anything: a guardian approval is a signature the
+guardian's own authorization checks. The proving budgets and results of the
+retired ZK mode are in `docs/zk/measurements.md` at the tag that built the
+deployed ZK adapter
+([`perch-zk-adapter-v0.2.1`, Proving](https://github.com/stellar-registry/perch/blob/perch-zk-adapter-v0.2.1/docs/zk/measurements.md#proving)).
 
 ## 2. Full transactions (on-chain)
 
 Each row is the complete transaction against the release Wasm under
-enforcing authorization, with real proofs and no mock verifier. Each
+enforcing authorization, with no mock verifier. Each
 records CPU instructions, memory, footprint entries, written entries, disk
 read bytes, write bytes, transaction size, event bytes, resource fee, and
 inclusion latency.
 
 | Transaction | Worst case to measure |
 | --- | --- |
-| Enroll ZK through `apply_doc` (compile, `rcv_sync` wiring checks, `rcv_insert`) | insertion that seals a tree and opens the next |
+| Enroll through `apply_doc` (compile, `rcv_sync`) | largest supported document |
 | `begin_lost_key` (includes `derive_target`) | largest supported document |
 | `begin_compromise` (includes `derive_target` over the baseline) | largest supported document |
 | `publish_baseline` | largest supported document |
 | `submit_guardian` | promoting approval under `Protected` (includes `rcv_gate`) |
-| `submit_zk` (adapter, verifier, root check, nullifier) | promoting proof, `Combined` |
-| Completion `apply_doc` (recovery rule) | `Combined`, ZK rotation (pool insert), a pre-recovery document and a target both at the document caps with every slot differing (spec §7.5), every removed credential revoked |
+| `submit_key_guardian` | promoting signature under `Protected`, through the costliest released verifier |
+| Completion `apply_doc` (recovery rule) | a pre-recovery document and a target both at the document caps with every slot differing (spec §7.5), every removed credential revoked |
 | Completion after rule churn | the row above, after many prior ordinary applies of a maximum-size document; must not grow with the number of past applies |
-| Cancellation | `Combined` (both factors in the last transaction) |
+| Cancellation | the quorum's last approval, clearing the freeze |
 | `approve_change` | one guardian, `Reconfigure` or `Upgrade` |
-| `submit_zk_change` (adapter, verifier, root check) | `Reconfigure` or `Upgrade` |
-| `Protected` reconfiguration `apply_doc` | `Combined`: reading the recorded quorum and proof, a new enrollment insert, documents at the caps |
-| `Protected` `schedule_upgrade` | `Combined`, reading recorded approvals |
+| `approve_change_key` | one key guardian, through the costliest released verifier |
+| `Protected` reconfiguration `apply_doc` | reading the recorded quorum, documents at the caps |
+| `Protected` `schedule_upgrade` | reading recorded approvals |
 | `execute_upgrade` (includes the `rcv_upgrade` epoch bump) | — |
 | Promotion after an attacker opened many collecting attempts | promotion with `invalidate_below` (must not grow with the number of siblings) |
-| Ordinary authorization overhead | `__check_auth` reading the freeze mirror and checking reserved names, versus plain `do_check_auth` |
+| Ordinary authorization overhead | `__check_auth` reading the freeze mirror and checking reserved names, versus rule evaluation alone |
 
 **Budget for every row:** at most 75% of the network's per-transaction
 limit for instructions, memory, footprint entries (the transaction's
@@ -82,7 +90,6 @@ every completion and reconfiguration row stays within budget
 
 | Flow | Measured from → to | Proposed budget |
 | --- | --- | --- |
-| ZK lost-key recovery | the user starts recovery → the attempt is authorized (witness fetch, prove, begin, submit) | ≤ 2 min p95 on the mid-range phone |
 | Guardian approval | a guardian opens the request → their approval is included | ≤ 1 min p95, excluding human time |
 | Completion | timelock elapsed → target installed | ≤ 1 min p95 |
 
@@ -92,26 +99,16 @@ every completion and reconfiguration row stays within budget
 | --- | --- | --- |
 | Controller state | account | entries, bytes, rent per year at maximum TTL |
 | Revoked set | account | bytes per revoked credential |
-| Nullifier records | credential | bytes, rent |
-| Pool frontier | active tree | bytes, rent |
-| Root → tree entry | insertion | bytes, rent (paid by the inserter) |
-| Recorded change approval | guardian or proof | bytes, rent |
-| `renew` / `renew_tree` | call | fee |
+| Recorded change approval | guardian | bytes, rent |
+| `renew` | call | fee |
 
-## 5. Depth decision rule
+## 5. Depth decision rule (retired)
 
-1. Measure §1 and §2 at both `D = 32` and `D = 24`, with the release circuit
-   and contracts, recording §"What to record".
-2. **Choose 32** if every §1 and §2 row at `D = 32` is within its budget.
-3. Otherwise **choose 24** if every row at `D = 24` is within its budget.
-   Record which `D = 32` rows failed and by how much.
-4. Otherwise **no depth is releasable.** Stop and revisit the circuit, the
-   adapter, or the transaction shapes. Do not relax a budget to make a depth
-   pass without recording the change here and having it reviewed.
-5. Rollover is required at either depth (§14.2); this rule never removes it.
+This rule chose the ZK membership pool's depth from the §1 and §2 budgets.
+No recovery mode uses the pool, so it no longer applies.
 
-The budgets above are the proposed values. The rule has been applied with
-them; no reviewed confirmation or replacement of them is recorded.
+The budgets above are the proposed values; no reviewed confirmation or
+replacement of them is recorded.
 
 ## Results
 
@@ -123,19 +120,13 @@ States: **Measured** (within budget unless stated; the cell says where);
 
 | Row | State | Result and evidence |
 | --- | --- | --- |
-| §1 witness fetch, latency p95 | Required before launch | No measurement. |
-| §1 witness generation | Measured on a desktop; reference phone required before launch | Within budget at both depths on a desktop (`nargo execute`): [measurements.md, Proving](../zk/measurements.md#proving). |
-| §1 bb.js proving, mid-range phone, time and peak memory | Required before launch | No phone measurement. |
-| §1 bb.js proving, mid-range laptop | Measured on a desktop; reference laptop required before launch | Within budget at both depths in desktop Chromium and Node, one thread: [measurements.md, Proving](../zk/measurements.md#proving). |
-| §1 native `bb` proving, mid-range laptop | Measured on a desktop; reference laptop required before launch | Within budget at both depths on a desktop: [measurements.md, Proving](../zk/measurements.md#proving). |
-| §1 client artifacts | Measured | Within budget at both depths: [measurements.md, Proving](../zk/measurements.md#proving). |
-| §1 proof size | Measured | Within the transaction-size budget: [measurements.md](../zk/measurements.md#on-chain-components-compiled-wasm-metered), "Evidence size". |
-| §2 enrollment through `apply_doc` | Measured: in process (at the caps, and sealing a tree) and on testnet | Within budget. Sealing a tree is in process only: a full tree takes 2^32 insertions. |
+| §2 enrollment through `apply_doc` | Measured: in process (at the caps) and on testnet | Within budget. |
 | §2 `begin_lost_key`, `begin_compromise`, `publish_baseline` | Measured: in process (at the caps) and on testnet | Within budget. |
-| §2 `submit_guardian`, `submit_zk` (promoting) | Measured: in process and on testnet | Within budget. |
+| §2 `submit_guardian` (promoting) | Measured: in process and on testnet | Within budget. |
 | §2 completion `apply_doc` | Measured: in process (at the caps, every worst-case flow) and on testnet | Within budget. Binding row at the caps: [Document caps](#document-caps). |
 | §2 completion after rule churn | Measured without churn; bounded by construction | The reconcile reads only its installed-rule records, never historical rule ids ([implementation.md](implementation.md#delta-apply-spec-75)). `completion_cost_does_not_grow_with_policy_churn` (native contracts, in process) finds the same completion entry count after 1 and after 40 applies of one document near the rule cap; identical re-applies create no new rule ids, so the test does not itself produce churn. |
-| §2 cancellation, `approve_change`, `submit_zk_change` | Measured: in process and on testnet | Within budget. |
+| §2 cancellation, `approve_change` | Measured: in process and on testnet | Within budget. |
+| §2 `submit_key_guardian`, `approve_change_key`, key-guardian cancellation | Measured in process only (perch-mldsa-verifier 0.2.0, the protocol-30 host function) | Within budget ([key guardians](#in-process-measurements-release-stack-suite)). Not run on testnet. |
 | §2 `Protected` reconfiguration, `schedule_upgrade` | Measured: in process (reconfiguration at the caps) and on testnet | Within budget. |
 | §2 `execute_upgrade` | Measured in process only | Within budget. Not run on testnet: the upgrade delay is 120 960 ledgers. |
 | §2 promotion after many collecting attempts | Measured without siblings; bounded by construction | Promotion writes one `invalidate_below` value whatever the number of siblings (spec §6.3 T4); the promoting rows above are within budget. No run with many siblings. |
@@ -144,21 +135,7 @@ States: **Measured** (within budget unless stated; the cell says where);
 | §2 transaction size, every row | Measured on testnet | Within budget. The in-process suite does not meter transaction size. |
 | §2 memory, every row | Measured in process | Within budget. The RPC does not report memory, so testnet rows have none. |
 | §3 every flow | Unmeasured | No end-to-end p95. The testnet exercise reports single-transaction inclusion latency per row. |
-| §4 pool frontier, root → tree entry (with the pool's leaf and enrollment entries) | Measured | [measurements.md](../zk/measurements.md#on-chain-components-compiled-wasm-metered): rent per insertion and per year. |
-| §4 controller state, revoked set, nullifier records, recorded change approvals, `renew` fees | Unmeasured | The testnet exercise reports the total fees of enrollment and promotion, which are dominated by rent. |
-
-### Depth decision
-
-**D = 32.** Every measured §1 and §2 row is within budget at D = 32. The
-decision is provisional on the rows marked required before launch. Depth 24
-would save about 9M instructions per insertion (21%), about 2M per
-verification, and about 250 ms of single-threaded proving
-([measurements.md](../zk/measurements.md)), but no budget outcome depends on
-that saving, and it would cap each tree at 16.8M leaves instead of 4.3B,
-making rollover routine rather than exceptional. The depth-24 build stays
-buildable and tested as the fallback (`perch-zk-pool/tree-depth-24`,
-`perch-zk-adapter/tree-depth-24`, `circuits/perch_zk_recovery_d24`).
-Rollover is implemented and tested at both depths.
+| §4 controller state, revoked set, recorded change approvals, `renew` fees | Unmeasured | The testnet exercise reports the total fees of enrollment and promotion, which are dominated by rent. |
 
 ### Testnet
 
@@ -172,65 +149,87 @@ real passkeys, G-account guardians, and real proofs over witnesses rebuilt
 from the deployed pool. Every row is within budget. The deployed adapter's
 `circuit_id()` is
 `9e39c41f4f35aad43e64b255dfe3ba13f10e8c9d36d6f56fce23c2d97c0a0b4a`, the
-`vk_sha256` of `perch_zk_recovery` in `circuits/manifest.json`. The
+`vk_sha256` of `perch_zk_recovery` in that commit's `circuits/manifest.json`. The
 release-stack suite passed 18 of 18 (every test but `cap_sweep`) against
 the bytes fetched back from that deployment, and CI reruns it on those
-bytes whenever the deployment's commit is in the branch's history.
+bytes whenever the deployment's commit is in the branch's history. That
+deployment predates the retirement of ZK recovery; the exercise against the
+next deployment replaces these figures.
 
 ### In-process measurements (release-stack suite)
 
 `crates/integration-tests/tests/release_stack.rs` meters every flow in
-process on release wasm, with real proofs from the pinned nargo/bb, real
-passkey assertions, and enforcing authorization, and asserts each row
-within 75% of every limit it meters (instructions, memory, footprint,
-written entries, write bytes, events; not disk read bytes or transaction
-size). Footprint is the transaction's distinct ledger keys, read-only plus
-read-write, which is what the network limits (400); written entries are the
-read-write keys (200).
+process on release wasm, with real passkey assertions and enforcing
+authorization, and asserts each row within 75% of every limit it meters
+(instructions, memory, footprint, written entries, write bytes, events; not
+disk read bytes or transaction size). Footprint is the transaction's
+distinct ledger keys, read-only plus read-write, which is what the network
+limits (400); written entries are the read-write keys (200).
 `the_metered_footprint_is_the_simulated_transactions` checks both counts
 against an RPC-style simulation of every binding `apply_doc`.
 
-**Source of the figures below:** 2026-10-07, protocol-29 limits, the stack
-`scripts/build-stack.sh --builder contract` built from commit
-`8e59862f8fd5c8152faf2c76377262563df9053c` (branch
-`fm/perch-epic99-release-p8-archive-17f2c9c`; its contract code is identical
-to `704aa23f3cebe1e291f70385b4d55f704a30e994`), with the current reconciler,
-the 8 × 11 caps, and the small wasm stacks. That source does not include the
-configuration revision (its measured effect is
-[below](#configuration-revision)) or the controller's §3.4 check in
-`rcv_sync` (a comparison of the old and new ZK factor, not separately
-measured). CI's `release-stack-source` job runs the same assertions on
-every change to the current source.
+**Source of the figures below:** 2026-12-23, the stack
+`scripts/build-stack.sh --builder contract` built from the source on
+soroban-sdk 30 (rustc 1.99.1, soroban-sdk 30.1.0, soroban-env-host 30.0.1,
+stellar 30.0.1), with the 8 × 10 caps and the
+grant documents. Each completion at the caps runs after the thief applied
+three grant documents of the densest grant the grant caps admit; the
+figure is the costlier of a forked and a long-lived host. CI's
+`release-stack-source` job runs the same assertions on every change to the
+current source.
 
 "At the caps" rows use the costliest document the caps admit
-([Document caps](#document-caps)). Percentages are of the protocol-29
-limits ([measurements.md, Network limits](../zk/measurements.md#network-limits)).
+([Document caps](#document-caps)). Percentages are of the per-transaction
+limits the SDK's tests enforce, the same in soroban-sdk 29 and 30
+([Network limits](#network-limits)).
 
 | Row | Instructions | Memory | Footprint | Written | Write bytes | Events |
 | --- | --- | --- | --- | --- | --- | --- |
-| Enroll `Combined` through `apply_doc`, at the caps | 197.2M (49.3%) | 14.6 MB | 91 | 63 | 51 144 | 888 |
-| Enrollment that seals a tree (small document) | 58.7M | 4.4 MB | 34 | 18 | 8 016 | 888 |
-| `begin_lost_key` / `begin_compromise`, at the caps | 134.8M (33.7%) | 5.4 MB | 25 | 2 | 2 176 | 248 |
-| `publish_baseline`, at the caps | 96.1M (24.0%) | 1.8 MB | 10 | 1 | 7 452 | 0 |
-| `submit_guardian` (promoting, sets the freeze) | 1.8M | 0.7 MB | 13 | 6 | 1 996 | 368 |
-| `submit_zk` (promoting, `Combined`, sets the freeze) | 119.2M (29.8%) | 5.7 MB | 17 | 5 | 2 284 | 368 |
-| Thief's `apply_doc`, at the caps (every key swapped, every rule renamed) | 201.7M (50.4%) | 20.1 MB | 124 | 102 | 47 408 | 340 |
-| Thief's `apply_doc`, at the caps (names kept, every program changed) | 249.3M (62.3%) | 16.2 MB | 83 | 61 | 44 156 | 340 |
-| Compromise completion, at the caps, names kept, every program changed (binding) | 294.5M (73.6%) | 19.8 MB (47.1%) | 116 (29.0%) | 99 (49.5%) | 53 160 (40.2%) | 3 228 (19.7%) |
-| Compromise completion, at the caps, names kept, every program and cap changed | 276.2M (69.0%) | 25.4 MB (60.5%) | 155 (38.8%) | 137 (68.5%) | 56 260 | 3 228 |
-| Compromise completion, at the caps, names kept, every cap changed | 275.6M (68.9%) | 24.7 MB | 152 | 134 | 55 812 | 3 228 |
-| Compromise completion, at the caps, every rule renamed | 251.6M (62.9%) | 24.9 MB (59.3%) | 157 (39.2%) | 141 (70.5%) | 56 532 (42.8%) | 3 228 |
-| Compromise completion, at the caps, every rule kept by name | 259.6M (64.9%) | 13.2 MB | 99 | 85 | 44 852 | 3 228 |
-| Lost-key completion, at the caps (`Combined`, ZK rotation, every signer revoked) | 257.0M (64.2%) | 12.5 MB | 91 | 77 | 43 752 | 2 172 |
-| Cancellation (`Combined`, ZK last) | 118.6M (29.7%) | 5.4 MB | 16 | 5 | 2 132 | 332 |
-| `approve_change` | 0.9M | 0.3 MB | 8 | 2 | 392 | 192 |
-| `submit_zk_change` | 117.7M (29.4%) | 5.1 MB | 12 | 1 | 240 | 192 |
-| `Protected` reconfiguration, at the caps, every rule edited | 257.5M (64.4%) | 12.9 MB | 83 | 60 | 39 960 | 888 |
-| `Protected` reconfiguration, at the caps, every rule replaced | 244.3M (61.1%) | 23.1 MB | 141 | 114 | 51 592 | 888 |
-| `Protected` `schedule_upgrade` | 6.3M | 1.2 MB | 13 | 2 | 1 116 | 196 |
-| `execute_upgrade` | 6.3M | 1.2 MB | 12 | 5 | 1 232 | 696 |
+| Enroll `GuardianOnly` through `apply_doc`, at the caps | 112.9M (28.2%) | 3.1 MB | 28 | 7 | 20 860 | 584 |
+| `begin_lost_key` / `begin_compromise`, at the caps | 118.1M (29.5%) | 4.1 MB | 27 | 2 | 2 216 | 248 |
+| `publish_baseline`, at the caps | 82.4M (20.6%) | 2.2 MB | 13 | 1 | 7 824 | 0 |
+| `submit_guardian` (promoting, sets the freeze) | 2.4M | 0.9 MB | 13 | 6 | 1 940 | 368 |
+| Thief's `apply_doc`, at the caps (every key swapped, names kept, every program and cap changed) | 121.1M (30.3%) | 3.2 MB | 35 | 5 | 19 764 | 368 |
+| Compromise completion, at the caps, names kept, every cap changed | 123.3M (30.8%) | 4.3 MB (10.3%) | 54 (13.5%) | 30 (15.0%) | 25 524 (19.3%) | 3 032 (18.5%) |
+| Compromise completion, at the caps, names kept, every program changed | 122.9M (30.7%) | 4.3 MB | 46 | 30 | 25 524 | 3 032 |
+| Compromise completion, at the caps, every rule renamed | 118.8M (29.7%) | 4.4 MB | 54 | 30 | 25 524 | 3 032 |
+| Lost-key completion, at the caps (every signer revoked) | 120.2M (30.0%) | 3.5 MB | 38 | 22 | 24 588 | 1 976 |
+| Cancellation (the quorum's last approval, clears the freeze) | 1.9M | 0.7 MB | 12 | 6 | 1 788 | 332 |
+| `approve_change` | 0.8M | 0.3 MB | 8 | 2 | 396 | 192 |
+| `Protected` reconfiguration, at the caps, every rule edited | 122.3M (30.6%) | 3.4 MB | 29 | 7 | 20 864 | 584 |
+| `Protected` reconfiguration, at the caps, every rule replaced | 117.3M (29.3%) | 3.3 MB | 37 | 7 | 20 848 | 584 |
+| `Protected` `schedule_upgrade` | 6.6M | 1.0 MB | 13 | 2 | 696 | 196 |
+| `execute_upgrade` | 6.6M | 1.0 MB | 12 | 4 | 708 | 696 |
 
 Every row is within 75% of every metered limit.
+
+Against the same source built on soroban-sdk 29.0.1 (stellar 27.0.0),
+every row moves by at most 0.1M instructions and 0.1 MB of memory; no
+footprint, written entry, write byte, or event byte changes.
+
+**Key guardians** (`protected_key_guardian_freeze_and_cancellation`: three
+ML-DSA-65 key guardians, quorum 2;
+`mixed_guardian_lost_key_recovery_and_the_loss_owner_can_veto`: three
+address and three key guardians, quorum 2, under `Loss`), checked by
+perch-mldsa-verifier 0.2.0 built from this source, which verifies with the
+protocol-30 host function.
+
+| Row | Instructions | Memory | Footprint | Written | Write bytes | Events |
+| --- | --- | --- | --- | --- | --- | --- |
+| Enroll three key guardians (`Protected`) through `apply_doc` | 27.8M (6.9%) | 2.5 MB | 24 | 7 | 4 188 | 584 |
+| `submit_key_guardian` (not promoting) | 4.0M | 0.6 MB | 9 | 1 | 1 156 | 0 |
+| `submit_key_guardian` (promoting, sets the freeze) | 5.4M | 1.1 MB | 13 | 5 | 1 964 | 368 |
+| Cancellation (the key quorum's last signature, clears the freeze) | 5.0M | 0.9 MB | 12 | 5 | 1 908 | 332 |
+| `approve_change_key` | 3.8M | 0.6 MB | 8 | 1 | 324 | 192 |
+| Enroll three address and three key guardians (`Loss`) through `apply_doc` | 29.9M (7.5%) | 2.5 MB | 24 | 7 | 4 484 | 584 |
+| `submit_key_guardian` (promoting under `Loss`, after an address guardian) | 4.8M | 0.8 MB | 13 | 4 | 1 476 | 224 |
+| Lost-key completion after address and key guardians | 27.1M (6.8%) | 2.5 MB | 27 | 15 | 6 328 | 1 052 |
+
+Released 0.1.1, which verifies in guest wasm, took 95.5M to 97.2M
+instructions per submission on soroban-sdk 29. A completion calls no
+verifier: its cost does not depend on which kind of guardian authorized
+the attempt. A key guardian's submission writes one entry fewer than an
+address guardian's: it consumes no authorization nonce.
 
 ### Configuration revision
 
@@ -265,8 +264,8 @@ change. The `worst_case_*` tests in `release_stack.rs` run
 all eight worst-case flows at the compiled-in caps and assert each stays
 within budget, so lowering a limit or growing a flow's cost fails CI's
 `release-stack-source` job. Rerun `scripts/cap-sweep.py` after a change to
-the reconcile's cost model, OZ's mutations, the controller's or the
-policies' storage, or a network limit.
+the reconcile, the controller's or the account's storage, or a network
+limit.
 
 **Worst cases.** A completion's cost depends on how its source and target
 differ, so the flows are the ones with the largest difference, every way
@@ -282,9 +281,8 @@ the diff can go:
     (reparam), every program (reprogram), or every cap (recap), so every
     policy is reinstalled whichever path is taken.
 - **Lost-key recovery replacing every signer.**
-- **A `Protected` reconfiguration replacing every key**, with recorded
-  quorum and proof and a new ZK enrollment, both with every rule kept by
-  name and with every rule renamed.
+- **A `Protected` reconfiguration replacing every key**, with the recorded
+  quorum, both with every rule kept by name and with every rule renamed.
 
 **Method.** `cap_sweep` (in `release_stack.rs`) runs those eight flows
 (`WORST_FLOWS`) over a document shape, and `scripts/cap-sweep.py` runs it
@@ -344,14 +342,15 @@ Every shape up to the caps fits the 8 192-byte canonical cap. Other
 frontier points are 2 and 17, 4 and 16, 6 and 14, 10 and 9, 12 and 8, and
 15 and 5.
 
-**Why the reprogram thief binds on instructions.** The reconcile's cost
-model prices ledger writes only ([`implementation.md`](implementation.md#delta-apply-spec-75)).
-For a rule whose name is kept and whose program changed, the in-place edit
-writes fewer entries than a replacement (one `reconcile_signers` and a
-reinstall of the interpreter policy, against a removal and an addition), so
-the reconcile edits the rule in place. Each of those OZ calls re-reads the
-rule and its signers, so the in-place path costs more instructions than the
-replacement would.
+**Why the reprogram thief bound on instructions in that measurement.** The
+reconcile then ran on OZ's context-rule registry and priced ledger writes
+only. For a rule whose name was kept and whose program changed, the
+in-place edit wrote fewer entries than a replacement (one
+`reconcile_signers` and a reinstall of the interpreter policy, against a
+removal and an addition), so the reconcile edited the rule in place. Each
+of those OZ calls re-read the rule and its signers, so the in-place path
+cost more instructions than the replacement would have. The account now
+keeps its own rule records ([`implementation.md`](implementation.md#delta-apply-spec-75)).
 
 **Rule names.** The compiler refuses a rule name longer than OZ's 20-byte
 context-rule limit (`MAX_RULE_NAME_BYTES`), so a document that would fail
@@ -367,7 +366,8 @@ measurement.
 ### Wasm stack
 
 Every stack contract links a 64 KiB wasm stack (`build.rs`,
-`-zstack-size=65536`; 2 pages), and the ZK adapter 128 KiB (3 pages). The
+`-zstack-size=65536`; 2 pages); the retired ZK adapter linked 128 KiB
+(3 pages). The
 host charges every cross-contract call's VM its whole initial linear
 memory, and rustc's default 1 MiB stack makes that 17 pages (1 088 KiB) per
 VM. A completion makes dozens of cross-contract calls (OZ canonicalizes
@@ -379,13 +379,11 @@ takes about a quarter of the default's memory (the largest row then
 measured: 17 MB with the default, 4.5 MB with 64 KiB).
 
 The stack is laid out first, so an overflow wraps below address 0 and
-traps instead of corrupting data. The UltraHonk verifier is the deepest
-code: the ZK-flavor verifier traps at a 32 KiB stack (the controller then
-reports `ZkEvidenceRejected`, failing closed) and passes at 48 KiB, so the
-adapter links more than twice that, at one VM per ZK transaction. The
-verifier's stack use does not depend on its input, and the compiler's only
-input-driven recursion (JSON nesting) refuses cleanly at its depth limit on
-the 64 KiB stack.
+traps instead of corrupting data. The compiler's only input-driven
+recursion (JSON nesting) refuses cleanly at its depth limit on the 64 KiB
+stack. The retired ZK adapter's UltraHonk verifier, the deepest code the
+stack ever ran, trapped at a 32 KiB stack and passed at 48 KiB, which is
+why that adapter linked 128 KiB.
 
 ### Signer transitions
 
@@ -395,26 +393,22 @@ cap in the capped row. In "full six-key rotation" every declared key
 changes, the owner's (and so `admin`'s) too. Each cost is the whole
 `apply_doc`, compiling the document included. The test asserts that the
 rule ends with exactly the target signers (a joining key acts, a leaving
-key cannot); it reports the path and the costs. Source: stacks built from
-the archive branch's source with the current reconciler and the compiler's
-caps raised so the 15-signer rows run (beyond the released 8-signer cap);
-exact commit not recorded.
+key cannot); it reports the path and the costs. Source: the stack of the
+in-process measurements above (soroban-sdk 30, the released 8-signer cap,
+so the two rows at OZ's 15 signers are skipped).
 
 | Transition | Instructions | Memory | Footprint | Written entries | Events (bytes) | Path (rule id, spending window) |
 | --- | ---: | ---: | ---: | ---: | ---: | --- |
-| single addition | 23.08M | 2.41 MB | 27 | 12 | 340 | in place, id kept |
-| several additions | 25.75M | 2.48 MB | 31 | 16 | 340 | in place, id kept |
-| full six-key rotation | 30.40M | 3.02 MB | 50 | 37 | 340 | replaced, new id |
-| one swap in a six-key rule | 28.93M | 2.50 MB | 33 | 14 | 340 | in place, id kept |
-| five swaps in a six-key rule | 31.19M | 2.75 MB | 45 | 30 | 340 | in place, id kept |
-| shared signers | 28.44M | 2.48 MB | 29 | 12 | 340 | in place, id kept |
-| full rotation with an active spending cap | 34.02M | 3.13 MB | 49 | 35 | 340 | in place, id kept, window kept |
-| one swap at OZ's 15 | 54.87M | 2.82 MB | 51 | 14 | 340 | in place, id kept |
-| seven swaps at OZ's 15 | 58.84M | 3.30 MB | 69 | 38 | 340 | in place, id kept |
+| single addition | 22.6M | 2.3 MB | 18 | 5 | 368 | in place, id kept |
+| several additions | 25.1M | 2.3 MB | 19 | 5 | 368 | in place, id kept |
+| full six-key rotation | 28.4M | 2.3 MB | 20 | 5 | 368 | in place, id kept |
+| one swap in a six-key rule | 28.2M | 2.3 MB | 20 | 5 | 368 | in place, id kept |
+| five swaps in a six-key rule | 28.3M | 2.3 MB | 20 | 5 | 368 | in place, id kept |
+| shared signers | 27.3M | 2.3 MB | 19 | 5 | 368 | in place, id kept |
+| full rotation with an active spending cap | 28.7M | 2.3 MB | 20 | 5 | 368 | in place, id kept, window kept |
 
-Retained signers keep their registry ids. `reconcile_signers` reads the
-current signers back from the registry and re-checks duplicates over the
-whole set, which is most of an in-place edit's instruction cost.
+Every transition rewrites the rule's record in place and keeps its id; the
+capped row keeps its spending window.
 `a_rejected_signer_transition_changes_nothing` passes: a duplicate key (one
 passkey under a second credential id), and the budget running out at 25,
 50, 75, and 95% of a full rotation, leave every ledger entry unchanged.

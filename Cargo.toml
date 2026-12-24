@@ -28,10 +28,6 @@ members = [
     "crates/perch-testkit",
     "crates/perch-recovery",
     "crates/perch-recovery-interface",
-    "crates/perch-zk-primitives",
-    "crates/perch-zk-pool",
-    "crates/perch-zk-prover",
-    "crates/perch-zk-adapter",
     "crates/perch-webauthn-verifier",
     "crates/perch-account-factory",
     "crates/perch-testnet",
@@ -39,9 +35,6 @@ members = [
     "crates/perch-account-types",
     "crates/perch-review-core",
 ]
-# Vendored third-party source, built only as a path dependency: not linted,
-# tested, or released with the workspace. See vendor/*/NOTICE.
-exclude = ["vendor"]
 
 [workspace.package]
 version = "0.1.1"
@@ -50,35 +43,29 @@ license = "Apache-2.0"
 repository = "https://github.com/stellar-registry/perch"
 
 [workspace.dependencies]
-soroban-sdk = "29.0.1"
+soroban-sdk = "30.1.0"
 # scerr (sequentially-coded contract errors) + typed storage handles.
-# 0.1.5 is the soroban-sdk 29 release
-# (https://github.com/BlaineHeffron/soroban-sdk-tools/pull/44).
-soroban-sdk-tools = "0.1.5"
-# TEMPORARY dogfood pin: theahaco's OZ fork at the CAP-0071 patch
-# (theahaco/stellar-contracts-OZ PR #3, branch cap-71-delegate-auth) —
-# Signer::Delegated authenticates via delegate_account_auth (protocol 27,
-# single AddressWithDelegates auth entry) instead of a separate
-# require_auth_for_args entry per delegate — plus its PR #4 (`*_no_events`
-# variants of every rule, signer, and policy mutation: apply_doc emits one
-# DocApplied instead) and PR #5 (`reconcile_signers[_no_events]`, one call
-# per in-place signer change), stacked on cap-71-delegate-auth at 3372676.
-# Pinned to bitswell-hq/theahaco__stellar-contracts-OZ, a fork of that fork
-# whose fm/oz-quiet-events-x1-reconcile branch adds the move to soroban-sdk
-# 29.0.1 on top of 3372676 (its PR #1). Re-pin to upstream
-# OpenZeppelin/stellar-contracts once these patches land there.
-stellar-accounts = { version = "0.7.1", git = "https://github.com/bitswell-hq/theahaco__stellar-contracts-OZ.git", rev = "42089fc90684fdab33a85eac3e8311259b69a61b", package = "stellar-accounts" }
+# 0.1.6 is the soroban-sdk 30 release.
+soroban-sdk-tools = "0.1.6"
+# OpenZeppelin's smart-account library, upstream. No account contract links
+# it: perch-account, perch-smart-account and perch-recovery keep their own
+# rule records and delegated-auth arm (perch-account-types twins the shared
+# types). It backs the ed25519 and WebAuthn verifiers, the legacy interpreter
+# and spending-limit policies, and test and tooling oracles. Pinned to main
+# at a commit on soroban-sdk 30 (from OpenZeppelin/stellar-contracts#1021)
+# until v0.9.0 is tagged.
+stellar-accounts = { version = "0.8.0", git = "https://github.com/OpenZeppelin/stellar-contracts.git", rev = "bb10b0a51dd331e6cacb6adf7bf87b706e413a12", package = "stellar-accounts" }
 
 # rule-core (stellar-registry/soroban-rule-core): the rule-set evaluator and document
 # lowering proven against its Lean model (rule-eval), the Soroban value and
 # context reading for contract shells (soroban-facade), and the conformance
 # runner whose vectors the model generates (rule-eval-conformance, tests
 # only). All three at one rev, so that rev is the only place the vectors are
-# pinned. soroban-facade pins soroban-sdk exactly (=29.0.1), so moving
-# Perch's SDK first needs a rule-core rev that moves it.
-rule-eval = { git = "https://github.com/stellar-registry/soroban-rule-core", rev = "3e181a537b4eaa7c164faec8a5f76f55746c1296" }
-soroban-facade = { git = "https://github.com/stellar-registry/soroban-rule-core", rev = "3e181a537b4eaa7c164faec8a5f76f55746c1296" }
-rule-eval-conformance = { git = "https://github.com/stellar-registry/soroban-rule-core", rev = "3e181a537b4eaa7c164faec8a5f76f55746c1296" }
+# pinned. soroban-facade pins soroban-sdk exactly (=30.1.0), so moving
+# Perch's SDK needs a rule-core rev that moves it.
+rule-eval = { git = "https://github.com/stellar-registry/soroban-rule-core", rev = "1f9fe7468776558e71bb7f383d3cb3568f2d7f08" }
+soroban-facade = { git = "https://github.com/stellar-registry/soroban-rule-core", rev = "1f9fe7468776558e71bb7f383d3cb3568f2d7f08" }
+rule-eval-conformance = { git = "https://github.com/stellar-registry/soroban-rule-core", rev = "1f9fe7468776558e71bb7f383d3cb3568f2d7f08" }
 
 perch-ir = { version = "0.1.1", path = "crates/perch-ir" }
 perch-program = { version = "0.1.1", path = "crates/perch-program" }
@@ -86,9 +73,9 @@ perch-program = { version = "0.1.1", path = "crates/perch-program" }
 # Flux refinement-type bridge (attrs erase to no-ops on stable; verification
 # runs via `just flux` under flux's pinned nightly). nidohq/soroban-flux 0.1.0
 # (its COMPATIBILITY.md pins the matching flux toolchain rev) with its
-# soroban-sdk range raised to admit 29, pinned to a commit until
-# https://github.com/nidohq/soroban-flux/pull/2 is released.
-soroban-flux = { version = "0.1.0", git = "https://github.com/nidohq/soroban-flux", rev = "c486b6c1a3dc66e07d08be1a71e30ec002cb04ba" }
+# soroban-sdk range raised to admit 26 through 30, pinned to a commit until
+# https://github.com/nidohq/soroban-flux/pull/4 is released.
+soroban-flux = { version = "0.1.0", git = "https://github.com/nidohq/soroban-flux", rev = "55753a6d0d3a886bbf894f021b04e9457267c2e6" }
 
 # ML-DSA (FIPS 204) in pure Rust, a dev-dependency only: it signs test fixtures
 # and is the differential check against the host's ML-DSA-65, which is what
@@ -96,13 +83,6 @@ soroban-flux = { version = "0.1.0", git = "https://github.com/nidohq/soroban-flu
 # fixed seeds, so the OS RNG feature stays off; only the ML-DSA-65 parameter
 # set is compiled.
 fips204 = { version = "0.4.6", default-features = false, features = ["ml-dsa-65"] }
-
-# Poseidon2 on the Soroban host (`poseidon2_permutation` host function). Must
-# stay byte-identical to noir-lang/poseidon v0.2.0, which the recovery circuit
-# uses: crates/perch-zk-primitives pins both sides to shared vectors. 28.0.0
-# moved to soroban-sdk 29, pinned to a commit until
-# https://github.com/stellar/rs-soroban-poseidon/pull/21 is released.
-soroban-poseidon = { version = "28.0.0", git = "https://github.com/bitswell-hq/stellar__rs-soroban-poseidon", rev = "f2226191bf442dafa9972ca37db8975013d965a2" }
 
 [profile.release]
 opt-level = "z"

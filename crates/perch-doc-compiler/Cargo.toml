@@ -30,8 +30,8 @@ perch-ir = { version = "0.1.1", path = "../perch-ir", default-features = false, 
 # which builds it. No lowering or evaluator code is linked: the account
 # lowers.
 perch-rule-eval = { version = "0.1.0", path = "../perch-rule-eval" }
-# Spells a recovery replacement's key and ZK enrollment as the lowercase hex
-# the document schema uses (see `derive_target`).
+# Spells a recovery replacement's key as the lowercase hex the document
+# schema uses (see `derive_target`).
 hex = { version = "0.4", default-features = false, features = ["alloc"], optional = true }
 # Derives the `perch/verifiers` registry a `verifier-name` resolves in, from
 # `wasm/verifiers.path` at build time.

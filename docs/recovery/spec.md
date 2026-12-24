@@ -2,35 +2,37 @@
 
 **Status: normative.** This document specifies perch account recovery at
 this revision: states, transitions, who may authorize what, which document
-changes a recovery may make, account upgrades, the ZK boundary, and the
-membership pool. Where any other document disagrees with it, this document
-wins.
+changes a recovery may make, and account upgrades. Where any other
+document disagrees with it, this document wins.
+
+ZK recovery is retired. Earlier revisions also specified zero-knowledge
+recovery, its adapter boundary, and the membership pool. §3.4, §11, §13,
+and §14 keep their numbers so that citations stay valid, and say only what
+remains of them.
 
 Companion material:
 
 - [`statement.md`](statement.md): byte layouts of the recovery statement,
   credential fingerprints, and replacement sets.
 - `crates/perch-recovery-interface`: the code half of this spec (statement
-  types, encodings, the ZK adapter, verifier, and pool interfaces, the
-  account constants). `testdata/recovery/statement-v2.json` holds vectors
+  types, encodings, the controller's hook interface, the account
+  constants). `testdata/recovery/statement-v2.json` holds vectors
   produced by an independent implementation
   (`scripts/recovery-statement-vectors.py`).
-- [`budgets.md`](budgets.md): measured resource budgets and the pool-depth
-  rule.
+- [`budgets.md`](budgets.md): measured resource budgets.
 - [`cap-0071.md`](cap-0071.md): the CAP-0071 delegated-auth and
   invoker-auth host behaviour this spec relies on, with the tests that pin it.
 - [`implementation.md`](implementation.md): where each section is
   implemented and which tests pin it.
 
 Keywords: **must**, **must not**, **may** are requirements on the
-implementation (the controller, the account, the adapter, the pool, the doc
-compiler). "Refuse" means the call fails and changes no state. Soroban
+implementation (the controller, the account, the doc compiler). "Refuse" means the call fails and changes no state. Soroban
 rolls back every write of a failing invocation, so no transition in this
 spec both refuses and records something: a transition either succeeds and
 writes, or refuses and writes nothing. Error names are given as
 `Enum::Variant`; `RecoveryError` is the controller's, `PerchAccountError`
-and `PerchAuthError` the account's, `DocCompilerError` the doc compiler's,
-`ZkAdapterError` the adapter's, and `PoolError` the pool's.
+and `PerchAuthError` the account's, and `DocCompilerError` the doc
+compiler's.
 
 ## Summary of requirements
 
@@ -41,32 +43,32 @@ Other documents cite these requirements by ID.
 | D1 | Activity during recovery | `Protected`: while an attempt is authorized, the account authorizes nothing except that attempt's completion, on every path. `Loss`: ordinary activity continues. The profile alone fixes this; there is no separate activity setting. | §9 |
 | D2 | Evidence-free attempts | Anyone may open an attempt. Any number of attempts may collect evidence at once, and a collecting attempt blocks nothing. | §6 |
 | D3 | Authorized window | From authorization until completion, cancellation, or expiry, both profiles refuse every policy change except that attempt's completion, and refuse upgrade scheduling and execution. | §9, §12 |
-| D4 | Reconfiguration | `Loss`: owner authorization. `Protected`: owner authorization plus the enrolled condition's evidence over a `Reconfigure` statement (`Combined`: guardian quorum and a ZK proof). | §5, §10 |
+| D4 | Reconfiguration | `Loss`: owner authorization. `Protected`: owner authorization plus the enrolled condition's evidence (a guardian quorum) over a `Reconfigure` statement. | §5, §10 |
 | D5 | Cancellation | The enrolled condition's evidence over a `Cancel` statement, in both profiles. Under `Loss`, owner authorization alone also cancels, and that veto is never capped. An evidence-based cancellation of an authorized attempt counts toward `max-cancels`. | §6 |
 | D6 | Permitted changes | The target document is derived on-chain from the source and a declared replacement set. For lost-key the source is the applied-document snapshot; for compromise it is the enrolled baseline's signers and rules, with the current recovery section. Nobody chooses a target hash. | §7 |
 | D7 | Revocation | A credential a recovery replaces leaves the account, so the target may not keep it in any slot (swaps and no-op replacements are refused at T1), and it never authorizes again. A completion revokes the union of (a) the credentials it explicitly replaced in its source document, the baseline included, and (b) every credential it removed from the current document. Both go into the account's permanent revoked set. Every applied document is checked against that set, on every path. | §7.3, §8 |
 | D8 | Completion vs. reconfiguration | A completion is recognised by the attempt consumed in the same invocation. It may change exactly what its replacement set declares. Configuration identity is the canonical text of the recovery section, so rotating a signer's key is not a reconfiguration. | §10 |
-| D9 | Nullifiers | One nullifier per enrolled ZK credential, owned by that `(account, enrollment)`. It is either unspent or spent. Only a completion of that account spends it; nothing ever un-spends it. Proofs for any action need it unspent. Nullifiers are never reserved, so there is nothing to release. | §11 |
-| D10 | Stale state | Leaves and nullifiers bind an enrollment id the configuration names, and the account refuses to re-enroll an id it used before. Every configuration change and every completion bumps the per-account epoch, and evidence or attempts from an older epoch are dead. | §3, §11 |
+| D9 | Nullifiers | Retired with ZK recovery: no recovery mode has a nullifier. | §11 |
+| D10 | Stale state | Every configuration change and every completion bumps the per-account epoch, and evidence or attempts from an older epoch are dead. | §3 |
 | D11 | Upgrades | Owner authorization (plus, under `Protected`, condition evidence over an `Upgrade` statement binding the Wasm hash and the epoch). Executable after 120 960 ledgers. An account-owned **recovery generation** invalidates the request whenever recovery configuration changes, including across unenrolled → enrolled → unenrolled. Executing an upgrade advances it. Blocked during an authorized attempt. | §12 |
-| D12 | Invoker-only hooks | The account never authorizes a reserved hook name (`install`, `uninstall`, `enforce`, `rcv_sync`, `rcv_cancel`, `rcv_upgrade`, `rcv_insert`, `rcv_gate`) through `__check_auth`, and never calls one through `execute`. Controller, pool, and policy hooks are reachable only from the account's own controlled flows. That name guard, not a ban on rules scoped to the controller, is what protects the controller: a document may scope rules to its own controller so the account can act as a guardian there. Guardian and ZK evidence is always submitted through non-reserved entry points and recorded; hooks only read the records. | §2, §5, §15 |
-| D13 | Statement | One `RecoveryStatement`, encoded at fixed width and hashed with SHA-256. Guardians authorize the digest and the circuit binds it. | §4 |
-| D14 | ZK boundary | The controller passes the structured statement to an adapter. The adapter checks the circuit id, field canonicality, root membership in the enrolled pool, and the proof. Public inputs are `root, nullifier, statement_hash`. | §13 |
-| D15 | Pool | Depth 32 (chosen by `budgets.md`'s depth rule; a depth-24 build is the fallback). A full tree rolls over automatically. Roots are accepted as `(tree_id, root)`, and every root a tree has ever had stays acceptable. | §14 |
+| D12 | Invoker-only hooks | The account never authorizes a reserved hook name (`install`, `uninstall`, `enforce`, `rcv_sync`, `rcv_cancel`, `rcv_upgrade`, `rcv_install`, `rcv_complete`, `rcv_insert`, `rcv_gate`) through `__check_auth`, and never calls one through `execute`. Controller and policy hooks are reachable only from the account's own controlled flows. That name guard, not a ban on rules scoped to the controller, is what protects the controller: a document may scope rules to its own controller so the account can act as a guardian there. Guardian and key-guardian evidence is always submitted through non-reserved entry points and recorded; hooks only read the records. | §2, §5, §15 |
+| D13 | Statement | One `RecoveryStatement`, encoded at fixed width and hashed with SHA-256. Address guardians authorize the digest; key guardians sign it. | §4 |
+| D14 | ZK boundary | Retired: no recovery mode calls a ZK adapter. | §13 |
+| D15 | Pool | Retired: no recovery mode inserts into or reads a membership pool. | §14 |
 | D16 | No re-entry | Soroban refuses to re-enter a contract already on the call stack. No hook calls back into the account; the account passes what hooks need. The `Protected` freeze is a mirror in the account's own storage, set by the controller through the account's invoker-only `rcv_gate`, never a cross-contract read from `__check_auth`. | §9, §15 |
+| D17 | Key guardians | A guardian may be a key: a verifier published in `perch/verifiers` and that verifier's canonical key data (for ML-DSA-65, `sha256` of the public key). Its evidence is a signature over `digest(S)` that its verifier accepts, submitted by anyone. It counts toward the same quorum as address guardians, at most once per attempt and domain or per change digest. Its key is never also a signer's key in the same document. | §3.1, §4, §5, §6.3 |
 
 ## 1. Scope and vocabulary
 
-In scope: guardian, ZK, and combined recovery for perch smart accounts under
-the `Loss` and `Protected` profiles; recovery reconfiguration; account
-upgrades on recovery-enrolled accounts; the membership pool and ZK
-verification boundary.
+In scope: guardian recovery (address and key guardians) for perch smart accounts under the `Loss` and
+`Protected` profiles; recovery reconfiguration; account upgrades on
+recovery-enrolled accounts.
 
-Not covered: carrying accounts, addresses, ZK secrets, commitments, or
-attempts over from deployments built without this recovery support;
-mainnet rollout; concealing which accounts use ZK recovery (§14.3); dummy
-commitments; more than one ZK backend; CAP-0085 governance-managed
-executables.
+Not covered: carrying accounts, addresses, or attempts over from
+deployments built without this recovery support; mainnet rollout;
+zero-knowledge recovery, which this revision retires (§13); hiding which
+keys guard an account (a key guardian's key is public configuration text,
+§3.2); CAP-0085 governance-managed executables.
 
 Recovery requires an account whose Wasm implements this specification. An
 account's doc compiler and `apply_doc` are fixed by its Wasm (§16), so an
@@ -83,19 +85,16 @@ account built without recovery support cannot enroll in place.
 | statement | A `RecoveryStatement` (§4). Every piece of evidence is bound to exactly one. |
 | attempt | A lost-key or compromise recovery in progress, identified by `(account, attempt_id)`. |
 | epoch | The controller's per-account counter, starting at 0 and increasing by one every time the account's recovery configuration changes at that controller (§3.3). |
-| enrollment id | The 32-byte identifier of the account's current ZK credential (§3.1). |
-| adapter, pool | The two ZK contracts (§13, §14). The adapter embeds the proof verifier and its verification key. |
 
 ## 2. Roles and trust
 
 | Party | Holds | Trusted for |
 | --- | --- | --- |
 | Owner | The admin signers of the applied document | `Loss`: everything, including vetoing recovery. `Protected`: ordinary activity outside an authorized window. Not trusted to change recovery configuration or upgrade the account without the condition. |
-| Guardians | Their own Stellar addresses (`G...` or `C...`) | Approving exactly the statements they sign. Guardians must check out of band that the replacement credentials they approve belong to the person recovering. The chain cannot check that. |
-| ZK secret holder | The secret behind the enrolled commitment | Same as a guardian quorum, for the ZK factor. |
+| Guardians | Their own Stellar addresses (`G...` or `C...`), or for a key guardian its key | Approving exactly the statements they sign. Guardians must check out of band that the replacement credentials they approve belong to the person recovering. The chain cannot check that. |
 | Anyone | Nothing | Opening attempts, submitting evidence others produced, completing an attempt whose evidence and timelock are satisfied, publishing a baseline whose hash is enrolled, renewing storage. None of these needs authority. |
-| Controller, adapter (with its embedded verifier), pool, doc compiler | Code at a content-addressed address | Behaving as their published source says, forever. They have no admin and cannot be upgraded in place (§16). |
-| Indexer, relayer | Off-chain copies of public data | Availability only. Nothing an indexer returns is trusted without on-chain checks: a stale or wrong witness produces a proof the pool refuses. |
+| Controller, doc compiler | Code at a content-addressed address | Behaving as their published source says, forever. They have no admin and cannot be upgraded in place (§16). |
+| Indexer, relayer | Off-chain copies of public data | Availability only. Nothing an indexer returns is trusted without on-chain checks. |
 
 **Threat model by profile.**
 
@@ -106,10 +105,8 @@ account built without recovery support cannot enroll in place.
 - `Protected` assumes the owner's key may be stolen. For recovery
   configuration, upgrades, and the authorized window, the condition is
   trusted over the owner key.
-- No profile can tell apart two parties who hold the same factor. Under
-  `ZkOnly`, a thief of the ZK secret races the owner. Under `GuardianOnly`, a
-  colluding quorum is the owner as far as recovery can tell. `Combined`
-  requires both factors.
+- No profile can tell apart two parties who hold the same factor: a
+  colluding guardian quorum is the owner as far as recovery can tell.
 - Under `Protected`, `max-cancels` bounds a cancellation war between two
   holders of the cancelling factor. Once it is used up, the next attempt to
   be authorized completes, whoever opened it. Under `Loss`, the owner's veto
@@ -128,8 +125,9 @@ account built without recovery support cannot enroll in place.
 
   The reserved-name guard (§15, invariant I1) is what keeps such a rule's
   signers away from the controller's sensitive entry points. It refuses all
-  eight reserved names — `install`, `uninstall`, `enforce`, `rcv_sync`,
-  `rcv_cancel`, `rcv_upgrade`, `rcv_insert`, and `rcv_gate` (D12, §15) — on any
+  ten reserved names — `install`, `uninstall`, `enforce`, `rcv_sync`,
+  `rcv_cancel`, `rcv_upgrade`, `rcv_install`, `rcv_complete`, `rcv_insert`,
+  and `rcv_gate` (D12, §15) — on any
   contract, whatever rule is selected. What such a rule
   grants is exactly what it says: its signers approve, as this account,
   statements for accounts that list this account as a guardian. The account
@@ -147,9 +145,8 @@ it enrolls no recovery, and its canonical form has no `recovery` key
 ```text
 recovery: {
   profile:        "loss" | "protected",
-  mode:           { type: "guardian-only", guardians: [addr], quorum: u32 }
-                | { type: "zk-only",  adapter, circuit-id, pool, enrollment-id, commitment }
-                | { type: "combined", guardians, quorum, adapter, circuit-id, pool, enrollment-id, commitment },
+  mode:           { type: "guardian-only", guardians?: [addr],
+                    key-guardians?: [key-guardian], quorum: u32 },
   controller:     C-address,
   baseline?:      { doc-hash: hex32 },
   replaceable:    [signer id],          // non-empty, declared signers
@@ -157,44 +154,38 @@ recovery: {
   expiry-ledgers: u32 > 0,
   max-cancels:    u32 > 0
 }
+key-guardian: { verifier-name: "<name>@<version>", verifier: C-address, key: hex32 }
 ```
 
 | Field | Meaning and constraints |
 | --- | --- |
 | `profile` | `loss` or `protected` (§2). Independent of `mode`: every mode pairs with either profile. |
-| `mode` | A tagged variant carrying only its own fields. A `guardian-only` mode has no adapter, pool, or enrollment id, and no path consults one (§5). |
-| `guardians`, `quorum` | Non-empty, distinct `G...` or `C...` addresses; `1 ≤ quorum ≤` the number of guardians. The account may not list itself (§15). |
-| `adapter` | The ZK adapter the controller calls (§13), a `C...` address. It embeds its verifier. |
-| `circuit-id` | Exactly 32 bytes: `sha256` of the adapter's embedded verification key. The adapter refuses any other value. |
-| `pool` | The membership pool (§14), a `C...` address. Required for ZK modes; root acceptance is bound to this pool. |
-| `enrollment-id` | 32 random bytes naming the current ZK credential. It is bound into the leaf and the nullifier (§3.4, §11). |
-| `commitment` | The credential's inner commitment `Poseidon2(DOM_LEAF, secret)`, a canonical BN254 field element. The account inserts the leaf from it (§14.2). |
+| `mode` | A tagged variant. `guardian-only` is the one mode; the `zk-only` and `combined` modes of earlier revisions are refused (`DocCompilerError::DocParse`). |
+| `guardians`, `key-guardians`, `quorum` | At least one guardian in total. `guardians`: distinct `G...` or `C...` addresses; the account may not list itself (§15). `key-guardians`: distinct by `key`, so one key under two verifiers is one guardian and is refused. `1 ≤ quorum ≤ |guardians| + |key-guardians|`. Each list is omitted when empty, and a present list is non-empty (`DocParse` otherwise), so a document without key guardians keeps its canonical bytes and its `config_hash`. |
+| `key-guardian` | A guardian that is a key, not an account (D17). `verifier-name` and `verifier` name a verifier published in `perch/verifiers`, resolved exactly as for a named external signer ([`account-interface.md`](../account-interface.md), "By name"); the name is required. `key` is that verifier's canonical key data, byte for byte: the compiler refuses a key its verifier's `batch_canonicalize_key` would change (`KeyNotCanonicalizable`). For `perch-mldsa-verifier` it is `sha256` of the 1,952-byte ML-DSA-65 public key. A key guardian whose key is also an external signer's key in the same document, under any verifier, is refused (`DocInvalid`): as with distinct key guardians, one key under two verifiers is one key. |
 | `controller` | The adopted recovery controller, a `C...` address. |
 | `baseline` | Optional. The canonical hash of the baseline document compromise recovery restores (§3.5). Without it only lost-key recovery is available. |
 | `replaceable` | Non-empty, distinct ids of declared signers a recovery may replace. The compiled form keeps signer ids, not credential fingerprints, so rotating a key is not a reconfiguration (§3.2). Revocation fingerprints credentials separately (§8). |
 | `delay-ledgers`, `expiry-ledgers`, `max-cancels` | Non-zero. Timing is in ledgers (§4, §6.2); `max-cancels` is a lifetime count (§6.3 T6). |
 
-Hashes, `circuit-id`, `enrollment-id`, and `commitment` are written as 64
-lowercase hex characters. The doc compiler refuses a document that breaks
-these constraints (`DocCompilerError::DocParse` for an unknown field or a
-bad shape, `DocInvalid` for a bad value), and a rule scoped to the
-document's own adapter or pool (§15). A document does not know which
+Hashes are written as 64 lowercase hex characters. The doc compiler
+refuses a document that breaks these constraints
+(`DocCompilerError::DocParse` for an unknown field or a bad shape,
+`DocInvalid` for a bad value). A document does not know which
 account applies it, so only the controller refuses a self-listing account.
 The controller re-checks the timing terms and the quorum range in
 `rcv_sync` as well (`RecoveryError::InvalidConfiguration`), because any
-contract can call `rcv_sync` for itself.
+contract can call `rcv_sync` for itself, and that key guardians are
+distinct by key.
 
-The commitment is part of the document, so `config_hash` binds it. Through
-`config_hash`, so do the owner's signature on `doc_json`, every
-reconfiguration approval, and every attempt's derived target.
+A key guardian's `key` is public: it is in the applied document. The
+public key itself appears on chain only when the guardian first submits
+evidence. A key guardian is a commitment to a key, not a secret, so it
+needs no entropy requirement beyond the signature scheme's own.
 
-The account takes the commitment only from the compiled document, never
-from a call argument, so nobody who resubmits the same approvals with a
-stolen owner key, or who submits a recovery completion first, can
-substitute another. The commitment is public: it is in the applied
-document, and the pool's insertion event reveals the leaf. The secret must
-therefore be a uniformly random field element with at least 128 bits of
-entropy, because a guessable secret can be found offline.
+Through `config_hash` (§3.2), the owner's signature on `doc_json`, every
+reconfiguration approval, and every attempt's derived target bind the whole
+recovery member.
 
 The compiled form is `perch_recovery_interface::config::CompiledRecoveryConfig`.
 It is defined in the interface crate rather than the doc compiler, so the
@@ -210,10 +201,12 @@ returns it with the compiled configuration. Evidence providers compute it
 from the document they are shown.
 
 Configuration identity is therefore the reviewed text: profile, mode,
-guardians, quorum, adapter, circuit id, pool, enrollment id, commitment,
-controller, baseline hash, replaceable signer ids, and timing. Rotating a
-signer's key elsewhere in the document does not change it. Renaming a
-replaceable signer id does. [`formal-verification-impact.md`](formal-verification-impact.md)
+guardians, key guardians (verifier name and version, address, and key),
+quorum, controller, baseline hash, replaceable signer ids, and timing.
+Rotating a signer's key elsewhere in the document does not change it.
+Renaming a replaceable signer id does. A key guardian's key is
+configuration text: replacing it is a reconfiguration, unlike rotating a
+signer's key. [`formal-verification-impact.md`](formal-verification-impact.md)
 states what the Lean model proves about this preimage and the canonical
 recovery member.
 
@@ -253,56 +246,12 @@ Removing recovery and enrolling again, or enrolling a different guardian
 set, therefore bumps the epoch. Every attempt and every piece of evidence
 from before is dead, whether or not some other path left it in storage.
 
-### 3.4 Enrollment ids
+### 3.4 Enrollment ids (retired)
 
-An enrollment id names one ZK credential. Clients generate ids as 32 random
-bytes.
-
-**Ids are never reused.** The **account** keeps the append-only set of
-every enrollment id it has enrolled, and `apply_doc` refuses a
-configuration whose enrollment id differs from the current one and is in
-that set (`PerchAccountError::EnrollmentReused`). A retired or consumed
-credential's leaf can therefore never become valid again, including after a
-switch to a different controller, whose nullifier records start empty. At
-T1 the controller applies the same check to the enrollment a replacement
-set declares (`RecoveryError::EnrollmentIdReused`, §7.3 rule 4), and the
-pool refuses a second insertion for the same `(account, enrollment_id)`
-(`PoolError::EnrollmentIdTaken`, §14.2).
-
-**Unchanged, or a new id.** The ZK factor `(adapter, circuit-id, pool,
-enrollment-id, commitment)` either stays entirely unchanged across an
-`apply_doc` or carries a new `enrollment-id`
-(`config::zk_factor_transition_ok`). Adding or removing the factor is
-outside this rule. Both the account and the controller enforce it:
-
-- **The account**, in `apply_doc`, compares the compiled factor with the
-  factor of its applied document and refuses before calling any controller
-  or changing any rule (`PerchAccountError::ZkFactorChangedInPlace`). This
-  check holds across a switch between controllers.
-- **The controller**, in `rcv_sync`, compares the new factor with the factor
-  of the configuration it stores for the account, at enrollment and at
-  reconfiguration (`check_zk_wiring`), and refuses with
-  `RecoveryError::ZkFactorChangedInPlace`. At an enrollment it stores no
-  factor, so the comparison passes there. This check is what binds a
-  contract that is not a perch account and calls the shared controller's
-  `rcv_sync` for itself.
-
-The account inserts a leaf exactly when the enrollment id changes, into the
-configured pool, from the compiled document's commitment
-(`config::leaf_to_insert`, §14.2).
-
-**Wiring.** Whenever the ZK factor changes at enrollment or
-reconfiguration, `rcv_sync` refuses with `RecoveryError::ZkWiringMismatch`
-unless:
-
-- the adapter's `circuit_id()` equals `circuit-id`;
-- the adapter's `tree_depth()` equals the pool's `depth()`.
-
-Without these checks a factor could be enrolled that no proof can ever
-satisfy, which would permanently lock a `Protected` account's
-reconfiguration and upgrades. A completion's ZK rotation changes only the
-enrollment id and the commitment (§7.3 rule 4), so it keeps wiring that was
-already checked.
+An enrollment id named the ZK credential of the retired ZK modes. No
+recovery mode has one. The account no longer keeps a set of enrolled ids,
+and the codes that named its refusals (`PerchAccountError` 3 and 4) are
+never returned.
 
 ### 3.5 Baselines
 
@@ -345,13 +294,14 @@ points extend existing entries without changing their meaning:
 | Contract | State | Renewed by |
 | --- | --- | --- |
 | Controller | Configuration, published baseline, epoch, attempt-id counter, `invalidate_below`, cancellation count, the authorized attempt's id and record | `renew(account)` |
-| Controller | Spent nullifiers, one entry per `(account, nullifier)` (§11) | `renew_nullifier(account, nullifier)` |
 | Controller | Recorded change approvals, one entry per `(account, digest)` (§5) | Not renewed. A write extends the entry only far enough to cover its `valid_until`, after which the approval is stale anyway. |
-| Account | Instance storage: applied `doc_hash`, adopted controller, recovery-rule id, applied ZK factor, freeze mirror (§9), recovery generation, pending upgrade and request counter (§12), configuration revision (§15) | `renew(fingerprints, enrollment_ids)`; writes do not extend the instance |
-| Account | Applied document bytes and fingerprints; the revoked set and the enrolled-id set, one entry per fingerprint or id | The same `renew`, for the entries it names |
+| Account | Instance storage: applied `doc_hash`, adopted controller, recovery-rule id, freeze mirror (§9), recovery generation, pending upgrade and request counter (§12), configuration revision (§15) | `renew(fingerprints)`; writes do not extend the instance |
+| Account | Applied document bytes and fingerprints; the revoked set, one entry per fingerprint | The same `renew`, for the entries it names |
 | Account | Installed-rule records (§7.5) | Not by `renew`; extended when written |
-| Account (OZ storage) | Context-rule, signer, and policy entries | Not by `renew`. OZ extends an entry it reads to 30 days when fewer than 29 remain; nothing else extends them. |
-| Pool | Tree states, every root, every leaf, enrollment records, the current-tree pointer (§14) | `renew_tree`, `renew_root`, `renew_leaves`, `renew_enrollment` |
+
+An attempt record lists the key guardians counted on it, by key and
+domain; a change approval lists them beside its address guardians. Neither
+is a new entry.
 
 Collecting attempts may live in temporary storage with a TTL of at least
 their evidence window. Losing one to expiry is equivalent to its evidence
@@ -390,12 +340,12 @@ A caller never supplies one. The caller supplies only:
 
 - the evidence;
 - for `Reconfigure` and `Upgrade`, the subject and the `valid_until_ledger`
-  being approved (to `approve_change`/`submit_zk_change`, and again, as
+  being approved (to `approve_change`, and again, as
   `approval_valid_until`, to the `apply_doc` or `schedule_upgrade` that uses
   the approval). The consuming hook rebuilds the subject from the compiled
   configuration or the Wasm hash the account passes.
 
-Evidence providers read the exact statement to sign or prove from the
+Evidence providers read the exact statement to sign from the
 controller's `statement(account, attempt_id, domain)` and
 `change_statement(account, subject, valid_until)` views.
 
@@ -406,9 +356,25 @@ upgrades. Reserved hooks only read recorded approvals.
 
 This placement matters. A guardian's `__check_auth` sees the function its
 approval is collected in, and a guardian that is itself a perch account
-refuses every reserved name (§15; `cap-0071.md` C7). The ZK circuit binds the
-digest through the `statement_hash` public input (§13). In `Combined` mode
-both factors therefore approve the identical statement.
+refuses every reserved name (§15; `cap-0071.md` C7).
+
+**Key guardians** sign `digest(S)` (32 bytes) with their key. Anyone
+submits the signature: to `submit_key_guardian` for attempts, or to
+`approve_change_key` for reconfiguration and upgrades. The controller
+passes `(digest(S), key, sig_data)` to the key guardian's verifier
+(`verify`, the entry point an account calls for an external signer). The
+approval counts only when the verifier returns `true`; a `false` or a trap
+is `KeyEvidenceRejected`, and nothing is recorded. No Soroban auth entry is
+involved, so there is no nonce, and the statement's `valid_until_ledger` is
+the signature's only expiry.
+
+For `perch-mldsa-verifier` the FIPS 204 context is that verifier's fixed
+`nido-mldsa-v1`, the same context its account signatures use. The two uses
+are separated by their messages: an evidence signature is over
+`sha256("perch/recovery/statement" || …)`, an account signature over
+`sha256(sha256("perch/account/auth-addr-v1" || account || payload) || rule ids)`.
+In addition, a key guardian's key is never a signer's key in the same
+document (§3.1).
 
 **Freshness.** Evidence for statement `S` is accepted at ledger `L` only if
 `L ≤ S.valid_until_ledger` (`RecoveryStatement::check_fresh`). Who sets the
@@ -441,14 +407,14 @@ configuration, action, and subject. The places replay is stopped:
 
 | Statement | What stops replay |
 | --- | --- |
-| Lost-key/compromise approval | The attempt id (never reused), and each guardian counted at most once per attempt and domain |
-| ZK initiation | The attempt id; the nullifier is spent at completion (§11) |
-| Cancellation | The attempt id plus that attempt's statement digest; each factor counted once per attempt |
+| Lost-key/compromise approval | The attempt id (never reused), and each guardian, address or key, counted at most once per attempt and domain, whatever its signature bytes (a fresh randomized signature by a key already counted is refused) |
+| Cancellation | The attempt id plus that attempt's statement digest; each guardian counted once per attempt |
 | Reconfiguration | The epoch, which the applied change bumps |
 | Upgrade | The request id, consumed by execution or cancellation, and the epoch |
 
 Soroban auth-entry nonces stop the same signed entry from being submitted
-twice.
+twice. Key-guardian evidence has no nonce; resubmitting it is refused by the
+per-attempt, per-domain or per-digest count.
 
 ## 5. Evidence requirements
 
@@ -456,9 +422,7 @@ twice.
 
 | Mode | Satisfied when |
 | --- | --- |
-| `GuardianOnly` | At least `quorum` distinct enrolled guardians have authorized `digest(S)`. |
-| `ZkOnly` | The enrolled adapter accepted one proof for `S` with the enrolled binding, and that proof's nullifier is unspent (§11). |
-| `Combined` | Both of the above, for the same `S`. |
+| `GuardianOnly` | At least `quorum` distinct enrolled guardians have approved `digest(S)`: an address guardian by authorizing it, a key guardian by a signature over it that its verifier accepts. |
 
 | Transition | Owner authorization | Condition | Statement |
 | --- | --- | --- | --- |
@@ -475,36 +439,34 @@ twice.
 | Execute or cancel an upgrade | Required | — (approval checked at scheduling; staleness at execution) | — |
 
 Attempt evidence (initiation and cancellation) may accumulate across
-transactions. Each guardian calls the controller's evidence entry point with
-its own authorization, and a ZK proof is submitted on its own.
+transactions. Each address guardian calls the controller's evidence entry
+point with its own authorization; anyone submits a key guardian's
+signature.
 
 Reconfiguration and upgrade evidence is recorded before it is used:
-
-- `approve_change(account, subject, valid_until, guardian)` records one
-  guardian's approval. The controller builds the statement from its own
-  state and the given subject.
-- `submit_zk_change(account, subject, valid_until, evidence)` records a proof
-  the adapter verified. It does not spend the nullifier.
-
-Both refuse a subject that is not `Reconfigure` or `Upgrade`
-(`InvalidStatement`), a factor already recorded for that digest
+`approve_change(account, subject, valid_until, guardian)` records one
+guardian's approval. The controller builds the statement from its own
+state and the given subject. It refuses a subject that is not `Reconfigure`
+or `Upgrade` (`InvalidStatement`), a guardian already recorded for that
+digest
 (`AlreadyCounted`), and any submission while an attempt is authorized and
 live (`AttemptAuthorized`, §9).
+`approve_change_key(account, subject, valid_until, key, sig_data)` records
+one key guardian's approval in the same record, with `approve_change`'s
+refusals (`NotAGuardian` when no enrolled key guardian has `key`) plus
+`KeyEvidenceRejected`.
 
 Records are keyed by the statement digest, so they die with the epoch or
 the freshness bound. The consuming `rcv_sync` or `rcv_upgrade` rebuilds the
 digest from the change being applied and the account's
 `approval_valid_until`, then counts the recorded approvals. Only distinct,
 enrolled guardians are counted. Records that do not satisfy the condition
-are refused with `RecoveryError::ConditionNotMet`.
+are refused with `RecoveryError::ConditionNotMet`. Address and key
+guardians count together toward the one `quorum`.
 
-This keeps the cost of proof verification (`budgets.md`) out of the
-transaction that compiles and installs a document, whose own worst case the
-document caps are sized for (§7.5).
-
-Guardian-only recovery requires no ZK machinery: a `GuardianOnly`
-configuration has no adapter, pool, or enrollment id, and no path consults
-one.
+This keeps the cost of collecting evidence out of the transaction that
+compiles and installs a document, whose own worst case the document caps
+are sized for (§7.5).
 
 ## 6. State machine
 
@@ -587,23 +549,20 @@ Refuses if any of the following hold:
 
 - the account is not enrolled (`NotEnrolled`);
 - an attempt is authorized and live (`AttemptAuthorized`);
-- the replacement set does not encode canonically, or carries a ZK
-  enrollment when the mode has no ZK factor or none when it has one
-  (`InvalidReplacements`);
+- the replacement set does not encode canonically (`statement.md`,
+  "Replacement set"; `InvalidReplacements`);
 - for compromise: no baseline is enrolled (`NoBaseline`) or its content is
   unpublished (`BaselineNotPublished`);
-- `derive_target` refuses the replacement set (§7.3 rules 1–3, 5, 6, or
-  rule 4's commitment check). The controller reports every `derive_target`
-  refusal as `InvalidReplacements`;
-- the ZK enrollment id was enrolled by the account before, per the
-  account's `is_enrolled_id` (§7.3 rule 4; `EnrollmentIdReused`);
+- `derive_target` refuses the replacement set (§7.3 rules 1–6). The
+  controller reports every `derive_target` refusal as
+  `InvalidReplacements`;
 - a credential in the target, or a replacement credential, is revoked, per
   the account's `is_revoked` (rule 7; `CredentialRevoked`);
 - a replaced source credential still appears in the target (rule 8;
   `ReplacedCredentialRetained`).
 
-The checks against the account's history (enrolled ids, revoked set) are
-the controller's. `derive_target` writes no storage and sees only the
+The check against the account's history (its revoked set) is the
+controller's. `derive_target` writes no storage and sees only the
 documents, the action, and the replacement set (plus the verifiers it calls
 to canonicalize keys). T1 is an external entry point, so the controller may
 read the account's views there (D16).
@@ -613,8 +572,8 @@ Otherwise:
 1. Assigns `attempt_id` from the per-account counter (never reused).
 2. Records `epoch`, `created_at = L`, `evidence_deadline`, `cancel_until`,
    the source identity, the derived target's two digests, the target
-   configuration hash (§10, which fixes the ZK enrollment the completion
-   installs), the replacement-set hash, and the credentials occupying the
+   configuration hash (§10), the replacement-set hash, and the credentials
+   occupying the
    replaced signer slots in the source (the completion revokes them, §8). The target
    digests both come from the one `derive_target` call:
    - `target_doc_hash`: the target's document identity, as the compiler
@@ -637,7 +596,6 @@ guardian)`, where `domain` is `Initiate` or `Cancel`. Requires `guardian`'s
 `require_auth_for_args((digest,))` for the attempt's statement in that
 domain. Refuses if any of the following hold:
 
-- the mode has no guardian factor (`ModeHasNoGuardians`);
 - `guardian` is not enrolled (`NotAGuardian`);
 - the attempt is not live (`AttemptNotLive`, `NoSuchAttempt`);
 - for `Initiate`, the attempt is not collecting (`AttemptNotCollecting`);
@@ -646,16 +604,20 @@ domain. Refuses if any of the following hold:
 
 Records the approval, then attempts promotion (T4) or cancellation (T6).
 
-**T3 ZK evidence** — `submit_zk(account, attempt_id, domain, evidence)`.
-Permissionless. Same refusals as T2 for the ZK factor (`ModeHasNoZk` in
-place of the guardian checks; `AlreadyCounted` once a proof counted in that
-domain). Then:
+**T2k Key-guardian evidence** — `submit_key_guardian(account, attempt_id,
+domain, key, sig_data)`. Permissionless: the signature is the evidence.
+Refuses as T2 does (`NotAGuardian` when no enrolled key guardian has
+`key`; `AttemptNotLive`, `NoSuchAttempt`; `AttemptNotCollecting` for
+`Initiate`; `AlreadyCounted` once `key` counted in this domain;
+`EvidenceExpired`). Then the key guardian's verifier must accept
+`sig_data` as `key`'s signature over the attempt's statement digest in that
+domain (`KeyEvidenceRejected`). Records `key`, then attempts T4 or T6. The
+condition T4 and T6 check counts the address guardians and the key
+guardians recorded in the domain together.
 
-1. The adapter must accept the evidence for the statement and the enrolled
-   binding (`ZkEvidenceRejected` otherwise).
-2. The nullifier must be unspent (§11; `NullifierSpent`).
-3. Records the factor (for `Initiate`, with its nullifier), then attempts T4
-   or T6.
+**T3 ZK evidence (retired)** — the retired ZK modes' `submit_zk`. The
+controller has no such entry point; T3 keeps its number so that citations
+of T4–T7 stay valid.
 
 **T4 Promote** — internal, after any initiation evidence. If the condition
 is satisfied for a live collecting attempt `A`:
@@ -677,8 +639,12 @@ Promotion refuses while another attempt is authorized and live
 (`AttemptAuthorized`).
 
 **T5 Complete** — `apply_doc(target_bytes, …)` selecting the zero-signer
-recovery rule. OZ defers the whole check to the rule's one policy
-(`cap-0071.md` C5), the controller's `enforce`, which requires all of:
+recovery rule. The account's `__check_auth` checks the payload as OZ's
+`do_check_auth` did for a zero-signer rule (the recovery rule's id, not
+expired, scoped to this account, no signers) and hands each context to the
+controller's `rcv_complete`, whose `account.require_auth()` passes by invoker
+authorization (`cap-0071.md` C5). `rcv_complete` is the whole check and
+requires all of:
 
 - no signers were authenticated, and the rule has the recovery rule's shape
   (`MalformedContextRule`);
@@ -688,9 +654,9 @@ recovery rule. OZ defers the whole check to the rule's one policy
   timelock ends);
 - `sha256(target_bytes) = A.target_bytes_hash` (`WrongTarget`).
 
-`enforce` binds the exact bytes of the context it authorizes: for that
+`rcv_complete` binds the exact bytes of the context it authorizes: for that
 context a different document is refused, and so is a non-canonical spelling of
-the target (same identity, other bytes). `enforce` then writes a completion
+the target (same identity, other bytes). `rcv_complete` then writes a completion
 marker `(attempt_id, A.target_doc_hash, L)` in temporary storage.
 
 The marker records only the canonical **identity** of the target, not the
@@ -702,7 +668,7 @@ current ledger, and its attempt is still the authorized one. It does **not**
 re-check the consuming invocation's input bytes against `A.target_bytes_hash`.
 Otherwise it classifies the call as an ordinary change (§10).
 
-`enforce` runs for every context in an authorization tree, including a
+`rcv_complete` runs for every context in an authorization tree, including a
 sub-invocation that never executes, so a marker can be left behind. Because
 consumption is by identity, within the same ledger and authorized window an
 `apply_doc` under ordinary owner authorization that carries a differently
@@ -718,7 +684,7 @@ to equal `A.target_bytes_hash`) is tracked in
 account↔controller ABI change, so it reaches only newly-built accounts.
 
 Application therefore binds the identity, not the exact input bytes. If the two
-digests ever disagreed (a faulty compiler), the only bytes `enforce` accepts
+digests ever disagreed (a faulty compiler), the only bytes `rcv_complete` accepts
 would compile to another identity. Then `rcv_sync` would refuse the apply as an
 ordinary change during the authorized window (`AttemptAuthorized`), nothing
 would be applied, and the attempt could only be cancelled or expire.
@@ -726,11 +692,10 @@ would be applied, and the attempt could only be cancelled or expire.
 On a completion the account applies its own completion effects (§10),
 including clearing its freeze mirror. Every write belongs to the same
 invocation, so a failure
-anywhere (compile, revocation check, anti-brick, pool insertion) reverts all
-of it, including the consumption. Completion is permissionless once its
-evidence and timelock are satisfied. Nobody can change what it installs,
-because the target, the new credentials, and the new ZK commitment are all
-fixed by `A`.
+anywhere (compile, revocation check, anti-brick) reverts all of it,
+including the consumption. Completion is permissionless once its evidence
+and timelock are satisfied. Nobody can change what it installs, because the
+target and the new credentials are both fixed by `A`.
 
 **T6 Cancel by evidence** — when the cancellation condition is satisfied for
 a live attempt `A`:
@@ -830,15 +795,10 @@ policy changes are blocked (§9).
 ### 7.3 Replacement rules
 
 The replacement set (`credential::ReplacementSet`) lists
-`(signer_id, credential)` pairs in strictly ascending id order. When the mode
-has a ZK factor it also carries exactly one `ZkEnrollment { id,
-commitment }`; otherwise it carries none. T1 refuses unless every rule
-below holds:
+`(signer_id, credential)` pairs in strictly ascending id order. T1 refuses
+unless every rule below holds:
 
-- `derive_target` checks rules 1–3, 5, 6, and the commitment half of
-  rule 4.
-- The controller checks the enrollment-id half of rule 4 against the
-  account's `is_enrolled_id`.
+- `derive_target` checks rules 1–6.
 - The controller checks rule 7 against the account's `is_revoked`, and
   rule 8 itself.
 
@@ -858,11 +818,8 @@ below holds:
    `ReplacementSet::encode` accepts an empty set, because compromise needs
    one. The interface's `StatementError::EmptyReplacements` is therefore
    reserved and never produced.
-4. A ZK enrollment's commitment is a canonical field element (compiler),
-   and its id is not in the account's set of enrolled ids (§3.4;
-   controller, via `is_enrolled_id`). The target's
-   `recovery.mode.enrollment-id` and `commitment` become the new values.
-   Nothing else in the recovery section changes.
+4. The target's `recovery` member is the current document's, unchanged
+   (§7.2). The retired ZK modes rotated their credential here.
 5. Nothing else changes: rules, other signers, network, version.
 6. The target passes full document validation (which rejects duplicate key
    material), the document caps (§7.5), the anti-brick check, and network
@@ -893,22 +850,18 @@ declared replacements. The replacements are what every guardian and prover
 approved, because `replacements_hash` and `target_doc_hash` are in the
 statement. Every replaced credential leaves the account and is revoked,
 and revoked credentials do not return. The recovery section is
-unchanged except for the declared ZK rotation.
+unchanged.
 
 **Not enforced on-chain, and who owns it:**
 
 - *That the replacement credentials belong to the person recovering.*
-  Guardians own this, by out-of-band identity checks before signing. ZK
-  provers own it implicitly: whoever holds the secret chooses.
+  Guardians own this, by out-of-band identity checks before signing.
 - *That a lost-key source is benign.* Lost-key keeps everything in the
   current document, including anything an attacker added. An owner who
   suspects compromise uses compromise recovery.
 - *That a baseline was once the account's real document.* The enroller and,
   under `Protected`, the condition-holders who approved the configuration
   naming it own this.
-- *That a circuit proves what this spec says.* The adapter's author and its
-  reviewers own this (§13). The controller checks only the adapter's
-  verdict.
 
 ### 7.5 Bounded completion cost
 
@@ -921,49 +874,27 @@ target's rules to the installed ones **by slot: the recovery rule by its
 role; a document rule by its name and compiled scope (context type)**:
 
 - A slot whose compiled rule is identical is left untouched. "Compiled
-  rule" means scope, signers as resolved credentials, `valid_until`, and
-  every attached policy with its install parameters, which carry the
-  rule's `rule_hash` (§3.2). Equal `rule_hash` alone is not enough: rotating
-  a signer's key leaves the rule text unchanged but changes its compiled
-  signers.
-- A slot that differs is reconciled whichever of two ways a deterministic
-  cost model prices lower, the in-place edit on a tie:
-  - (a) **edited in place** under its existing rule id:
-    - a changed `valid_until` is updated;
-    - signers and policies present in both are kept;
-    - the signer set changes in one `reconcile_signers` call, which checks
-      the final set as a whole and keeps retained signers' registry ids;
-    - when the target has signers, the swap runs first and then the
-      policies, removals first, so their count never exceeds OZ's
-      per-rule limit; when it has none, the policies change first and the
-      signers go last, so the rule is never empty;
-    - a policy whose install parameters change counts as removed and
-      re-added.
-  - or (b) **replaced whole** under a new rule id: the rule is removed and
-    the target rule added.
-
-  The model prices the exact OZ operation sequence each way would run, from
-  the diff and the signer and policy registry reference counts at that point.
-  Every OZ mutation runs through its `_no_events` variant (the account emits
-  one `DocApplied` per apply instead), so the price is the ledger entries
-  each operation writes. An in-place edit costs one rule write for the
-  signer swap plus each changed signer's and policy's entries; a
-  replacement costs a rule removal and addition plus deregistering,
-  re-registering, and reinstalling everything the rule keeps.
-- Replacement is the only way when no in-place order keeps the rule
-  non-empty within OZ's per-rule limits (`MAX_SIGNERS` 15, `MAX_POLICIES`
-  5): neither side has signers, nothing survives, and the new policies
-  cannot be added first. Example: the recovery rule, which has no signers,
-  when its only policy's parameters change. Adding first is impossible (one
-  policy per address) and removing first would empty it. A changed scope
-  is a different slot (removed and added).
+  rule" means scope, signers as resolved credentials in document order,
+  `valid_until`, and every attached policy with its install parameters,
+  which carry the rule's `rule_hash` (§3.2). Equal `rule_hash` alone is not
+  enough: rotating a signer's key leaves the rule text unchanged but
+  changes its compiled signers.
+- A slot that differs is **edited in place** under its existing rule id: the
+  account rewrites that rule's record (`rules.rs`). It keeps the id, and
+  with it the rule's spending record when its cap is unchanged. The one
+  exception is the recovery rule when its controller stays and its
+  configuration changes: it is installed again under a new id, the id
+  OpenZeppelin's context-rule registry gave the same documents, so the ids
+  wallets select are unchanged. Either way the rule is checked against
+  OpenZeppelin's install-time limits (`MAX_SIGNERS` 15, `MAX_POLICIES` 5, at
+  least one signer or policy), which a compiled document always meets. A
+  changed scope is a different slot (removed and added).
 - An installed rule whose slot the target lacks is removed, before
   anything is added; a target rule whose slot is not installed is added.
 - A document rule whose `not-after-ledger` has already passed at the
   applying ledger is **dropped** rather than installed: its lowered
-  `valid_until` is below the current sequence, so it authorizes nothing and
-  OZ's `add_context_rule` would refuse it (`PastValidUntil`). Dropping it
-  instead of trapping is what keeps "a document that compiles also installs"
+  `valid_until` is below the current sequence, so it authorizes nothing.
+  Dropping it instead of trapping is what keeps "a document that compiles also installs"
   true for time-bounded rules, and keeps a recovery target installable when
   one of its bounded rules (a session or CI key) expires between the
   baseline's publish and the completion: the completion installs the
@@ -983,23 +914,20 @@ The installed rule set that results has the same normalized structure and
 installation parameters as a full replace; its authorization matches a full
 replace except for retained runtime policy state (a kept spending-limit window,
 see [`implementation.md`](implementation.md)) and expiry-sensitive behavior. A
-full replace takes replacement for every rule and deregisters and
-re-registers every signer and policy, so taking the cheaper way per rule
-means no apply writes more ledger entries than a full replace. Writes are
-not the only limit: the in-place path can cost more instructions than a
-replacement, so the document caps are sized with flows that force each
-path (`budgets.md`). The account keeps one record per installed rule (id,
+full replace rewrites every rule's record, so touching only the rules that
+differ means no apply writes more than a full replace. The document caps are
+sized with flows that change every rule (`budgets.md`). The account keeps one
+record per installed rule (id,
 slot, valid_until, signers, and each policy with a digest of its install
 parameters), bounded by the rule cap plus the recovery rule. It never scans
 historical rule ids, which grow without bound with every past apply.
 
-**Policy state.** A replaced rule gets a new id and its policies are
-reinstalled, which resets their state (a spending limit's window). So does
-a policy reinstalled because its parameters changed. An in-place edit keeps
-the id and the kept policies' state. A completion is an `apply_doc` like any
-other: a recovery that replaces a rule, or changes its spending limit's
-parameters, gives that rule a fresh window, which under compromise recovery
-includes retained baseline signers. A spending window that persists across
+**Spending state.** A rule removed and added (a changed scope) gets a new
+id and a fresh spending record, and so does a rule that keeps its id under
+another cap (`gate::drop_records`). An in-place edit that keeps the cap keeps
+the record. A completion is an `apply_doc` like any other: a recovery that
+replaces a rule, or changes its cap, gives that rule a fresh window, which
+under compromise recovery includes retained baseline signers. A spending window that persists across
 a replacement is not supported
 ([`DEFERRED.md`](../DEFERRED.md#persistent-spending-budgets-across-replacements)).
 
@@ -1078,8 +1006,10 @@ Two rules bound that cost:
   with and without its credential-id suffix), which would otherwise read as an
   independent co-signer. The credential-id a wallet needs to select a passkey
   is client-side metadata; it is not part of the on-chain key.
-- A spent ZK credential stays dead through its nullifier (§11), and its
-  enrollment id can never be enrolled again (§3.4).
+
+Key guardians are not credentials of the account. They are not
+fingerprinted, a completion does not revoke them, and they leave only by
+reconfiguration.
 
 ## 9. Activity and policy restrictions
 
@@ -1115,7 +1045,7 @@ adopted (`PerchAccountError::RecoveryNotEnrolled`). It emits
 
 While the mirror is set, `__check_auth` refuses every context except a
 single `apply_doc` context on the account itself that selects the recovery
-rule, which the controller's `enforce` then validates (T5). The refusal is
+rule, which the controller's `rcv_complete` then validates (T5). The refusal is
 `PerchAuthError::AccountFrozen`.
 
 A cross-contract read of the controller from `__check_auth` would not work.
@@ -1183,18 +1113,18 @@ account itself (`CallContract(account)`), with no signers, and with one
 policy, the adopted controller, installed with the configuration's
 `config_hash` as its parameter. It is matched by role, never by name, so a
 document rule that happens to be named `recovery` is a different rule. A
-new `config_hash` (a reconfiguration, or a ZK-rotating completion) or a new
-controller changes its policy, so the rule is replaced (§7.5); removal
+new `config_hash` (a reconfiguration) or a new controller changes its
+policy, so the rule is replaced (§7.5); removal
 removes it.
 
 `rcv_sync` classifies the call exactly one way:
 
 | Case | Recognised by | Authorization | Effects |
 | --- | --- | --- | --- |
-| Completion | A completing marker from this invocation's `enforce` (T5) whose target identity equals the `doc_hash` argument (the identity of the document the account compiled) | Already established by the attempt | The compiled configuration must name this controller and its hash must equal the attempt's target configuration hash (unchanged, or ZK-rotated as declared); otherwise `WrongTarget`. Consumes the marker, marks the attempt `Completed`, spends its nullifier, stores the target configuration, and bumps the epoch. Returns `Completed(Completion { attempt_id, replaced })`, where `replaced` holds the attempt's recorded source credentials. The account inserts the new leaf from the compiled target's ZK factor (§14.2), records the new enrollment id as used, revokes `replaced` together with every credential the completion removed from its current document (§8), clears any pending upgrade, and clears its freeze mirror. |
+| Completion | A completing marker from this invocation's `rcv_complete` (T5) whose target identity equals the `doc_hash` argument (the identity of the document the account compiled) | Already established by the attempt | The compiled configuration must name this controller and its hash must equal the attempt's target configuration hash, which is the current one; otherwise `WrongTarget`. Consumes the marker, marks the attempt `Completed`, stores the target configuration, and bumps the epoch. Returns `Completed(Completion { attempt_id, replaced })`, where `replaced` holds the attempt's recorded source credentials. The account revokes `replaced` together with every credential the completion removed from its current document (§8), clears any pending upgrade, and clears its freeze mirror. |
 | No change | `config_hash` and controller unchanged, and not a completion | Owner authorization (already required by `apply_doc`) | Refuses if an attempt is authorized and live (§9); otherwise nothing. |
-| Enroll | No configuration stored | Owner authorization | Refuses unless the configuration names this controller (`InvalidConfiguration`) and passes §3.1's re-checks and §3.4's wiring check. Stores the configuration and bumps the epoch. The account records the enrollment id as used. |
-| Reconfigure | `config_hash` differs, controller unchanged | `Loss`: owner. `Protected`: owner plus the stored configuration's condition over `Reconfigure(Set(new))`, from recorded approvals (§5) | Refuses during an authorized window, and unless the new configuration passes §3.1's re-checks and §3.4. Stores the new configuration, bumps the epoch, and invalidates every attempt. |
+| Enroll | No configuration stored | Owner authorization | Refuses unless the configuration names this controller (`InvalidConfiguration`) and passes §3.1's re-checks. Stores the configuration and bumps the epoch. |
+| Reconfigure | `config_hash` differs, controller unchanged | `Loss`: owner. `Protected`: owner plus the stored configuration's condition over `Reconfigure(Set(new))`, from recorded approvals (§5) | Refuses during an authorized window, and unless the new configuration passes §3.1's re-checks. Stores the new configuration, bumps the epoch, and invalidates every attempt. |
 | Remove or switch away | No recovery section, or a different controller | Same as reconfigure, with `Reconfigure(Remove)` or `Reconfigure(Set(new))` evaluated by the **current** controller | Clears this controller's configuration for the account and bumps its epoch. When switching, the account then calls the new controller's `rcv_sync`, which treats the call as an enrollment. |
 
 Consequences:
@@ -1202,67 +1132,20 @@ Consequences:
 - **Key rotation is not reconfiguration.** Rotating a replaceable
   signer's key leaves the recovery text, and therefore `config_hash`,
   unchanged.
-- **A completion is never routed through reconfiguration checks.** A ZK
-  rotation that is part of a completion is allowed precisely because the
-  attempt declared it.
+- **A completion is never routed through reconfiguration checks.** It
+  carries the current recovery section unchanged (§7.3 rule 4), so its
+  configuration hash is the stored one.
 - **Omitting the recovery section is removal.** It is gated like any
   removal. A completion's derived target always carries the recovery
   section, so a completion is never mistaken for a removal.
 - **The controller's state follows the document.** Removal clears it,
   and every change bumps the epoch.
 
-## 11. Nullifiers
+## 11. Nullifiers (retired)
 
-`nullifier = Poseidon2(DOM_NULLIFIER, account_hi, account_lo, enrollment_hi,
-enrollment_lo, secret)`. It is one value per enrolled credential, the same
-for every action, and it binds the account and the enrollment id: only that
-`(account, enrollment)` owns it. The controller records spent nullifiers,
-keyed by `(account, nullifier)`:
-
-```text
-unspent (absent) ──completion of an attempt of X that used it──▶ Spent{X}   (permanent)
-```
-
-| Event | Rule |
-| --- | --- |
-| Canonicality | The adapter refuses a nullifier or root `≥ r`; otherwise `n` and `n + r` would verify as one credential while the controller stored them as two. |
-| Any ZK proof (initiation, cancellation, reconfiguration, upgrade) | Requires the nullifier unspent for this account (`NullifierSpent`). Never changes the record. |
-| Completion of attempt `A` of account `X` that used ZK evidence | Requires `A`'s recorded nullifier unspent; marks it `Spent{X}` in the same invocation. |
-| Anything else | No transition. Nothing un-spends a nullifier, and no operation releases one, so no operation can release another account's or attempt's claim. |
-
-**Spent records are per account.** Any contract can enroll itself at the
-shared controller with an adapter of its choosing. A controller-wide record
-would let such a contract mark a victim's nullifier spent (a nullifier is
-public once a proof uses it) and so block every later proof by the victim.
-The controller's `nullifier_spent(account, nullifier)` view reads the
-record.
-
-**Accepting a proof reserves nothing.** Several live attempts may carry the
-same unspent nullifier. This is safe:
-
-- A proof is bound to its attempt by the statement, so it cannot be reused
-  for another attempt.
-- Two attempts carrying the same credential cannot both complete: the first
-  authorization invalidates the other, and completion bumps the epoch.
-
-Because nothing is reserved, a holder of a stolen secret cannot tie the
-credential up in junk attempts: under `Combined` the owner's attempt can
-still collect its ZK factor, and under `ZkOnly` the same credential can
-still cancel.
-
-**Spending consumes the credential.** A ZK-evidenced completion spends the
-enrolled credential's nullifier and installs the fresh enrollment its
-replacement set declared (§7.3). The account always leaves recovery with a
-working ZK factor that the recovering party holds. A `Protected` account is
-never left with a dead factor that would make it impossible to reconfigure
-or upgrade.
-
-This liveness holds only when the recovering party correctly generated and
-retained the new secret. The replacement set declares the fresh enrollment's
-commitment, but the statement proves possession of the *old* secret, not of
-the replacement; the protocol does not check knowledge of the replacement
-secret. A party that completes with a replacement commitment whose secret it
-did not keep installs a ZK factor it cannot later prove.
+A nullifier was the one-time value a ZK proof of the retired ZK modes
+carried. No recovery mode has one, and the controller keeps no nullifier
+records.
 
 ## 12. Account upgrades
 
@@ -1353,167 +1236,23 @@ set, the recovery generation, and the recovery wiring. Whether new code
 honours them cannot be enforced from the old code. That is why `Protected`
 requires the condition to approve the exact Wasm.
 
-## 13. ZK adapter boundary
+## 13. ZK adapter boundary (retired)
 
-### 13.1 Adapter boundary
+Earlier revisions let a configuration name a ZK adapter (embedding an
+UltraHonk verifier) and a circuit, and accept a proof as recovery evidence,
+alone (`zk-only`) or with a guardian quorum (`combined`). This revision
+retires both modes: the doc compiler refuses them (§3.1), the controller
+has no ZK entry point, and the account calls no adapter. The ZK crates
+and circuits are removed from the source. The deployed ZK adapter and pool,
+built from the tags `perch-zk-adapter-v0.2.1` and `perch-zk-pool-v0.2.1`,
+are not part of this specification.
 
-To check a proof, the controller calls one ZK contract, the adapter its
-stored configuration names, with three values (it calls the pool directly
-only for `depth()`, §3.4):
+## 14. Membership pool (retired)
 
-- the structured `RecoveryStatement` it built (§4), never a bare digest;
-- the `ZkBinding { pool, enrollment_id, circuit_id }`, built from its
-  stored configuration only;
-- the submitted `ZkEvidence { tree_id, root, nullifier, proof }`.
-
-The adapter derives the account and the statement digest from the one
-statement, so it cannot be handed an inconsistent pair. The circuit binds
-`statement_hash = P2(DOM_AUTH, account, enrollment, digest)` (§13.3), and
-every other statement field (network, controller, action, configuration
-through `config_hash`, subject, timing) enters through the digest. The
-proof therefore binds the full configuration, the action, and ledger
-timing, and the statement encoding can change without a new circuit.
-
-The adapter returns `Ok` or a `ZkAdapterError`, which the controller
-reports as `RecoveryError::ZkEvidenceRejected`. The adapter stores nothing.
-Its one ledger effect is through the pool: a matched `is_known_root`
-extends that root entry's TTL (§14.3). The controller alone checks
-freshness (§4) and owns all nullifier state (§11).
-
-### 13.2 Interfaces (`perch_recovery_interface::zk`)
-
-- `ZkAdapterInterface::verify(statement, binding, evidence) -> Result<(),
-  ZkAdapterError>`, `circuit_id()`, and `tree_depth()`. The release adapter
-  (`perch-zk-adapter`) is stateless and constructorless, and compiles in its
-  verifier and verification key. It runs these checks in order and returns
-  the first failure:
-  1. `binding.circuit_id` is its own, `sha256` of its VK (`CircuitMismatch`);
-  2. the statement projects onto circuit fields: its account and
-     controller are contracts (`InvalidStatement`);
-  3. root and nullifier are canonical field elements (`NonCanonicalField`);
-  4. the proof is exactly `PROOF_BYTES` (16 224) long, the size of a
-     zero-knowledge UltraHonk proof; a non-ZK proof is refused by length
-     (`MalformedProof`);
-  5. `pool.is_known_root(tree_id, root)` on `binding.pool` (`UnknownRoot`,
-     or `PoolUnavailable` if the call fails);
-  6. `verify_proof(public_inputs(root, nullifier, statement_hash), proof)`
-     (`ProofRejected`, or `VerifierUnavailable` if the embedded key does
-     not parse).
-
-  `verify` does not compare depths. The controller compares the adapter's
-  `tree_depth()` with the pool's `depth()` when it enrolls a factor (§3.4).
-- `ProofVerifierInterface::verify_proof(public_inputs, proof) -> Result<(),
-  ProofVerifierError>`: the raw, VK-baked verifier. The release adapter
-  exposes it as its own entry point; there is no separate verifier
-  contract. The verifier is NethermindEth's UltraHonk verifier plus perch's
-  zero-knowledge flavor (`UltraKeccakZKFlavor`, keccak oracle), vendored at
-  `vendor/ultrahonk-soroban-verifier`; [`docs/zk/`](../zk/README.md)
-  describes it and the provenance of each part.
-- `MembershipPoolInterface::is_known_root(tree_id, root)`, `depth()`, and
-  `rcv_insert(account, enrollment_id, commitment)` (§14).
-
-### 13.3 Circuit
-
-```text
-public:  root, nullifier, statement_hash
-private: secret, account_hi, account_lo, enrollment_hi, enrollment_lo,
-         digest_hi, digest_lo, leaf_index, siblings[D]
-
-inner = P2(DOM_LEAF, secret)
-leaf  = P2(DOM_BIND, account_hi, account_lo, enrollment_hi, enrollment_lo, inner)
-assert merkle_root(leaf, leaf_index, siblings) == root         // leaf_index decomposed to D little-endian bits in-circuit (range-checks it to [0, 2^D)); interior P2(l, r)
-assert P2(DOM_NULLIFIER, account_hi, account_lo, enrollment_hi, enrollment_lo, secret) == nullifier
-assert P2(DOM_AUTH, account_hi, account_lo, enrollment_hi, enrollment_lo, digest_hi, digest_lo) == statement_hash
-```
-
-- `P2` is Noir's `Poseidon2::hash` (noir-lang/poseidon v0.2.0), matching
-  `soroban-poseidon`'s host Poseidon2. Interior Merkle nodes are untagged
-  `P2(l, r)`.
-- The `hi`/`lo` values are the 16-byte big-endian halves of 32-byte values
-  (`split_hi_lo`). Collision resistance of `P2` makes range checks
-  unnecessary: the adapter computes `statement_hash` from in-range halves.
-- The domain tags are `BE(sha256(label)) mod r` for labels
-  `perch/recovery/zk/v2/{leaf,bind,nullifier,auth}`. The `v2` labels keep
-  these tags distinct from the `v1` tags of Nido's earlier recovery
-  circuit, so no `v1` proof, leaf, or nullifier can be reinterpreted under
-  this circuit.
-- Depth `D` is 32 in the release build. A depth-24 build of the circuit,
-  adapter, and pool is the fallback `budgets.md`'s depth rule names.
-- `circuit_id = sha256(vk)`. The VK is compiled into the adapter
-  (`crates/perch-zk-adapter/vk/`), and `circuits/manifest.json` pins its
-  hash with the circuit's sources and artifacts.
-
-## 14. Membership pool
-
-### 14.1 Shape
-
-- One constructorless, immutable pool per version. It has no admin, no
-  factory authority, and no upgrade entry point. Depth `D` is a build
-  constant.
-- Trees are numbered `tree_id: u32` from 0. Leaf indices and counts are
-  `u64`, because a depth-32 tree's capacity of `2^32` does not fit in `u32`.
-- `is_known_root(tree_id, root)` accepts every root tree `tree_id` has ever
-  had, and refuses anything else, including roots of other pools. The pool
-  keeps a root → tree entry per insertion, paid for by the inserter. Trees
-  are append-only, so a historical root is as sound as the latest one. An
-  empty tree's root is never accepted, because no leaf could be proven
-  under it.
-
-  A recent-roots window would be a denial of service: anyone can insert
-  leaves bound to their own address, so an attacker who inserted faster
-  than a victim could prove would push the victim's root out of the window.
-  Under `Protected` `ZkOnly`, that would block the owner's ZK cancellation
-  while a thief's attempt ran out its delay.
-- `depth()` reports `D`; the controller checks it against the adapter's
-  `tree_depth()` at enrollment (§3.4).
-
-### 14.2 Insertion
-
-`rcv_insert(account, enrollment_id, commitment)` is invoker-only (§15). The
-account calls it from `apply_doc` when the compiled configuration names a
-new enrollment id (at enrollment, at a ZK reconfiguration, and at a
-ZK-rotating completion), passing the compiled document's enrollment id and
-commitment, never a call argument. The pool:
-
-1. Refuses an account that is not a contract (`AccountNotContract`) and a
-   non-canonical commitment (`NonCanonicalCommitment`).
-2. Refuses an `(account, enrollment_id)` pair it has already inserted
-   (`EnrollmentIdTaken`).
-3. Computes `leaf = P2(DOM_BIND, account split, enrollment split,
-   commitment)` itself; a caller never supplies a wrapped leaf.
-4. Appends it to the active tree, records the new root, the leaf, and the
-   enrollment's position, and emits `LeafInserted { account, tree_id,
-   enrollment_id, index, leaf, root }`.
-
-`rcv_insert` returns nothing (`zk::MembershipPoolInterface`). A refusal
-fails the call, and with it the `apply_doc`. Clients read a leaf's position
-from the pool's `enrollment(account, enrollment_id)` view or the event. When
-an insertion fills the active tree, the same call seals it and makes
-`tree_id + 1` the active tree. A full tree never blocks enrollment.
-
-Insertion failure (for example, the account is out of fee budget) reverts
-the whole `apply_doc`, so no configuration ever names an enrollment whose
-leaf is absent.
-
-### 14.3 Earlier trees and witnesses
-
-- A sealed tree never changes. Its witnesses can be computed once and cached
-  by the client.
-- Tree states, roots, leaves, and enrollment records are persistent,
-  renewable (`renew_tree`, `renew_root`, `renew_leaves`,
-  `renew_enrollment`), and restorable after archival. A matched
-  `is_known_root` also extends that root's entry. A prover whose root entry
-  has been archived restores it, or proves against a newer root.
-- Every leaf is stored, so any witness can be rebuilt from the pool's
-  storage alone (`leaves(tree_id, start, count)`, at most 64 per call),
-  without depending on RPC event retention. `LeafInserted` events carry the
-  same data for indexers. Clients should keep their own leaf's position.
-- A proof against a root the pool never had is refused as `UnknownRoot`
-  (a wrong witness). The fix is a correct witness and a new proof. Nothing
-  about the account changes.
-
-Enrollment is public: the event names the account. Concealing enrollment is
-out of scope.
+The membership pool held the ZK credentials' leaves. No recovery mode
+inserts into or reads a pool. `rcv_insert`, the pool's account-bound
+insertion, stays a reserved name (§15), because deployed pools still accept
+an insertion the account authorizes.
 
 ## 15. Invoker-only hooks and other authorization paths
 
@@ -1527,32 +1266,32 @@ The account must therefore:
 
 1. **refuse in `__check_auth`** any context whose function name is in
    `account::RESERVED_INVOKER_ONLY_FNS` (`install`, `uninstall`, `enforce`,
-   `rcv_sync`, `rcv_cancel`, `rcv_upgrade`, `rcv_insert`, `rcv_gate`), on
-   any contract, before OZ's `do_check_auth`
+   `rcv_sync`, `rcv_cancel`, `rcv_upgrade`, `rcv_install`, `rcv_complete`,
+   `rcv_insert`, `rcv_gate`), on
+   any contract, before any rule is evaluated
    (`PerchAuthError::ReservedFunction`). Names match exactly. Matching by
    name also covers controllers and policies the account adopted in the
    past;
 2. **refuse in `execute`** a call to a reserved name
    (`PerchAccountError::ReservedFunction`). `execute` makes the account the
    invoker, which would otherwise grant invoker authorization to whoever can
-   authorize `execute`;
-3. **refuse at compile time**, as defence in depth, a rule whose
-   `Scope::Contract` is the document's own ZK adapter or pool. The account
-   never needs to authorize a call to either. A rule scoped to the
-   document's **own controller is allowed**: an account that is a guardian
-   at the controller it uses itself must authorize `submit_guardian` and
-   `approve_change` there (§2). Rule 1 is what protects the controller's
-   sensitive entry points, not this compile-time check.
+   authorize `execute`.
+
+A rule scoped to the document's **own controller is allowed**: an account
+that is a guardian at the controller it uses itself must authorize
+`submit_guardian` and `approve_change` there (§2). Rule 1 is what protects
+the controller's sensitive entry points.
 
 `cap-0071.md` pins the host behaviour this relies on (properties C5, C6,
 and C7).
 
-**External-signer digest binds the account address.** Before OZ's
-`do_check_auth`, the account's `check_auth` re-binds the host's
-`signature_payload` to the account's own 32-byte contract id —
+**External-signer digest binds the account address.** The account's
+`check_auth` re-binds the host's `signature_payload` to the account's own
+32-byte contract id —
 `sha256(AUTH_ADDR_DOMAIN || account_id || signature_payload)`, where
-`AUTH_ADDR_DOMAIN = "perch/account/auth-addr-v1"` — and OZ then layers the
-selected rule ids on top. The digest an `External` signer authenticates
+`AUTH_ADDR_DOMAIN = "perch/account/auth-addr-v1"` — and then layers the
+selected rule ids on top, as OZ's `do_check_auth` did before
+`AuthDigestPreimage`: `sha256(bound || context_rule_ids XDR)` (`gate.rs`). The digest an `External` signer authenticates
 against is therefore unique to this account, and `capabilities().auth_digest`
 reports the scheme as `addr_oz_v1` so a client knows which digest to sign.
 This is necessary because Soroban's authorization preimage
@@ -1570,16 +1309,20 @@ them against the digest the on-chain `check_auth` actually hands a verifier.
 
 **Invariants this section maintains.**
 
-- **I1.** Every controller, pool, or policy entry point that acts on an
-  account's own recovery state under that account's authorization has a
-  reserved name. These are `rcv_sync`, `rcv_cancel`, `rcv_upgrade`,
-  `install`, `uninstall`, `enforce`, and the pool's `rcv_insert`; the
-  account's own `rcv_gate` is reserved too. Adding such an entry point
+- **I1.** Every controller or policy entry point that acts on an account's
+  own recovery state under that account's authorization has a reserved
+  name. This controller's are `rcv_sync`, `rcv_cancel`, `rcv_upgrade`,
+  `rcv_install`, and `rcv_complete`; `install`, `uninstall`, and `enforce`
+  are reserved for the policies and earlier controllers that export them,
+  the account's own `rcv_gate` is reserved too, and so is the retired ZK
+  pool's `rcv_insert` (§14). Adding such an entry point
   without adding its name to `RESERVED_INVOKER_ONLY_FNS` breaks the spec.
 - **I2.** Every other controller entry point that takes an address's
   authorization takes it as a guardian (`submit_guardian`,
   `approve_change`), bound to another account's statement digest. Signing
-  one never changes the signer's own recovery state.
+  one never changes the signer's own recovery state. Key guardians'
+  entry points (`submit_key_guardian`, `approve_change_key`) take no
+  authorization at all.
 - **I3.** By I1 and I2, a signature path into the controller, whether
   through a rule scoped to it or a `Default` rule, can reach only guardian
   approvals. A rule scoped to the document's own controller is therefore
@@ -1589,20 +1332,20 @@ them against the digest the on-chain `check_auth` actually hands a verifier.
 the call stack (`cap-0071.md` C8). The rules that follow from it:
 
 - **Hooks never call back into the account.** That covers `rcv_sync`,
-  `rcv_cancel`, `rcv_upgrade`, `enforce`, `install`, and the pool's
-  `rcv_insert`. The account passes each of them what it needs:
+  `rcv_cancel`, `rcv_upgrade`, `rcv_install`, and `rcv_complete`. The
+  account passes
+  each of them what it needs:
   - the compiled document hash and configuration;
   - the approval freshness bound;
-  - the upgrade step;
-  - the leaf's `(enrollment_id, commitment)`.
+  - the upgrade step.
 - **The controller reads the account only from its own external entry
   points.** These are `begin_*`, `publish_baseline`, and evidence
   submission, through `account::RecoveryAccountClient`.
 - **`__check_auth`'s own checks never read the controller.** The freeze is
   a local mirror (§9). The controller runs beneath `__check_auth` only as
-  the recovery rule's policy: OZ's `do_check_auth` calls its `enforce` when
-  a context selects the recovery rule, which only a completion's
-  `apply_doc` does (T5).
+  the recovery rule's policy: the account calls its `rcv_complete` when a
+  context selects the recovery rule, which only a completion's `apply_doc`
+  does (T5).
 - **Evidence for an account should not be submitted through that account's
   own `execute`.** The account would then be on the stack when the
   controller reads its views or sets its freeze mirror, and the submission
@@ -1620,22 +1363,20 @@ the deployed contract (`apply_doc.rs::piecemeal_mutation_entry_points_do_not_exi
 
 | Contract | Entry point | Authorization |
 | --- | --- | --- |
-| Account | `__constructor(admin_signers)` | Deploy time only. Installs rule 0, `admin`, with the given signers: the any-contract admin rule (OZ `Default`), on every contract but the recovery contracts and every function but the six excluded ones (`submit_guardian`, `approve_change`, `mint`, `clawback`, `set_admin`, `set_authorized`). An account built before that rule has the self-admin rule there, scoped to the account. |
-| Account | `__check_auth` | Reserved names (rule 1), then the freeze (§9), then OZ `do_check_auth`. The order does not matter for security: each step only refuses. |
-| Account | `apply_doc(doc_json, approval_valid_until, expected_revision)` | Owner authorization, or the recovery rule (completion only); refused with `StaleRevision` when `expected_revision` is set and the account is at another configuration revision. Then, in order: compile (`Compiler(..)` errors), `AdminLockout`, `RevokedCredential`, `ZkFactorChangedInPlace`, `EnrollmentReused`, the controller's `rcv_sync` (`Recovery(..)` errors), rule reconciliation, leaf insertion, completion effects. Emits `DocApplied`. |
+| Account | `__constructor(admin_signers)` | Deploy time only. Installs rule 0, `admin`, with the given signers: the any-contract admin rule (OZ `Default`), on every contract but its recovery controller and every function but the six excluded ones (`submit_guardian`, `approve_change`, `mint`, `clawback`, `set_admin`, `set_authorized`). An account built before that rule has the self-admin rule there, scoped to the account. |
+| Account | `__check_auth` | Reserved names (rule 1), then the freeze (§9), then rule-eval's `check_auth` over the stored rules, or the controller's `rcv_complete` for a completion (T5). The order does not matter for security: each step only refuses. |
+| Account | `apply_doc(doc_json, approval_valid_until, expected_revision)` | Owner authorization, or the recovery rule (completion only); refused with `StaleRevision` when `expected_revision` is set and the account is at another configuration revision. Then, in order: compile (`Compiler(..)` errors), `AdminLockout`, `RevokedCredential`, the controller's `rcv_sync` (`Recovery(..)` errors), rule reconciliation, completion effects. Emits `DocApplied`. |
 | Account | `execute(target, fn, args)` | Owner authorization; reserved names refused |
 | Account | `schedule_upgrade`, `execute_upgrade`, `cancel_upgrade` | Owner authorization (§12) |
 | Account | `cancel_recovery(attempt_id)` | Owner authorization; `Loss` only |
 | Account | `rcv_gate(attempt_id, frozen_until)` | Invoker-only: the adopted controller's authorization, and the caller must be the adopted controller |
-| Account | `renew(fingerprints, enrollment_ids)` | Permissionless (§3.6) |
-| Account | `applied_doc`, `applied_doc_hash`, `doc_compiler`, `infra`, `is_revoked`, `is_enrolled_id`, `recovery_controller`, `recovery_gate`, `pending_upgrade`, `next_upgrade_request_id`, `recovery_generation`, `revision`, `configuration`, `document`, `capabilities`, `installed_rules`, `get_context_rules_count`, `get_context_rule` | None (read-only). The views the controller calls (`applied_doc`, `applied_doc_hash`, `doc_compiler`, `is_revoked`, `is_enrolled_id`, `next_upgrade_request_id`) plus `rcv_gate` make up `account::RecoveryAccountClient`; the rest are for wallets. |
-| Controller | `rcv_sync`, `rcv_cancel`, `rcv_upgrade` (`controller::RecoveryHooksClient`), `install`, `uninstall`, `enforce` | Invoker-only: `account.require_auth()` reachable only from the account's own flows |
-| Controller | `begin_lost_key`, `begin_compromise`, `submit_zk`, `submit_zk_change`, `publish_baseline`, `renew`, `renew_nullifier` | Permissionless |
+| Account | `renew(fingerprints)` | Permissionless (§3.6) |
+| Account | `applied_doc`, `applied_doc_hash`, `doc_compiler`, `infra`, `is_revoked`, `recovery_controller`, `recovery_gate`, `pending_upgrade`, `next_upgrade_request_id`, `recovery_generation`, `revision`, `configuration`, `document`, `capabilities`, `installed_rules`, `get_context_rules_count`, `get_context_rule` | None (read-only). The views the controller calls (`applied_doc`, `applied_doc_hash`, `doc_compiler`, `is_revoked`, `next_upgrade_request_id`) plus `rcv_gate` make up `account::RecoveryAccountClient`; the rest are for wallets. |
+| Controller | `rcv_sync`, `rcv_cancel`, `rcv_upgrade`, `rcv_install`, `rcv_complete` (`controller::RecoveryHooksClient`) | Invoker-only: `account.require_auth()` reachable only from the account's own flows. `install`, `uninstall` and `enforce` stay reserved for the policies and earlier controllers that export them (rule 1). |
+| Controller | `begin_lost_key`, `begin_compromise`, `publish_baseline`, `renew` | Permissionless |
 | Controller | `submit_guardian`, `approve_change` | The guardian's `require_auth_for_args((digest,))` (non-reserved names, so guardians that are perch accounts can sign) |
-| Controller | `config`, `epoch`, `next_attempt_id`, `attempt`, `attempt_live`, `activity_gate`, `statement(account, attempt_id, domain)`, `change_statement(account, subject, valid_until)`, `change_evidence`, `nullifier_spent`, `baseline` | None (read-only; evidence providers fetch the exact statement to sign or prove) |
-| Pool | `rcv_insert` (returns nothing; `zk::MembershipPoolClient`) | Invoker-only |
-| Pool | `is_known_root`, `depth`, `version`, `enrollment`, `current_tree`, `tree`, `leaves`; `renew_tree`, `renew_root`, `renew_leaves`, `renew_enrollment` | None. `is_known_root` and the `renew_*` calls extend entry TTLs and change nothing else. |
-| Adapter | `verify`, `verify_proof`, `circuit_id`, `vk`, `tree_depth`, `version` | None (writes nothing) |
+| Controller | `submit_key_guardian`, `approve_change_key` | Permissionless: the signature, checked by the key guardian's verifier, is the evidence |
+| Controller | `config`, `epoch`, `next_attempt_id`, `attempt`, `attempt_live`, `activity_gate`, `statement(account, attempt_id, domain)`, `change_statement(account, subject, valid_until)`, `change_evidence`, `baseline` | None (read-only; evidence providers fetch the exact statement to sign) |
 | Doc compiler | `compile_doc`, `derive_target`, `limits`, `capabilities` | None (pure) |
 
 **Revision binding.** The account's configuration revision (`revision`
@@ -1658,8 +1399,8 @@ authorization would change every signer's digest and is not supported
 
 ```text
 perch-recovery-interface (library: statement, encodings, interfaces)
-   ▲            ▲                                ▲         ▲
-controller    adapter (embeds verifier and VK)   pool    account ──pins──▶ doc compiler, interpreter, spending limit
+   ▲               ▲
+controller       account ──pins──▶ doc compiler, interpreter, spending limit
 ```
 
 - **No deployable links another deployable's contract.** They agree
@@ -1667,21 +1408,24 @@ controller    adapter (embeds verifier and VK)   pool    account ──pins─�
   and the account also use the doc compiler's crate with its `contract`
   feature off (its client, compiled types, and `admin_survives`), so there
   are no circular build-time pins.
-- **The account names its controller, adapter, and pool in its document.**
-  They are adoptable per account, by document.
+- **The account names its controller in its document.** It is adoptable
+  per account, by document.
 - **Build-time pins.** The account pins its doc compiler, interpreter, and
   spending-limit policy (`registry_contract!`, each address derived from
   the build-time wasm hash); a new version of any of them reaches an
-  account only through an account upgrade (§12). The adapter compiles in
-  its verifier and verification key.
+  account only through an account upgrade (§12).
+- **Key guardians name their verifier.** The controller calls the verifier
+  a key guardian names. Verifiers are immutable and content-addressed, so a
+  configuration moves to another verifier, parameter set, or version only by
+  reconfiguration.
 - **Derivation uses the account's compiler.** The controller calls
   `derive_target` and `publish_baseline` through the compiler the account
   reports (`doc_compiler` view), so derived targets and applied documents
   are canonicalised by the same code.
-- **Immutable, constructorless, versioned.** Controller, adapter, and pool
-  have no constructor, no admin key, no pause, no parameter setter, and no
-  upgrade entry point. The stateful ones (controller, pool) keep only
-  per-account and per-tree storage. They are deployed content-addressed:
+- **Immutable, constructorless, versioned.** The controller has no
+  constructor, no admin key, no pause, no parameter setter, and no upgrade
+  entry point. It keeps only per-account storage. It is deployed
+  content-addressed:
   an address is `deployer(registry, sha256(wasm))`, so a new version is a
   new address. Publishing it changes nothing for existing accounts: they
   adopt it only by applying a document that names it, gated like any
@@ -1691,3 +1435,31 @@ controller    adapter (embeds verifier and VK)   pool    account ──pins─�
   fetches each pin from the chain at the address the deployment manifest
   records, and refuses it unless its `sha256` is the manifest's hash and the
   address is `deployer(registry, sha256(wasm))`.
+
+**Contracts built before and after the ZK retirement are not supported
+together.** The earlier compiler cannot decode the replacement set the new
+controller passes it (`derive_target`), which lacks the earlier ZK
+enrollment member. Under an earlier account Wasm that names the new
+controller, every `begin_lost_key` and `begin_compromise` therefore fails
+with `InvalidReplacements`, while enrollment, which calls no compiler,
+succeeds. The reverse pairing, the new account Wasm under its earlier
+controller, is not tested, and an account enrolled in a ZK mode cannot run
+under the new Wasm at all: its applied document no longer parses. Neither
+pairing is supported.
+
+An account must not adopt the new controller before it runs the new
+account Wasm. An account built before the retirement migrates in this
+order, each step an owner action:
+
+1. `schedule_upgrade` to the new account Wasm (§12). Recovery keeps working
+   at the earlier controller during the delay.
+2. `execute_upgrade`.
+3. Apply a document with no `recovery` member. The earlier controller
+   judges the removal (§10): under `Loss` the owner alone suffices; under
+   `Protected` it needs `Reconfigure` evidence for the removal, recorded at
+   the earlier controller after step 2, whose epoch bump invalidates
+   earlier approvals.
+4. Apply a document that names the new controller.
+
+Steps 2 to 4 should run back to back: recovery between them is not
+supported.

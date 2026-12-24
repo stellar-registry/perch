@@ -55,6 +55,8 @@ The CI job bridges two gaps, which a local run must bridge too:
 2. **`stellar` for the ABI.** Komet reads the contract interface via
    `stellar contract info interface --wasm` even when given `--wasm`, so the job
    installs stellar-cli v27.1.0 (the version Komet v0.1.88's flake tracks).
+   The contract is on soroban-sdk 30, whose build script refuses a build
+   system older than stellar-cli 30, so building it needs stellar-cli 30.
 
 A plain local Homebrew setup can't build the semantics, which is why CI
 uses Nix. Komet v0.1.88 pins K 7.1.323 (`deps/k_release`), but Homebrew's
@@ -73,7 +75,8 @@ automatically, the same path CI takes.
 nix profile install github:runtimeverification/komet/v0.1.88
 
 # 2. Install stellar-cli (komet reads the ABI via `stellar contract info`):
-#    e.g. the v27.1.0 release, or `cargo install --locked stellar-cli`.
+#    v30 or later (soroban-sdk 30 refuses an older one to build the wasm),
+#    e.g. a release archive or `cargo install --locked stellar-cli`.
 
 # 3. Build + prepare the wasm and run, from this directory:
 cd komet

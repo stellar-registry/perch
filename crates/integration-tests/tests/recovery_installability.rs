@@ -270,7 +270,7 @@ fn a_thief_cannot_block_compromise_recovery_with_an_expired_baseline_rule() {
     w.ctl().publish_baseline(&w.account, &baseline);
 
     let new_owner = w.new_key();
-    let replacements = w.replacements(&new_owner, None);
+    let replacements = w.replacements(&new_owner);
     let id = w.ctl().begin_compromise(&w.account, &replacements);
     let source = w.ctl().baseline(&w.account).unwrap();
     let target = w.target_bytes(RecoveryAction::Compromise, &source, &replacements);
@@ -315,7 +315,7 @@ fn a_bounded_rule_that_expires_mid_delay_still_completes() {
     );
 
     let new_owner = w.new_key();
-    let replacements = w.replacements(&new_owner, None);
+    let replacements = w.replacements(&new_owner);
     let id = w.ctl().begin_compromise(&w.account, &replacements);
     let source = w.ctl().baseline(&w.account).unwrap();
     w.guardian(0, id, Initiate);

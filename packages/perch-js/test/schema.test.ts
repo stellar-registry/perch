@@ -84,6 +84,7 @@ describe('recovery configuration', () => {
     'expiry-ledgers': 1000,
     'max-cancels': 3,
   };
+  // The fields of the retired ZK factor, which no mode carries now.
   const zkFactor = {
     adapter: 'CBIRQ266AYZMRM4XFEUR4CHXLIZVHSCK7HWX674P37V4BLTREEH35OHZ',
     'circuit-id': '21d53d237ccdb61c57f0b128d9efaf6d96b844b224c2c19a973eaf7b5ee18bbb',
@@ -136,54 +137,49 @@ describe('recovery configuration', () => {
     ).toThrow();
   });
 
-  it('accepts a valid zk-only recovery config', () => {
-    expect(() =>
-      parsePolicyDoc({
-        ...valid,
-        recovery: { ...guardianOnlyRecovery, mode: { type: 'zk-only', ...zkFactor } },
-      }),
-    ).not.toThrow();
-  });
-
-  it.each(['adapter', 'circuit-id', 'pool', 'enrollment-id', 'commitment'] as const)(
-    'rejects a zk-only mode missing `%s`',
-    (field) => {
-      const { [field]: _omit, ...partial } = zkFactor;
-      expect(() =>
-        parsePolicyDoc({
-          ...valid,
-          recovery: { ...guardianOnlyRecovery, mode: { type: 'zk-only', ...partial } },
-        }),
-      ).toThrow();
-    },
-  );
-
-  it('rejects a zk-only mode spelling the adapter as the old `verifier` field', () => {
-    const { adapter, ...rest } = zkFactor;
+  it.each(['zk-only', 'combined'])('rejects the retired `%s` mode', (type) => {
     expect(() =>
       parsePolicyDoc({
         ...valid,
         recovery: {
           ...guardianOnlyRecovery,
-          mode: { type: 'zk-only', verifier: adapter, ...rest },
+          mode: { type, guardians: guardianOnlyRecovery.mode.guardians, quorum: 1, ...zkFactor },
         },
       }),
     ).toThrow();
   });
 
-  it('accepts a combined-mode recovery config with baseline', () => {
+  const keyGuardian = {
+    'verifier-name': 'perch-mldsa-verifier@0.2.0',
+    verifier: 'CCYWLNWRYDCAEM2A2EMTWAMIGWESQGUJNDTRRFIOS5CBPRO54EZ27ABG',
+    key: 'ab'.repeat(32),
+  };
+  const withMode = (mode: Record<string, unknown>) => ({
+    ...valid,
+    recovery: { ...guardianOnlyRecovery, mode: { type: 'guardian-only', ...mode } },
+  });
+
+  it('accepts key guardians beside or instead of address guardians', () => {
+    const { guardians } = guardianOnlyRecovery.mode;
+    expect(() => parsePolicyDoc(withMode({ guardians, 'key-guardians': [keyGuardian], quorum: 2 }))).not.toThrow();
+    expect(() => parsePolicyDoc(withMode({ 'key-guardians': [keyGuardian], quorum: 1 }))).not.toThrow();
+  });
+
+  it('rejects an empty guardian list (omitted, not empty) and a malformed key guardian', () => {
+    expect(() => parsePolicyDoc(withMode({ guardians: [], 'key-guardians': [keyGuardian], quorum: 1 }))).toThrow();
+    expect(() => parsePolicyDoc(withMode({ guardians: guardianOnlyRecovery.mode.guardians, 'key-guardians': [], quorum: 1 }))).toThrow();
+    const { 'verifier-name': _name, ...unnamed } = keyGuardian;
+    expect(() => parsePolicyDoc(withMode({ 'key-guardians': [unnamed], quorum: 1 }))).toThrow();
+    expect(() => parsePolicyDoc(withMode({ 'key-guardians': [{ ...keyGuardian, extra: 1 }], quorum: 1 }))).toThrow();
+  });
+
+  it('accepts a guardian-only recovery config with baseline', () => {
     expect(() =>
       parsePolicyDoc({
         ...valid,
         recovery: {
           ...guardianOnlyRecovery,
           profile: 'protected',
-          mode: {
-            type: 'combined',
-            guardians: guardianOnlyRecovery.mode.guardians,
-            quorum: 1,
-            ...zkFactor,
-          },
           baseline: { 'doc-hash': '27cb38ef07bd8e4f86f07bef4d9272c070c2d9f05063d4c1ad1d4769b1d74a98' },
         },
       }),

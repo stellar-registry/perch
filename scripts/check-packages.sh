@@ -12,7 +12,7 @@ set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 packages=("$@")
-[ ${#packages[@]} -gt 0 ] || packages=(perch-js perch-interpreter-js perch-zk perch-relay perch-contracts perch-artifacts)
+[ ${#packages[@]} -gt 0 ] || packages=(perch-js perch-interpreter-js perch-relay perch-contracts perch-artifacts)
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
@@ -48,7 +48,7 @@ done
 # perch-artifacts: the wildcard exports its README documents, and every
 # installed file byte for byte against its repository source.
 if [[ " ${packages[*]} " == *" perch-artifacts "* ]]; then
-    for e in deployments/testnet.json circuits/manifest.json vectors/statement-v2.json; do
+    for e in deployments/testnet.json vectors/statement-v2.json; do
         node --input-type=module -e "await import('@stellar-registry/perch-artifacts/$e', { with: { type: 'json' } });" \
             || { echo "FAIL import @stellar-registry/perch-artifacts/$e" >&2; exit 1; }
         echo "  ok  import @stellar-registry/perch-artifacts/$e" >&2

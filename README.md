@@ -92,7 +92,7 @@ that slot. OpenZeppelin's and Perch's wire types call that value a `Signer`.
 Signers can use external verifiers, including passkeys, ed25519, and ML-DSA-65,
 or delegated host authentication through CAP-0071. Rules support all-of and
 threshold signer groups. Optional [account recovery](./docs/recovery/README.md)
-uses guardians, a zero-knowledge proof, or both, configured in the same document.
+uses a quorum of guardians, configured in the same document.
 A rule can also require an [exact authorization-entry root](./docs/auth-root.md),
 such as allowing a token transfer only within an entry rooted at a game's
 `guess` call. Legacy interpreter proofs do not cover this condition.
@@ -116,7 +116,7 @@ and [stateless enforceability theory](./docs/verification/THEORY.md).
 | Build documents or integrate a wallet | [TypeScript SDK and account lifecycle](./packages/perch-js/README.md) |
 | Inspect account entry points and grant documents | [Account interface](./docs/account-interface.md) · [Exact-root semantics](./docs/auth-root.md) |
 | Understand document identity and validation | [Canonical format](./CANONICAL.md) · [PolicyDoc JSON Schema](./docs/schema.md) |
-| Configure or implement recovery | [Recovery guide and specification](./docs/recovery/README.md) · [ZK circuit, pool, and adapter](./docs/zk/README.md) |
+| Configure or implement recovery | [Recovery guide and specification](./docs/recovery/README.md) |
 | Build or verify a deployment | [Deployment guide](./docs/deploy/README.md) · [Testnet exercise](./docs/deploy/testnet-exercise.md) |
 | Review security and known limitations | [Audit scope](./docs/audit-scope.md) · [Threat model](./docs/THREAT_MODEL.md) · [Deferred work](./docs/DEFERRED.md) |
 | Understand verification evidence | [Coverage and trusted base](./docs/verification/PLAN.md) · [Lean model and theorems](./formal/README.md) |
@@ -138,7 +138,8 @@ separates proofs, differential evidence, and components covered by tests only.
 | Fee funding | [`perch-fee-budget`](./crates/perch-fee-budget/README.md): shared fee-refill budgets a Perch account funds · [`perch-fee-budget-core`](./crates/perch-fee-budget-core/README.md): the proven refill planner |
 | Off-chain authorization review | [`perch-review-core`](./crates/perch-review-core/README.md): snapshot-based verdicts and cap budgets, with a private TypeScript wrapper |
 | Legacy policies and differential tests | [`perch-compile`](./crates/perch-compile) · [`perch-program`](./crates/perch-program) · [`perch-interpreter`](./crates/perch-interpreter) · [`perch-spending-limit`](./crates/perch-spending-limit) |
-| Recovery and ZK | [Implementation map](./docs/recovery/implementation.md) · [`circuits/`](./circuits) · [Vendored verifier](./vendor/ultrahonk-soroban-verifier/README.md) |
+| Recovery | [Implementation map](./docs/recovery/implementation.md) |
+| Retired ZK recovery | Removed from this source. The deployed ZK adapter and pool, their circuit, and the vendored verifier are at the tags that built them: `perch-zk-adapter-v0.2.1`, `perch-zk-pool-v0.2.1` |
 | Deployment and infrastructure pins | [`scripts/`](./scripts) · [`deployments/`](./deployments) · [Build order and pin verification](./docs/deploy/README.md) |
 | Verification and tests | [`formal/`](./formal) · [`fuzz/`](./fuzz) · [`komet/`](./komet) · [`integration-tests`](./crates/integration-tests) · [Shared vectors](./testdata/README.md) |
 
@@ -149,9 +150,8 @@ Client packages each have their own API and usage guide:
 | [`@stellar-registry/perch`](./packages/perch-js/README.md) | Policy builder, schema, canonical JSON, hashes, and account lifecycle |
 | [`@stellar-registry/perch-contracts`](./packages/perch-contracts/README.md) | Stack bindings for recorded deployments and explicitly undeployed builds, plus manifests |
 | [`@stellar-registry/perch-interpreter`](./packages/perch-interpreter-js/README.md) | Interpreter contract bindings |
-| [`@stellar-registry/perch-zk`](./packages/perch-zk/README.md) | Recovery proof helpers and a trust-free pool indexer |
 | [`@stellar-registry/perch-relay`](./packages/perch-relay/README.md) | Store-and-forward relay for signed guardian approvals |
-| [`@stellar-registry/perch-artifacts`](./packages/perch-artifacts/README.md) | Deployment manifests, circuit artifacts, vectors, limits, and tooling |
+| [`@stellar-registry/perch-artifacts`](./packages/perch-artifacts/README.md) | Deployment manifests, vectors, limits, and tooling |
 
 ## Development
 
@@ -174,7 +174,7 @@ Run from the repository root:
 just build             # Native workspace build.
 just test              # Rust workspace tests; some need the pinned Wasm below.
 just check             # rustfmt check and clippy with warnings denied.
-just build-contracts   # Scaffold Wasm build to target/stellar/$STELLAR_NETWORK/.
+just build-contracts   # Wasm build (stellar contract build) to target/stellar/$STELLAR_NETWORK/.
 ```
 
 Tests that load deployment artifacts need `scripts/fetch-infra-wasm.sh`
@@ -198,10 +198,8 @@ Additional checks are in the [`justfile`](./justfile): `just formal` and
 `just drt` for Lean proofs and differential conformance (requires elan),
 `just fuzz` for fuzzing (cargo-fuzz and nightly), `just mutants` for mutation
 testing (cargo-mutants), and `just coverage` for branch coverage (cargo-llvm-cov).
-`just zk-artifacts check` rebuilds pinned circuit artifacts and fails on drift;
-`just zk-bench` measures proving and on-chain costs. See
-[verification coverage](./docs/verification/PLAN.md) and
-[ZK measurements](./docs/zk/measurements.md) for scope and prerequisites.
+See [verification coverage](./docs/verification/PLAN.md) for scope and
+prerequisites.
 
 ## License
 

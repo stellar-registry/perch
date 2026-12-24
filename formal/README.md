@@ -61,9 +61,13 @@ checks what every declaration actually depends on.
   `delegated` signers, `all`/`threshold`/`self-authenticating` principals,
   every arg predicate, an optional exact `auth-root` (contract and
   function), caps, expiries, and the optional `recovery` member (both
-  profiles; `guardian-only`, `zk-only`, and `combined` modes with every
-  guardian and ZK field; controller; optional baseline; replaceable ids; the
-  three ledger counts). The proofs hold at any size; the doc compiler's
+  profiles; the `guardian-only` mode with its address and key guardians,
+  each list omitted when empty; controller;
+  optional baseline; replaceable ids; the three ledger counts). The
+  retired `zk-only` and `combined` modes are gone from the model as from
+  `perch_ir`
+  ([`formal-verification-impact.md`](../docs/recovery/formal-verification-impact.md)).
+  The proofs hold at any size; the doc compiler's
   caps (`MAX_DOC_*`) only narrow the domain. `canonical_bytes_identity`:
   parsing a document's canonical bytes returns that document, so its
   identity preimage is those same bytes. That is why a recovery target's
@@ -104,7 +108,8 @@ Green means the hand-authored spec, the Rust evaluator, and this proved model
 agree on every case, and that the model's canonicalizer parses and re-emits
 the Rust canonicalizer's bytes for every fixture: six documents (an exact
 authorization root, external and delegated signers, `all` and `threshold` principals, a cap,
-`guardian-only` and `combined` recovery) and one recovery member per mode.
+`guardian-only` recovery) and four recovery members (both profiles; address
+guardians, key guardians, and both).
 `crates/perch-ir/tests/recovery.rs` regenerates the recovery-member fixtures
 from Rust and fails when they are stale.
 
@@ -136,8 +141,8 @@ evaluator and lowering (T1–T6), and the canonical form and its hashes (T7,
 T8). It does not prove authorization-root enforcement, which belongs to the
 separate rule-core dependency's batch evaluator, linked to Perch by host
 tests and model conversions (`docs/auth-root.md`). It also does not model
-the recovery controller's state machine, account authorization, the ZK
-circuit, verifier, adapter, and pool, the document compiler beyond
+the recovery controller's state machine, account authorization, the
+document compiler beyond
 canonical bytes and `config_hash`, or the recovery statement encoding.
 [`docs/verification/PLAN.md`](../docs/verification/PLAN.md#not-modeled-tested-only)
 lists each with the tests that cover it instead. SHA-256 is assumed: every

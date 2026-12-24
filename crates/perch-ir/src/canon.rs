@@ -30,7 +30,7 @@
 
 use crate::doc::{
     ArgPred, CapConstraint, GuardianSet, PolicyDoc, Principals, RecoveryConfig, RecoveryMode,
-    RecoveryProfile, Rule, Scope, SignerDecl, SignerMethod, ZkFactor,
+    RecoveryProfile, Rule, Scope, SignerDecl, SignerMethod,
 };
 #[cfg(not(feature = "std"))]
 use alloc::{
@@ -195,34 +195,37 @@ fn recovery_mode_to_cv(mode: &RecoveryMode) -> Cv<'_> {
             push_guardian_fields(&mut o, g);
             Cv::Obj(o)
         }
-        RecoveryMode::ZkOnly(z) => {
-            let mut o = vec![("type", Cv::Str("zk-only"))];
-            push_zk_fields(&mut o, z);
-            Cv::Obj(o)
-        }
-        RecoveryMode::Combined(g, z) => {
-            let mut o = vec![("type", Cv::Str("combined"))];
-            push_guardian_fields(&mut o, g);
-            push_zk_fields(&mut o, z);
-            Cv::Obj(o)
-        }
     }
 }
 
+/// An empty `guardians` or `key-guardians` member is omitted, so a set
+/// without key guardians keeps the canonical bytes it had before key
+/// guardians existed.
 fn push_guardian_fields<'a>(o: &mut Vec<(&'static str, Cv<'a>)>, g: &'a GuardianSet) {
-    o.push((
-        "guardians",
-        Cv::Arr(g.guardians.iter().map(|s| Cv::Str(s)).collect()),
-    ));
+    if !g.guardians.is_empty() {
+        o.push((
+            "guardians",
+            Cv::Arr(g.guardians.iter().map(|s| Cv::Str(s)).collect()),
+        ));
+    }
+    if !g.key_guardians.is_empty() {
+        o.push((
+            "key-guardians",
+            Cv::Arr(
+                g.key_guardians
+                    .iter()
+                    .map(|k| {
+                        Cv::Obj(vec![
+                            ("verifier-name", Cv::Str(&k.verifier_name)),
+                            ("verifier", Cv::Str(&k.verifier)),
+                            ("key", Cv::Str(&k.key)),
+                        ])
+                    })
+                    .collect(),
+            ),
+        ));
+    }
     o.push(("quorum", Cv::U32(g.quorum)));
-}
-
-fn push_zk_fields<'a>(o: &mut Vec<(&'static str, Cv<'a>)>, z: &'a ZkFactor) {
-    o.push(("adapter", Cv::Str(&z.adapter)));
-    o.push(("circuit-id", Cv::Str(&z.circuit_id)));
-    o.push(("pool", Cv::Str(&z.pool)));
-    o.push(("enrollment-id", Cv::Str(&z.enrollment_id)));
-    o.push(("commitment", Cv::Str(&z.commitment)));
 }
 
 fn signer_to_cv(s: &SignerDecl) -> Cv<'_> {

@@ -23,7 +23,7 @@ paths_for() { case "$1" in
   # scripts/test-release-scripts.py checks this list against). Its
   # constants.json is generated into packages/perch-artifacts/ by a test that
   # fails while stale, so a changed limit moves it.
-  perch-artifacts) echo "packages/perch-artifacts deployments circuits testdata/auth/auth-vectors.json testdata/auth/diagnostic-events.json testdata/recovery/statement-v2.json testdata/rule-hashes.json testdata/eval/eval-vectors.json scripts/fetch-infra-wasm.sh scripts/zk-toolchain.sh";;
+  perch-artifacts) echo "packages/perch-artifacts deployments testdata/auth/auth-vectors.json testdata/auth/diagnostic-events.json testdata/recovery/statement-v2.json testdata/rule-hashes.json testdata/eval/eval-vectors.json scripts/fetch-infra-wasm.sh";;
   *) echo "packages/$1";;
 esac; }
 

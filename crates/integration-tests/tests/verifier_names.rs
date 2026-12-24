@@ -440,7 +440,6 @@ fn a_recovery_target_may_not_name_a_verifier_by_contract_id() {
                 credential: Credential::External(verifier.clone(), pubkey(&w.env, &new_key).into()),
             },
         ],
-        zk_enrollment: soroban_sdk::Vec::new(&w.env),
     };
     let bytes = Bytes::from_slice(&w.env, source.as_bytes());
     let target = compiler
@@ -472,7 +471,6 @@ fn a_recovery_target_may_not_name_a_verifier_by_contract_id() {
                 &RecoveryAction::Compromise,
                 &ReplacementSet {
                     signers: soroban_sdk::Vec::new(&w.env),
-                    zk_enrollment: soroban_sdk::Vec::new(&w.env),
                 },
             )
             .err(),

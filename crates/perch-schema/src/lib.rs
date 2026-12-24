@@ -59,8 +59,7 @@ pub const CONTRACT_STRKEY_PATTERN: &str = "^C[A-Z2-7]{55}$";
 pub const ADDRESS_STRKEY_PATTERN: &str = "^[CG][A-Z2-7]{55}$";
 
 /// A SHA-256 digest as 64 lowercase hex characters. Mirrors `perch_ir`'s
-/// `is_sha256_hex` (used for `baseline.doc-hash`, `circuit-id`, `enrollment-id`
-/// and the structural half of `commitment`).
+/// `is_sha256_hex` (used for `baseline.doc-hash`).
 pub const SHA256_HEX_PATTERN: &str = "^[0-9a-f]{64}$";
 
 /// The hex-string pattern for an external signer's `key`: 1..=`N` whole bytes,
@@ -150,6 +149,40 @@ fn count_bound_chain(list_field: &str, bound_field: &str, cap: u32) -> Value {
             })
         })
         .collect();
+    Value::Array(rules)
+}
+
+/// `quorum <= |guardians| + |key-guardians|` as an if/then chain over every
+/// pair of counts totalling at most `cap`. A count of zero is the member's
+/// absence (a present member is non-empty).
+fn guardian_quorum_chain(cap: u32) -> Value {
+    let count = |field: &str, n: u32| {
+        if n == 0 {
+            json!({ "not": { "required": [field] } })
+        } else {
+            json!({
+                "required": [field],
+                "properties": { field: { "minItems": n, "maxItems": n } },
+            })
+        }
+    };
+    let mut rules = Vec::new();
+    for addresses in 0..=cap {
+        for keys in 0..=(cap - addresses) {
+            if addresses + keys == 0 {
+                continue;
+            }
+            rules.push(json!({
+                "if": {
+                    "required": ["quorum"],
+                    "allOf": [count("guardians", addresses), count("key-guardians", keys)],
+                },
+                "then": {
+                    "properties": { "quorum": { "maximum": addresses + keys } },
+                },
+            }));
+        }
+    }
     Value::Array(rules)
 }
 
@@ -470,7 +503,7 @@ fn policy_defs() -> Value {
                     "properties": {
                         "type": { "const": "any-contract" },
                     },
-                    "description": "Every contract except the document's recovery contracts (its controller, and its ZK factor's adapter and pool), the account itself included, and every function except the guardian approvals and token-admin functions: the any-contract shape of the account's admin rule. Only an admin rule may have it (`all` principals, no functions, args, not-after-ledger, cap or auth-root), and a grant document refuses it.",
+                    "description": "Every contract except the document's recovery controller, the account itself included, and every function except the guardian approvals and token-admin functions: the any-contract shape of the account's admin rule. Only an admin rule may have it (`all` principals, no functions, args, not-after-ledger, cap or auth-root), and a grant document refuses it.",
                 },
             ],
         },
@@ -686,61 +719,26 @@ fn policy_defs() -> Value {
         },
 
         "recoveryMode": {
-            "description":
-                "How a recovery attempt is authorized, tagged by `type`. `combined` requires \
-                 BOTH a valid proof and a guardian quorum against the same statement.",
+            "description": "How a recovery attempt is authorized, tagged by `type`: a quorum of address guardians and key guardians, at least one guardian in total.",
             "type": "object",
-            // `quorum <= guardian count` for the guardian-bearing modes
-            // (`guardian-only`, `combined`); `zk-only` carries neither field so
-            // the chain never fires on it. Guardians have no dedicated numeric
-            // cap constant (they are bounded only by the canonical-byte budget),
-            // so this enumerates to MAX_DOC_SIGNERS as a documented depth; a
-            // larger guardian set has `quorum <= count` checked by perch-ir's
-            // validator (`docs/schema.md`, deferred to CANON v2).
-            "allOf": count_bound_chain("guardians", "quorum", perch_doc_compiler::MAX_DOC_SIGNERS),
-            "oneOf": [
-                {
-                    "title": "guardian-only",
-                    "type": "object",
-                    "additionalProperties": false,
-                    "required": ["type", "guardians", "quorum"],
-                    "properties": {
-                        "type": { "const": "guardian-only" },
-                        "guardians": { "$ref": "#/$defs/guardians" },
-                        "quorum": { "$ref": "#/$defs/quorum" },
-                    },
-                },
-                {
-                    "title": "zk-only",
-                    "type": "object",
-                    "additionalProperties": false,
-                    "required": ["type", "adapter", "circuit-id", "pool", "enrollment-id", "commitment"],
-                    "properties": {
-                        "type": { "const": "zk-only" },
-                        "adapter": { "$ref": "#/$defs/zkAdapter" },
-                        "circuit-id": { "$ref": "#/$defs/circuitId" },
-                        "pool": { "$ref": "#/$defs/zkPool" },
-                        "enrollment-id": { "$ref": "#/$defs/enrollmentId" },
-                        "commitment": { "$ref": "#/$defs/commitment" },
-                    },
-                },
-                {
-                    "title": "combined",
-                    "type": "object",
-                    "additionalProperties": false,
-                    "required": ["type", "guardians", "quorum", "adapter", "circuit-id", "pool", "enrollment-id", "commitment"],
-                    "properties": {
-                        "type": { "const": "combined" },
-                        "guardians": { "$ref": "#/$defs/guardians" },
-                        "quorum": { "$ref": "#/$defs/quorum" },
-                        "adapter": { "$ref": "#/$defs/zkAdapter" },
-                        "circuit-id": { "$ref": "#/$defs/circuitId" },
-                        "pool": { "$ref": "#/$defs/zkPool" },
-                        "enrollment-id": { "$ref": "#/$defs/enrollmentId" },
-                        "commitment": { "$ref": "#/$defs/commitment" },
-                    },
-                },
+            // Guardians have no dedicated numeric cap constant (they are
+            // bounded only by the canonical-byte budget), so this enumerates
+            // `quorum <= guardian count` to MAX_DOC_SIGNERS guardians in total
+            // as a documented depth; a larger guardian set has it checked by
+            // perch-ir's validator (`docs/schema.md`, deferred to CANON v2).
+            "allOf": guardian_quorum_chain(perch_doc_compiler::MAX_DOC_SIGNERS),
+            "anyOf": [
+                { "required": ["guardians"] },
+                { "required": ["key-guardians"] },
             ],
+            "additionalProperties": false,
+            "required": ["type", "quorum"],
+            "properties": {
+                "type": { "const": "guardian-only" },
+                "guardians": { "$ref": "#/$defs/guardians" },
+                "key-guardians": { "$ref": "#/$defs/keyGuardians" },
+                "quorum": { "$ref": "#/$defs/quorum" },
+            },
         },
 
         "guardians": {
@@ -748,18 +746,30 @@ fn policy_defs() -> Value {
             "minItems": 1,
             "uniqueItems": true,
             "items": address("A guardian address (C- or G-address)."),
-            "description": "The guardian set: independent principals (not document signers). Non-empty, no duplicates.",
+            "description": "Address guardians: independent principals (not document signers) that approve by their own authorization. Non-empty when present (omit it instead of listing none), no duplicates.",
         },
-        "quorum": u32_field("How many guardians must authorize. Must satisfy 1 <= quorum <= guardian count; the upper bound is encoded by the recoveryMode `allOf` if/then chain, up to MAX_DOC_SIGNERS guardians (`docs/schema.md`).", 1),
-        "zkAdapter": contract_address("The ZK adapter the controller calls (C-address)."),
-        "zkPool": contract_address("The membership pool whose roots proofs must use (C-address)."),
-        "circuitId": sha256_hex("sha256 of the verifier's verification key (64 lowercase hex)."),
-        "enrollmentId": sha256_hex("32 random bytes naming the enrolled credential (64 lowercase hex)."),
-        "commitment": sha256_hex(
-            "The credential's inner commitment (64 lowercase hex). That it encodes a \
-             CANONICAL BN254 field element (below the scalar modulus) is a semantic range \
-             check enforced by perch-ir's validator, outside this schema.",
-        ),
+        "keyGuardians": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": { "$ref": "#/$defs/keyGuardian" },
+            "description": "Key guardians: keys that approve by a signature their verifier accepts. Non-empty when present (omit it instead of listing none). No key may appear twice, and none may also be an external signer of the document (same verifier and key): semantic checks outside this schema.",
+        },
+        "keyGuardian": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["verifier-name", "verifier", "key"],
+            "properties": {
+                "verifier-name": {
+                    "type": "string",
+                    "pattern": verifier_name_pattern(),
+                    "description": "The verifier's name and exact version in Perch's managed `perch/verifiers` registry. Required: the compiler resolves it and refuses the document unless it names `verifier`.",
+                },
+                "verifier": contract_address("Verifier contract (C-address) that checks this key guardian's signatures."),
+                "key": sha256_hex("The verifier's canonical key data, 32 bytes as 64 lowercase hex; the compiler refuses a key that is not already canonical. For perch-mldsa-verifier, sha256 of the ML-DSA-65 public key."),
+            },
+        },
+        "quorum": u32_field("How many guardians, address and key, must approve. Must satisfy 1 <= quorum <= guardian count; the upper bound is encoded by the recoveryMode `allOf` if/then chain, up to MAX_DOC_SIGNERS guardians in total (`docs/schema.md`).", 1),
         "baselineCommitment": {
             "type": "object",
             "additionalProperties": false,

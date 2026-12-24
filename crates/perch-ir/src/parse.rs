@@ -53,10 +53,10 @@ use hifijson::SliceLexer;
 
 use crate::doc::{
     AddressEqPred, AllPrincipals, AnyContractScope, ArgConstraint, ArgPred, AuthRoot,
-    BaselineCommitment, CapConstraint, ContractScope, GuardianSet, IsSelfPred, PolicyDoc,
-    Principals, RecoveryConfig, RecoveryMode, RecoveryProfile, Rule, Scope, SelfAdminScope,
-    SelfAuthenticatingPrincipals, SignerDecl, SignerMethod, StringInPred, StringPrefixPred,
-    ThresholdPrincipals, U32EqPred, ZkFactor,
+    BaselineCommitment, CapConstraint, ContractScope, GuardianSet, IsSelfPred, KeyGuardian,
+    PolicyDoc, Principals, RecoveryConfig, RecoveryMode, RecoveryProfile, Rule, Scope,
+    SelfAdminScope, SelfAuthenticatingPrincipals, SignerDecl, SignerMethod, StringInPred,
+    StringPrefixPred, ThresholdPrincipals, U32EqPred,
 };
 
 /// Maximum JSON nesting depth accepted by [`from_json`]. A valid `PolicyDoc`
@@ -607,41 +607,8 @@ fn recovery_mode_from_value<N: AsRef<str>, S: AsRef<str>>(
     let obj = as_object(v, "recovery mode")?;
     match tag(obj, "recovery mode type")?.as_str() {
         "guardian-only" => {
-            deny_unknown(obj, &["type", "guardians", "quorum"])?;
+            deny_unknown(obj, &["type", "guardians", "key-guardians", "quorum"])?;
             Ok(RecoveryMode::GuardianOnly(guardian_set_from_fields(obj)?))
-        }
-        "zk-only" => {
-            deny_unknown(
-                obj,
-                &[
-                    "type",
-                    "adapter",
-                    "circuit-id",
-                    "pool",
-                    "enrollment-id",
-                    "commitment",
-                ],
-            )?;
-            Ok(RecoveryMode::ZkOnly(zk_factor_from_fields(obj)?))
-        }
-        "combined" => {
-            deny_unknown(
-                obj,
-                &[
-                    "type",
-                    "guardians",
-                    "quorum",
-                    "adapter",
-                    "circuit-id",
-                    "pool",
-                    "enrollment-id",
-                    "commitment",
-                ],
-            )?;
-            Ok(RecoveryMode::Combined(
-                guardian_set_from_fields(obj)?,
-                zk_factor_from_fields(obj)?,
-            ))
         }
         other => Err(json_err(format!(
             "unknown variant `{other}` for recovery mode type"
@@ -652,24 +619,60 @@ fn recovery_mode_from_value<N: AsRef<str>, S: AsRef<str>>(
 fn guardian_set_from_fields<N: AsRef<str>, S: AsRef<str>>(
     obj: Members<'_, N, S>,
 ) -> Result<GuardianSet, ParseError> {
+    // An absent member is the empty list; a present one is non-empty, so
+    // each guardian set has one spelling (the canonical form omits an empty
+    // member).
+    let guardians = match opt_field(obj, "guardians")? {
+        Some(v) => non_empty(
+            as_array(v, "guardians")?
+                .iter()
+                .map(|e| as_str(e, "guardian address"))
+                .collect::<Result<Vec<_>, _>>()?,
+            "guardians",
+        )?,
+        None => Vec::new(),
+    };
+    let key_guardians = match opt_field(obj, "key-guardians")? {
+        Some(v) => non_empty(
+            as_array(v, "key-guardians")?
+                .iter()
+                .map(key_guardian_from_value)
+                .collect::<Result<Vec<_>, _>>()?,
+            "key-guardians",
+        )?,
+        None => Vec::new(),
+    };
     Ok(GuardianSet {
-        guardians: as_array(req_field(obj, "guardians")?, "guardians")?
-            .iter()
-            .map(|e| as_str(e, "guardian address"))
-            .collect::<Result<Vec<_>, _>>()?,
+        guardians,
+        key_guardians,
         quorum: as_u32(req_field(obj, "quorum")?, "guardian quorum")?,
     })
 }
 
-fn zk_factor_from_fields<N: AsRef<str>, S: AsRef<str>>(
-    obj: Members<'_, N, S>,
-) -> Result<ZkFactor, ParseError> {
-    Ok(ZkFactor {
-        adapter: as_str(req_field(obj, "adapter")?, "zk adapter")?,
-        circuit_id: as_str(req_field(obj, "circuit-id")?, "zk circuit-id")?,
-        pool: as_str(req_field(obj, "pool")?, "zk pool")?,
-        enrollment_id: as_str(req_field(obj, "enrollment-id")?, "zk enrollment-id")?,
-        commitment: as_str(req_field(obj, "commitment")?, "zk commitment")?,
+/// `items`, refused when empty: an empty optional list is spelled by
+/// omitting its member.
+fn non_empty<T>(items: Vec<T>, what: &str) -> Result<Vec<T>, ParseError> {
+    if items.is_empty() {
+        Err(json_err(format!(
+            "`{what}` is empty: omit the member instead"
+        )))
+    } else {
+        Ok(items)
+    }
+}
+
+fn key_guardian_from_value<N: AsRef<str>, S: AsRef<str>>(
+    v: &Value<N, S>,
+) -> Result<KeyGuardian, ParseError> {
+    let obj = as_object(v, "key guardian")?;
+    deny_unknown(obj, &["verifier-name", "verifier", "key"])?;
+    Ok(KeyGuardian {
+        verifier_name: as_str(
+            req_field(obj, "verifier-name")?,
+            "key guardian verifier-name",
+        )?,
+        verifier: as_str(req_field(obj, "verifier")?, "key guardian verifier")?,
+        key: as_str(req_field(obj, "key")?, "key guardian key")?,
     })
 }
 

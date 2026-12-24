@@ -1,5 +1,6 @@
 //! Fuzz the recovery member's canonical form, the text `config_hash` commits
-//! to: for ANY `RecoveryConfig` (every profile, mode, and baseline shape,
+//! to: for ANY `RecoveryConfig` (every profile, guardian set (address and key
+//! guardians, either list empty), and baseline shape,
 //! arbitrary strings including control characters and non-ASCII, arbitrary
 //! `u32`s), `recovery_canonical_json` is deterministic, is exactly the
 //! document's `recovery` member, parses back to the same configuration, and
@@ -11,30 +12,27 @@
 use arbitrary::Arbitrary;
 use libfuzzer_sys::fuzz_target;
 use perch_ir::{
-    BaselineCommitment, GuardianSet, PolicyDoc, RecoveryConfig, RecoveryMode, RecoveryProfile,
-    ZkFactor,
+    BaselineCommitment, GuardianSet, KeyGuardian, PolicyDoc, RecoveryConfig, RecoveryMode,
+    RecoveryProfile,
 };
+
+#[derive(Arbitrary, Debug, Clone)]
+struct AKeyGuardian {
+    verifier_name: String,
+    verifier: String,
+    key: String,
+}
 
 #[derive(Arbitrary, Debug, Clone)]
 struct AGuardians {
     guardians: Vec<String>,
+    key_guardians: Vec<AKeyGuardian>,
     quorum: u32,
-}
-
-#[derive(Arbitrary, Debug, Clone)]
-struct AZk {
-    adapter: String,
-    circuit_id: String,
-    pool: String,
-    enrollment_id: String,
-    commitment: String,
 }
 
 #[derive(Arbitrary, Debug, Clone)]
 enum AMode {
     GuardianOnly(AGuardians),
-    ZkOnly(AZk),
-    Combined(AGuardians, AZk),
 }
 
 #[derive(Arbitrary, Debug, Clone)]
@@ -73,25 +71,22 @@ struct Case {
 fn guardians(g: AGuardians) -> GuardianSet {
     GuardianSet {
         guardians: g.guardians,
+        key_guardians: g
+            .key_guardians
+            .into_iter()
+            .map(|k| KeyGuardian {
+                verifier_name: k.verifier_name,
+                verifier: k.verifier,
+                key: k.key,
+            })
+            .collect(),
         quorum: g.quorum,
-    }
-}
-
-fn zk(z: AZk) -> ZkFactor {
-    ZkFactor {
-        adapter: z.adapter,
-        circuit_id: z.circuit_id,
-        pool: z.pool,
-        enrollment_id: z.enrollment_id,
-        commitment: z.commitment,
     }
 }
 
 fn mode(m: AMode) -> RecoveryMode {
     match m {
         AMode::GuardianOnly(g) => RecoveryMode::GuardianOnly(guardians(g)),
-        AMode::ZkOnly(z) => RecoveryMode::ZkOnly(zk(z)),
-        AMode::Combined(g, z) => RecoveryMode::Combined(guardians(g), zk(z)),
     }
 }
 

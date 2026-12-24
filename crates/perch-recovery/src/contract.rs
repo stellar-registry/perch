@@ -1,6 +1,6 @@
 //! The recovery controller: `docs/recovery/spec.md`'s state machine (§6),
-//! completion and reconfiguration (§10), nullifiers (§11), and the
-//! controller's half of account upgrades (§12).
+//! completion and reconfiguration (§10), and the controller's half of
+//! account upgrades (§12).
 //!
 //! Who reaches what:
 //!
@@ -10,42 +10,49 @@
 //!   `__check_auth` refuses these names, so no signature reaches them (spec
 //!   §15, perch #90). They never call back into the account, which is on the
 //!   call stack and cannot be re-entered.
-//! - **Permissionless entry points** (`begin_*`, `submit_zk`,
-//!   `submit_zk_change`, `publish_baseline`, `renew`) carry no authority:
-//!   evidence is what authorizes, and the controller builds every statement
-//!   from its own state.
+//! - **Permissionless entry points** (`begin_*`, `publish_baseline`,
+//!   `renew`) carry no authority: evidence is what authorizes, and the
+//!   controller builds every statement from its own state.
 //! - **Guardian entry points** (`submit_guardian`, `approve_change`) bind
 //!   the guardian's `require_auth_for_args((digest,))` to one statement.
 //!   Their names are not reserved, so guardians that are perch accounts can
 //!   sign them.
 //!
 //! The controller is constructorless and immutable: no admin, no setter, no
-//! upgrade path. It keeps only per-account, per-attempt, per-nullifier, and
-//! per-digest storage.
+//! upgrade path. It keeps only per-account, per-attempt, and per-digest
+//! storage.
 
 use crate::storage::RecoveryStorage;
 use crate::types::{
     ActivityGate, Attempt, AttemptState, ChangeApproval, CompletionMarker, EvidenceDomain,
+    KeyApproval,
 };
 use perch_doc_compiler::{admin_survives, DocCompilerClient};
 use perch_recovery_interface::account::RecoveryAccountClient;
 use perch_recovery_interface::config::{
-    zk_factor_transition_ok, CompiledRecoveryConfig, CompiledZkFactor, RecoveryProfile,
+    CompiledKeyGuardian, CompiledRecoveryConfig, RecoveryProfile,
 };
 use perch_recovery_interface::controller::{
     Completion, RecoveryError, RecoveryRule, SyncOutcome, UpgradeStep,
 };
 use perch_recovery_interface::credential::{replaced_credentials_leave, ReplacementSet};
-use perch_recovery_interface::zk::{MembershipPoolClient, ZkAdapterClient, ZkEvidence};
 use perch_recovery_interface::{
     AttemptSubject, CancelSubject, ConfigBinding, ConfigChange, RecoveryAction, RecoveryStatement,
     StatementError, StatementSubject, StatementTiming,
 };
 use soroban_sdk::auth::{Context, ContractContext};
 use soroban_sdk::{
-    contract, contractevent, contractimpl, Address, Bytes, BytesN, Env, IntoVal, Symbol,
-    TryFromVal, Vec,
+    contract, contractclient, contractevent, contractimpl, Address, Bytes, BytesN, Env, IntoVal,
+    Symbol, TryFromVal, Val, Vec,
 };
+
+/// A key guardian's verifier, as the controller calls it: the signature
+/// verifier interface an account calls for an external signer.
+#[allow(unused)]
+#[contractclient(name = "KeyVerifierClient")]
+trait KeyVerifier {
+    fn verify(e: &Env, hash: Bytes, key_data: Val, sig_data: Val) -> bool;
+}
 
 /// T1: an attempt was opened.
 #[contractevent]
@@ -174,7 +181,6 @@ impl PerchRecovery {
                 return Err(RecoveryError::InvalidConfiguration);
             }
             check_config(&account, &new)?;
-            check_zk_wiring(e, None, new.zk())?;
             store_config(e, &account, &new);
             return Ok(SyncOutcome::Enrolled);
         };
@@ -203,7 +209,6 @@ impl PerchRecovery {
         match new {
             Some(n) if n.controller == here => {
                 check_config(&account, &n)?;
-                check_zk_wiring(e, stored.zk(), n.zk())?;
                 store_config(e, &account, &n);
                 Ok(SyncOutcome::Reconfigured)
             }
@@ -344,10 +349,7 @@ impl PerchRecovery {
         guardian: Address,
     ) -> Result<(), RecoveryError> {
         let config = require_config(e, &account)?;
-        let set = config
-            .guardians()
-            .ok_or(RecoveryError::ModeHasNoGuardians)?;
-        if !set.guardians.contains(&guardian) {
+        if !config.guardians().guardians.contains(&guardian) {
             return Err(RecoveryError::NotAGuardian);
         }
         let mut attempt = load_live(e, &account, attempt_id)?;
@@ -373,40 +375,35 @@ impl PerchRecovery {
         after_evidence(e, &account, &config, &mut attempt, domain)
     }
 
-    /// T3: a ZK proof for an attempt's statement in `domain`.
-    /// Permissionless: the proof is the authorization.
-    pub fn submit_zk(
+    /// T2k: one key guardian's signature over an attempt's statement in
+    /// `domain`. Permissionless: the signature, which the key guardian's
+    /// verifier must accept for `key`, is the evidence.
+    pub fn submit_key_guardian(
         e: &Env,
         account: Address,
         attempt_id: u64,
         domain: EvidenceDomain,
-        evidence: ZkEvidence,
+        key: BytesN<32>,
+        sig_data: Bytes,
     ) -> Result<(), RecoveryError> {
         let config = require_config(e, &account)?;
-        let factor = config.zk().ok_or(RecoveryError::ModeHasNoZk)?;
+        let guardian = config
+            .guardians()
+            .key_guardian(&key)
+            .ok_or(RecoveryError::NotAGuardian)?;
         let mut attempt = load_live(e, &account, attempt_id)?;
-        match domain {
-            EvidenceDomain::Initiate => {
-                if attempt.state != AttemptState::Collecting {
-                    return Err(RecoveryError::AttemptNotCollecting);
-                }
-                if attempt.zk_nullifier.is_some() {
-                    return Err(RecoveryError::AlreadyCounted);
-                }
-            }
-            EvidenceDomain::Cancel => {
-                if attempt.cancel_zk {
-                    return Err(RecoveryError::AlreadyCounted);
-                }
-            }
+        if domain == EvidenceDomain::Initiate && attempt.state != AttemptState::Collecting {
+            return Err(RecoveryError::AttemptNotCollecting);
         }
+        if attempt.key_counted(domain, &key) {
+            return Err(RecoveryError::AlreadyCounted);
+        }
+        attempt.keys.push_back(KeyApproval { domain, key });
+
         let statement = attempt_statement(e, &account, &config, &attempt, domain)?;
         check_fresh(e, &statement)?;
-        verify_zk(e, &account, factor, &statement, &evidence)?;
-        match domain {
-            EvidenceDomain::Initiate => attempt.zk_nullifier = Some(evidence.nullifier),
-            EvidenceDomain::Cancel => attempt.cancel_zk = true,
-        }
+        verify_key(e, &guardian, &digest(e, &statement)?, &sig_data)?;
+
         after_evidence(e, &account, &config, &mut attempt, domain)
     }
 
@@ -425,10 +422,7 @@ impl PerchRecovery {
         guardian: Address,
     ) -> Result<(), RecoveryError> {
         let config = require_config(e, &account)?;
-        let set = config
-            .guardians()
-            .ok_or(RecoveryError::ModeHasNoGuardians)?;
-        if !set.guardians.contains(&guardian) {
+        if !config.guardians().guardians.contains(&guardian) {
             return Err(RecoveryError::NotAGuardian);
         }
         refuse_in_window(e, &account)?;
@@ -446,28 +440,34 @@ impl PerchRecovery {
         Ok(())
     }
 
-    /// A ZK proof for a `Reconfigure` or `Upgrade` statement, fresh until
-    /// `valid_until`. Permissionless. Does not spend the nullifier.
-    pub fn submit_zk_change(
+    /// One key guardian's signature over a `Reconfigure` or `Upgrade`
+    /// statement, fresh until `valid_until`. Permissionless: the signature,
+    /// which the key guardian's verifier must accept for `key`, is the
+    /// evidence. Recorded by digest beside address guardians' approvals.
+    pub fn approve_change_key(
         e: &Env,
         account: Address,
         subject: StatementSubject,
         valid_until: u32,
-        evidence: ZkEvidence,
+        key: BytesN<32>,
+        sig_data: Bytes,
     ) -> Result<(), RecoveryError> {
         let config = require_config(e, &account)?;
-        let factor = config.zk().ok_or(RecoveryError::ModeHasNoZk)?;
+        let guardian = config
+            .guardians()
+            .key_guardian(&key)
+            .ok_or(RecoveryError::NotAGuardian)?;
         refuse_in_window(e, &account)?;
         let statement = change_statement_for(e, &account, &config, subject, valid_until)?;
         check_fresh(e, &statement)?;
         let digest = digest(e, &statement)?;
         let mut record = RecoveryStorage::get_approval(e, &(account.clone(), digest.clone()))
             .unwrap_or_else(|| ChangeApproval::empty(e));
-        if record.zk {
+        if record.keys.contains(&key) {
             return Err(RecoveryError::AlreadyCounted);
         }
-        verify_zk(e, &account, factor, &statement, &evidence)?;
-        record.zk = true;
+        verify_key(e, &guardian, &digest, &sig_data)?;
+        record.keys.push_back(key);
         store_approval(e, &account, &digest, &record, valid_until);
         Ok(())
     }
@@ -575,11 +575,6 @@ impl PerchRecovery {
             .unwrap_or_else(|| ChangeApproval::empty(e))
     }
 
-    /// Whether `account` spent `nullifier` (spec §11).
-    pub fn nullifier_spent(e: &Env, account: Address, nullifier: BytesN<32>) -> bool {
-        RecoveryStorage::has_nullifier(e, &(account, nullifier))
-    }
-
     /// The published content of the enrolled baseline, if any.
     pub fn baseline(e: &Env, account: Address) -> Option<Bytes> {
         let hash = RecoveryStorage::get_config(e, &account)?.baseline?;
@@ -619,15 +614,6 @@ impl PerchRecovery {
             }
         }
     }
-
-    /// Extend a spent nullifier's record to the network maximum.
-    /// Permissionless; changes no meaning.
-    pub fn renew_nullifier(e: &Env, account: Address, nullifier: BytesN<32>) {
-        let key = (account, nullifier);
-        if RecoveryStorage::has_nullifier(e, &key) {
-            RecoveryStorage::extend_nullifier_ttl(e, &key, max_ttl(e), max_ttl(e));
-        }
-    }
 }
 
 // --------------------------------------------------------------------------
@@ -647,9 +633,6 @@ fn begin(
     let replacements_hash = replacements
         .hash(e)
         .map_err(|_| RecoveryError::InvalidReplacements)?;
-    if config.zk().is_some() != (replacements.zk_enrollment.len() == 1) {
-        return Err(RecoveryError::InvalidReplacements);
-    }
 
     let view = RecoveryAccountClient::new(e, &account);
     let current = view.applied_doc().ok_or(RecoveryError::NotEnrolled)?;
@@ -677,12 +660,6 @@ fn begin(
     let target_bytes_hash: BytesN<32> = e.crypto().sha256(&derived.canonical).to_bytes();
     // The checks against the account's history are the controller's:
     // `derive_target` is pure and sees only the documents (spec §7.3).
-    // Rule 4, the enrollment-id half.
-    if let Some(z) = replacements.zk_enrollment.first() {
-        if view.is_enrolled_id(&z.id) {
-            return Err(RecoveryError::EnrollmentIdReused);
-        }
-    }
     // Rule 7.
     for fingerprint in derived.fingerprints.iter() {
         if view.is_revoked(&fingerprint) {
@@ -731,9 +708,8 @@ fn begin(
         replaced: derived.replaced,
         state: AttemptState::Collecting,
         guardians: Vec::new(e),
-        zk_nullifier: None,
         cancel_guardians: Vec::new(e),
-        cancel_zk: false,
+        keys: Vec::new(e),
     };
     save(e, &account, &attempt);
     AttemptBegun {
@@ -922,14 +898,6 @@ fn complete(
     {
         return Err(RecoveryError::WrongTarget);
     }
-    if let Some(nullifier) = &attempt.zk_nullifier {
-        let key = (account.clone(), nullifier.clone());
-        if RecoveryStorage::has_nullifier(e, &key) {
-            return Err(RecoveryError::NullifierSpent);
-        }
-        RecoveryStorage::set_nullifier(e, &key, &true);
-        RecoveryStorage::extend_nullifier_ttl(e, &key, max_ttl(e), max_ttl(e));
-    }
     attempt.state = AttemptState::Completed;
     save(e, account, &attempt);
     RecoveryStorage::remove_authorized(e, account);
@@ -951,17 +919,17 @@ fn complete(
 // --------------------------------------------------------------------------
 
 fn initiation_met(config: &CompiledRecoveryConfig, a: &Attempt) -> bool {
-    config
-        .guardians()
-        .is_none_or(|g| a.guardians.len() >= g.quorum)
-        && config.zk().is_none_or(|_| a.zk_nullifier.is_some())
+    a.guardians
+        .len()
+        .saturating_add(a.key_count(EvidenceDomain::Initiate))
+        >= config.guardians().quorum
 }
 
 fn cancellation_met(config: &CompiledRecoveryConfig, a: &Attempt) -> bool {
-    config
-        .guardians()
-        .is_none_or(|g| a.cancel_guardians.len() >= g.quorum)
-        && config.zk().is_none_or(|_| a.cancel_zk)
+    a.cancel_guardians
+        .len()
+        .saturating_add(a.key_count(EvidenceDomain::Cancel))
+        >= config.guardians().quorum
 }
 
 /// The recorded evidence for `subject` must satisfy the enrolled condition
@@ -979,17 +947,19 @@ fn require_condition(
     let digest = digest(e, &statement)?;
     let record = RecoveryStorage::get_approval(e, &(account.clone(), digest))
         .ok_or(RecoveryError::ConditionNotMet)?;
-    if let Some(set) = config.guardians() {
-        let counted = record
-            .guardians
-            .iter()
-            .filter(|g| set.guardians.contains(g))
-            .count() as u32;
-        if counted < set.quorum {
-            return Err(RecoveryError::ConditionNotMet);
-        }
-    }
-    if config.zk().is_some() && !record.zk {
+    let set = config.guardians();
+    let addresses = record
+        .guardians
+        .iter()
+        .filter(|g| set.guardians.contains(g))
+        .count();
+    let keys = record
+        .keys
+        .iter()
+        .filter(|k| set.key_guardian(k).is_some())
+        .count();
+    let counted = u32::try_from(addresses.saturating_add(keys)).unwrap_or(u32::MAX);
+    if counted < set.quorum {
         return Err(RecoveryError::ConditionNotMet);
     }
     Ok(())
@@ -1105,84 +1075,50 @@ fn statement_error(err: StatementError) -> RecoveryError {
     }
 }
 
-/// The adapter must accept the proof for the enrolled binding, and its
-/// nullifier must be unspent for this account (spec §11). Accepting a proof
-/// never changes the nullifier's record.
-///
-/// Spent nullifiers are recorded per account. The circuit binds the account
-/// into the nullifier, so an honest adapter never accepts one account's
-/// nullifier for another; and any contract can enroll itself here with an
-/// adapter of its own, so a shared record would let it mark a victim's
-/// nullifier spent and block every proof the victim makes.
-fn verify_zk(
-    e: &Env,
-    account: &Address,
-    factor: &CompiledZkFactor,
-    statement: &RecoveryStatement,
-    evidence: &ZkEvidence,
-) -> Result<(), RecoveryError> {
-    ZkAdapterClient::new(e, &factor.adapter)
-        .try_verify(statement, &factor.binding(), evidence)
-        .map_err(|_| RecoveryError::ZkEvidenceRejected)?
-        .map_err(|_| RecoveryError::ZkEvidenceRejected)?;
-    if RecoveryStorage::has_nullifier(e, &(account.clone(), evidence.nullifier.clone())) {
-        return Err(RecoveryError::NullifierSpent);
-    }
-    Ok(())
-}
-
 /// A configuration this controller can serve (spec §15): the account is not
 /// one of its own guardians (its `__check_auth` would run while this
 /// controller is on the stack collecting the approval, and could not freeze
 /// itself out of approving its own recovery), the quorum is reachable, and
 /// the timing terms are non-zero. The doc compiler already validates all of
 /// this; the controller checks again because any contract can call
-/// `rcv_sync` for itself.
+/// `rcv_sync` for itself. Key guardians must be distinct by key, as the
+/// compiler requires: approvals count by key, so a repeated key would hold
+/// a quorum slot no approval can fill.
 fn check_config(account: &Address, config: &CompiledRecoveryConfig) -> Result<(), RecoveryError> {
     if config.delay_ledgers == 0 || config.expiry_ledgers == 0 || config.max_cancels == 0 {
         return Err(RecoveryError::InvalidConfiguration);
     }
-    if let Some(set) = config.guardians() {
-        if set.guardians.contains(account) || set.quorum == 0 || set.quorum > set.guardians.len() {
+    let set = config.guardians();
+    if set.guardians.contains(account) || set.quorum == 0 || set.quorum > set.size() {
+        return Err(RecoveryError::InvalidConfiguration);
+    }
+    for (i, k) in set.keys.iter().enumerate() {
+        if set.keys.iter().skip(i + 1).any(|other| other.key == k.key) {
             return Err(RecoveryError::InvalidConfiguration);
         }
     }
     Ok(())
 }
 
-/// Spec §3.4 at the controller: a ZK factor stays entirely unchanged or
-/// carries a new enrollment id, and a new factor must be provable at all: its
-/// adapter verifies the named circuit, at the named pool's depth.
-fn check_zk_wiring(
+/// `guardian`'s verifier must accept `sig_data` as `guardian.key`'s
+/// signature over `digest`. A verifier answers `false` for a key the
+/// signature data does not match and traps on a signature that does not
+/// verify; both are `KeyEvidenceRejected`.
+fn verify_key(
     e: &Env,
-    old: Option<&CompiledZkFactor>,
-    new: Option<&CompiledZkFactor>,
+    guardian: &CompiledKeyGuardian,
+    digest: &BytesN<32>,
+    sig_data: &Bytes,
 ) -> Result<(), RecoveryError> {
-    // Spec §3.4: the factor stays entirely unchanged or carries a new
-    // enrollment id. The account checks this too, but this controller is
-    // shared, and an account that is not a perch account reaches it directly.
-    if !zk_factor_transition_ok(old, new) {
-        return Err(RecoveryError::ZkFactorChangedInPlace);
+    let key: Bytes = guardian.key.clone().into();
+    match KeyVerifierClient::new(e, &guardian.verifier).try_verify(
+        &digest.clone().into(),
+        &key.into_val(e),
+        &sig_data.into_val(e),
+    ) {
+        Ok(Ok(true)) => Ok(()),
+        _ => Err(RecoveryError::KeyEvidenceRejected),
     }
-    let Some(new) = new else {
-        return Ok(());
-    };
-    if old == Some(new) {
-        return Ok(());
-    }
-    let adapter = ZkAdapterClient::new(e, &new.adapter);
-    let circuit_ok = adapter
-        .try_circuit_id()
-        .is_ok_and(|r| r.is_ok_and(|id| id == new.circuit_id));
-    let adapter_depth = adapter.try_tree_depth().ok().and_then(|r| r.ok());
-    let pool_depth = MembershipPoolClient::new(e, &new.pool)
-        .try_depth()
-        .ok()
-        .and_then(|r| r.ok());
-    if !circuit_ok || adapter_depth.is_none() || adapter_depth != pool_depth {
-        return Err(RecoveryError::ZkWiringMismatch);
-    }
-    Ok(())
 }
 
 // --------------------------------------------------------------------------

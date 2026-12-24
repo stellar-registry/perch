@@ -13,8 +13,6 @@ npm install @stellar-registry/perch-contracts
 | `account` | `perch-account`: `apply_doc`, `apply_grant`, `execute`, `applied_doc`, `infra`, upgrades, `cancel_recovery`, the consumer views `revision`, `configuration`, `document`, `capabilities`, and the grant views |
 | `factory` | `perch-account-factory`: `create`, `create_passkey`, `address_of`, `passkey_address` |
 | `recovery` | `perch-recovery`: attempts, guardian and ZK evidence, change approvals, statements |
-| `pool` | `perch-zk-pool`: trees, leaves, roots, enrollments |
-| `adapter` | `perch-zk-adapter`: `verify`, `circuit_id`, `tree_depth` |
 | `webauthnVerifier` | `perch-webauthn-verifier` |
 | `docCompiler` | `perch-doc-compiler`: `compile_doc`, `derive_target`, `limits`, `grant_limits`, `capabilities` |
 | `legacyAccount`, `legacyDocCompiler` | the deployed `perch-account` and `perch-doc-compiler` specs (snapshot 1; see below) |

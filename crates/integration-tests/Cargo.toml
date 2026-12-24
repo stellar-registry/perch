@@ -26,11 +26,8 @@ perch-testkit = { version = "0.1.1", path = "../perch-testkit" }
 perch-registry-resolve = { version = "0.1.1", path = "../perch-registry-resolve" }
 perch-recovery = { version = "0.3.0", path = "../perch-recovery" }
 perch-recovery-interface = { version = "0.1.0", path = "../perch-recovery-interface" }
-perch-zk-pool = { version = "0.2.1", path = "../perch-zk-pool" }
 arbitrary = "1"
 proptest = "1"
-perch-zk-primitives = { version = "0.1.0", path = "../perch-zk-primitives" }
-perch-zk-prover = { version = "0.1.0", path = "../perch-zk-prover" }
 perch-account-factory = { version = "0.5.0", path = "../perch-account-factory" }
 # The `perch/verifiers` registry's real code (`verifier_names.rs`): the
 # compiler resolves a published name through its `fetch_hash`.
@@ -41,12 +38,13 @@ perch-account-types = { version = "0.1.0", path = "../perch-account-types" }
 soroban-sdk = { workspace = true, features = ["testutils"] }
 # `e2e_invoke` (simulation in recording mode) for release_stack.rs's footprint
 # check; the same version soroban-sdk pins.
-soroban-env-host = { version = "=29.0.1", features = ["recording_mode"] }
+soroban-env-host = { version = "=30.0.1", features = ["recording_mode"] }
 ed25519-dalek = "2"
 # Signs as an ML-DSA-65 key for perch-mldsa-verifier (deterministic, no RNG).
-# mldsa_signer.rs runs its released 0.1.1 wasm (tests/fixtures/): the crate
-# itself is on soroban-sdk 30, which this protocol-29 test host cannot run.
 fips204 = { workspace = true }
+# The ML-DSA verifier the post-quantum signer and key-guardian suites
+# register, verifying with the protocol-30 host function.
+perch-mldsa-verifier = { version = "0.2.0", path = "../perch-mldsa-verifier" }
 hex = "0.4"
 serde_json = "1"
 # base64 for the npm fixtures review_core_differential.rs writes.

@@ -285,7 +285,7 @@ fn a_recovery_completion_is_left_to_the_controller() {
     assert!(!w.activity());
 
     let new_owner = w.new_key();
-    let replacements = w.replacements(&new_owner, None);
+    let replacements = w.replacements(&new_owner);
     let source = w.client().applied_doc().unwrap();
     let id = w.ctl().begin_lost_key(&w.account, &replacements);
     let target = w.target_bytes(RecoveryAction::LostKey, &source, &replacements);

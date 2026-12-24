@@ -1,5 +1,5 @@
 //! The one recovery statement: what every piece of recovery evidence — a
-//! guardian's signature or a ZK proof, for any action — is bound to.
+//! guardian's authorization, for any action — is bound to.
 //!
 //! A statement names the network, the account, the controller instance, the
 //! enrolled configuration (by epoch and content hash), the timing terms, and
@@ -7,10 +7,8 @@
 //! ([`RecoveryStatement::encode`]) is fixed-width per action and specified
 //! byte-for-byte in `docs/recovery/statement.md`; its digest
 //! ([`RecoveryStatement::digest`]) is what a guardian authorizes
-//! (`require_auth_for_args((digest,))`) and what the ZK circuit binds (see
-//! [`crate::zk::zk_statement_fields`]). Both factors therefore commit to the
-//! identical statement, which is how `Combined` mode guarantees the proof and
-//! the guardian quorum approved the same proposal.
+//! (`require_auth_for_args((digest,))`), so every guardian in a quorum
+//! approves the identical proposal.
 //!
 //! Timing is in native ledger-sequence counts throughout. There is no
 //! seconds field and no seconds-to-ledgers conversion anywhere in the
@@ -92,9 +90,8 @@ pub struct ConfigBinding {
     /// `sha256("perch/recovery/config" || canonical JSON of the enrolled
     /// document's recovery member)`, as [`crate::config::config_hash`]
     /// computes it (`docs/recovery/spec.md` §3.2). Binds the whole
-    /// configuration: profile, mode, guardians, quorum, ZK adapter, circuit
-    /// id, pool, enrollment id and commitment, controller, baseline,
-    /// replaceable signer ids, and timing.
+    /// configuration: profile, mode, guardians, quorum, controller,
+    /// baseline, replaceable signer ids, and timing.
     pub config_hash: BytesN<32>,
 }
 

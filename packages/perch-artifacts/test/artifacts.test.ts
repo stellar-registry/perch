@@ -4,7 +4,6 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
-  circuitManifest,
   constants,
   contentAddress,
   decodeContract,
@@ -13,7 +12,6 @@ import {
   deploymentView,
   type Deployment,
   paths,
-  root,
   vectorPath,
   type VectorName,
 } from '../src/index.js';
@@ -126,7 +124,6 @@ describe('the view (scripts/manifest-view.py)', () => {
 describe('the index', () => {
   it('parses the manifests and constants', () => {
     expect(deployment().network).toBe('testnet');
-    expect(circuitManifest.circuits.perch_zk_recovery?.depth).toBe(deployment().zk.tree_depth);
     expect(constants.doc_compiler.MAX_DOC_SIGNERS).toBeGreaterThan(0);
     expect(constants.doc_compiler.MAX_GRANT_RULES).toBeGreaterThan(0);
     expect(constants.program.MAX_PROGRAM_LEN).toBeGreaterThan(0);
@@ -137,7 +134,6 @@ describe('the index', () => {
     expect(existsSync(deploymentPath('testnet'))).toBe(true);
     const vectors: VectorName[] = ['auth-vectors.json', 'diagnostic-events.json', 'statement-v2.json', 'rule-hashes.json', 'eval-vectors.json'];
     for (const v of vectors) expect(existsSync(vectorPath(v)), v).toBe(true);
-    for (const c of Object.values(circuitManifest.circuits)) expect(existsSync(join(root, c.artifact)), c.artifact).toBe(true);
   });
 });
 
@@ -166,11 +162,5 @@ describe('the packaged scripts', () => {
     const run = node('dist/cli/fetch-infra-wasm.js');
     expect(run.status).toBe(1);
     expect(run.stderr).toMatch(/pass --stack/);
-  });
-
-  it('zk-toolchain.sh prints its usage without installing anything', () => {
-    const run = node('dist/cli/zk-toolchain.js', '--help');
-    expect(run.status).toBe(0);
-    expect(run.stdout).toMatch(/PERCH_ZK_TOOLCHAIN_DIR/);
   });
 });

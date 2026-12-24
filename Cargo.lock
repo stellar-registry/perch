@@ -10,11 +10,11 @@ checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
 name = "admin-sep"
-version = "0.28.2"
+version = "0.28.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "36b88b36fa938775bc6397d989d7c0fc8ffa0502734ea0d28e45cae0050c750f"
+checksum = "661bf35219b1f1720a91b237f51d70d766d2c8027f77b2eb2828e2923efbc462"
 dependencies = [
- "soroban-sdk 29.0.1",
+ "soroban-sdk",
 ]
 
 [[package]]
@@ -495,17 +495,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8b2a41393f66f16b0823bb79094d54ac5fbd34ab292ddafb9a0456ac9f87d201"
 dependencies = [
  "libc",
-]
-
-[[package]]
-name = "crate-git-revision"
-version = "0.0.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c521bf1f43d31ed2f73441775ed31935d77901cb3451e44b38a1c1612fcbaf98"
-dependencies = [
- "serde",
- "serde_derive",
- "serde_json",
 ]
 
 [[package]]
@@ -1153,16 +1142,6 @@ checksum = "ed5909b6e89a2db4456e54cd5f673791d7eca6732202bbf2a9cc504fe2f9b84a"
 
 [[package]]
 name = "heapless"
-version = "0.8.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0bfb9eb618601c89945a70e254898da93b13be0388091d42117462b265bb3fad"
-dependencies = [
- "hash32",
- "stable_deref_trait",
-]
-
-[[package]]
-name = "heapless"
 version = "0.9.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "411fdef4df93751117bd9ef8caa0e7f99c65dafec5bd84313eb8e2fdd75e32f2"
@@ -1710,7 +1689,7 @@ dependencies = [
  "perch-recovery-interface",
  "perch-smart-account",
  "rule-eval",
- "soroban-sdk 29.0.1",
+ "soroban-sdk",
 ]
 
 [[package]]
@@ -1726,14 +1705,14 @@ dependencies = [
  "perch-spending-limit",
  "perch-testkit",
  "perch-webauthn-verifier",
- "soroban-sdk 29.0.1",
+ "soroban-sdk",
 ]
 
 [[package]]
 name = "perch-account-types"
 version = "0.1.0"
 dependencies = [
- "soroban-sdk 29.0.1",
+ "soroban-sdk",
  "stellar-accounts",
 ]
 
@@ -1744,7 +1723,7 @@ dependencies = [
  "perch-ir",
  "perch-rule-eval",
  "rule-eval",
- "soroban-sdk 29.0.1",
+ "soroban-sdk",
 ]
 
 [[package]]
@@ -1752,7 +1731,7 @@ name = "perch-bench"
 version = "0.1.1"
 dependencies = [
  "perch-program",
- "soroban-sdk 29.0.1",
+ "soroban-sdk",
 ]
 
 [[package]]
@@ -1760,7 +1739,7 @@ name = "perch-bench-rpn"
 version = "0.1.1"
 dependencies = [
  "perch-program",
- "soroban-sdk 29.0.1",
+ "soroban-sdk",
 ]
 
 [[package]]
@@ -1769,7 +1748,7 @@ version = "0.1.1"
 dependencies = [
  "perch-ir",
  "perch-program",
- "soroban-sdk 29.0.1",
+ "soroban-sdk",
 ]
 
 [[package]]
@@ -1780,7 +1759,7 @@ dependencies = [
  "perch-compile",
  "perch-ir",
  "perch-program",
- "soroban-sdk 29.0.1",
+ "soroban-sdk",
 ]
 
 [[package]]
@@ -1789,7 +1768,7 @@ version = "0.2.1"
 dependencies = [
  "admin-sep",
  "registry-traits",
- "soroban-sdk 29.0.1",
+ "soroban-sdk",
 ]
 
 [[package]]
@@ -1800,18 +1779,21 @@ dependencies = [
  "clap",
  "ed25519-dalek",
  "hex",
+ "perch-account",
+ "perch-account-types",
  "perch-ed25519-verifier",
  "perch-ir",
  "perch-rule-eval",
+ "perch-smart-account",
  "perch-testkit",
  "rule-eval",
  "serde",
  "serde_json",
  "sha2",
- "soroban-sdk 29.0.1",
+ "soroban-sdk",
  "stellar-accounts",
- "stellar-strkey 0.0.16",
- "stellar-xdr 28.0.0",
+ "stellar-strkey",
+ "stellar-xdr",
  "ureq",
 ]
 
@@ -1820,7 +1802,7 @@ name = "perch-derive-id"
 version = "0.1.1"
 dependencies = [
  "perch-smart-account",
- "soroban-sdk 29.0.1",
+ "soroban-sdk",
 ]
 
 [[package]]
@@ -1833,7 +1815,7 @@ dependencies = [
  "perch-recovery-interface",
  "perch-registry-resolve",
  "perch-rule-eval",
- "soroban-sdk 29.0.1",
+ "soroban-sdk",
  "soroban-sdk-tools",
 ]
 
@@ -1841,7 +1823,7 @@ dependencies = [
 name = "perch-ed25519-verifier"
 version = "10.0.3"
 dependencies = [
- "soroban-sdk 29.0.1",
+ "soroban-sdk",
  "stellar-accounts",
 ]
 
@@ -1850,7 +1832,7 @@ name = "perch-fee-budget"
 version = "0.2.1"
 dependencies = [
  "perch-fee-budget-core",
- "soroban-sdk 29.0.1",
+ "soroban-sdk",
 ]
 
 [[package]]
@@ -1863,7 +1845,7 @@ version = "0.1.1"
 dependencies = [
  "hex",
  "perch-program",
- "soroban-sdk 29.0.1",
+ "soroban-sdk",
  "stellar-accounts",
 ]
 
@@ -1887,6 +1869,7 @@ dependencies = [
  "perch-fee-budget",
  "perch-interpreter",
  "perch-ir",
+ "perch-mldsa-verifier",
  "perch-program",
  "perch-recovery",
  "perch-recovery-interface",
@@ -1897,17 +1880,14 @@ dependencies = [
  "perch-spending-limit",
  "perch-testkit",
  "perch-webauthn-verifier",
- "perch-zk-pool",
- "perch-zk-primitives",
- "perch-zk-prover",
  "proptest",
  "rule-eval",
  "rule-eval-conformance",
  "serde_json",
  "sha2",
- "soroban-env-host 29.0.1",
+ "soroban-env-host",
  "soroban-facade",
- "soroban-sdk 29.0.1",
+ "soroban-sdk",
  "stellar-accounts",
 ]
 
@@ -1916,7 +1896,7 @@ name = "perch-interpreter"
 version = "0.2.0"
 dependencies = [
  "perch-program",
- "soroban-sdk 29.0.1",
+ "soroban-sdk",
  "stellar-accounts",
 ]
 
@@ -1937,7 +1917,7 @@ dependencies = [
  "fips204",
  "hex",
  "serde_json",
- "soroban-sdk 30.0.0",
+ "soroban-sdk",
 ]
 
 [[package]]
@@ -1945,7 +1925,7 @@ name = "perch-program"
 version = "0.1.1"
 dependencies = [
  "soroban-flux",
- "soroban-sdk 29.0.1",
+ "soroban-sdk",
 ]
 
 [[package]]
@@ -1954,7 +1934,7 @@ version = "0.3.0"
 dependencies = [
  "perch-doc-compiler",
  "perch-recovery-interface",
- "soroban-sdk 29.0.1",
+ "soroban-sdk",
  "soroban-sdk-tools",
 ]
 
@@ -1964,7 +1944,7 @@ version = "0.1.0"
 dependencies = [
  "hex",
  "serde_json",
- "soroban-sdk 29.0.1",
+ "soroban-sdk",
  "soroban-sdk-tools",
 ]
 
@@ -1973,7 +1953,7 @@ name = "perch-registry-resolve"
 version = "0.1.1"
 dependencies = [
  "perch-registry-resolve-macro",
- "soroban-sdk 29.0.1",
+ "soroban-sdk",
 ]
 
 [[package]]
@@ -1983,7 +1963,7 @@ dependencies = [
  "proc-macro2",
  "quote",
  "sha2",
- "stellar-strkey 0.0.16",
+ "stellar-strkey",
  "syn 2.0.119",
 ]
 
@@ -2008,7 +1988,7 @@ dependencies = [
  "rule-eval",
  "rule-eval-conformance",
  "soroban-facade",
- "soroban-sdk 29.0.1",
+ "soroban-sdk",
 ]
 
 [[package]]
@@ -2031,7 +2011,7 @@ dependencies = [
  "perch-registry-resolve",
  "perch-rule-eval",
  "rule-eval",
- "soroban-sdk 29.0.1",
+ "soroban-sdk",
  "soroban-sdk-tools",
 ]
 
@@ -2039,7 +2019,7 @@ dependencies = [
 name = "perch-spending-limit"
 version = "0.1.5"
 dependencies = [
- "soroban-sdk 29.0.1",
+ "soroban-sdk",
  "stellar-accounts",
 ]
 
@@ -2065,7 +2045,7 @@ dependencies = [
  "perch-spending-limit",
  "rule-eval",
  "sha2",
- "soroban-sdk 29.0.1",
+ "soroban-sdk",
  "stellar-accounts",
 ]
 
@@ -2084,17 +2064,14 @@ dependencies = [
  "perch-recovery",
  "perch-recovery-interface",
  "perch-testkit",
- "perch-zk-pool",
- "perch-zk-primitives",
- "perch-zk-prover",
  "serde",
  "serde_json",
  "sha2",
- "soroban-sdk 29.0.1",
+ "soroban-sdk",
  "soroban-sdk-tools",
  "stellar-accounts",
- "stellar-strkey 0.0.16",
- "stellar-xdr 28.0.0",
+ "stellar-strkey",
+ "stellar-xdr",
  "ureq",
 ]
 
@@ -2103,54 +2080,8 @@ name = "perch-webauthn-verifier"
 version = "0.1.3"
 dependencies = [
  "perch-testkit",
- "soroban-sdk 29.0.1",
+ "soroban-sdk",
  "stellar-accounts",
-]
-
-[[package]]
-name = "perch-zk-adapter"
-version = "0.2.1"
-dependencies = [
- "perch-recovery-interface",
- "perch-zk-pool",
- "perch-zk-primitives",
- "perch-zk-prover",
- "serde_json",
- "soroban-sdk 29.0.1",
- "ultrahonk_soroban_verifier",
-]
-
-[[package]]
-name = "perch-zk-pool"
-version = "0.2.1"
-dependencies = [
- "perch-recovery-interface",
- "perch-zk-primitives",
- "perch-zk-prover",
- "serde_json",
- "soroban-sdk 29.0.1",
- "soroban-sdk-tools",
-]
-
-[[package]]
-name = "perch-zk-primitives"
-version = "0.1.0"
-dependencies = [
- "perch-recovery-interface",
- "soroban-poseidon",
- "soroban-sdk 29.0.1",
-]
-
-[[package]]
-name = "perch-zk-prover"
-version = "0.1.0"
-dependencies = [
- "perch-recovery-interface",
- "perch-zk-primitives",
- "serde",
- "serde_json",
- "sha2",
- "soroban-sdk 29.0.1",
 ]
 
 [[package]]
@@ -2398,10 +2329,10 @@ checksum = "d6f6ff9a378485b298a5286656da665ba74413d36db0979633275d2e708145d4"
 [[package]]
 name = "registry-traits"
 version = "0.1.0"
-source = "git+https://github.com/stellar-registry/contracts?rev=4925aeb68dc41c3152e07c1ab030fff3c06c22d0#4925aeb68dc41c3152e07c1ab030fff3c06c22d0"
+source = "git+https://github.com/stellar-registry/contracts?rev=1aa15eed19f801d5fb30316ab4b9e4048ca3e87c#1aa15eed19f801d5fb30316ab4b9e4048ca3e87c"
 dependencies = [
  "semver",
- "soroban-sdk 29.0.1",
+ "soroban-sdk",
 ]
 
 [[package]]
@@ -2431,12 +2362,12 @@ dependencies = [
 [[package]]
 name = "rule-eval"
 version = "0.1.0"
-source = "git+https://github.com/stellar-registry/soroban-rule-core?rev=3e181a537b4eaa7c164faec8a5f76f55746c1296#3e181a537b4eaa7c164faec8a5f76f55746c1296"
+source = "git+https://github.com/stellar-registry/soroban-rule-core?rev=1f9fe7468776558e71bb7f383d3cb3568f2d7f08#1f9fe7468776558e71bb7f383d3cb3568f2d7f08"
 
 [[package]]
 name = "rule-eval-conformance"
 version = "0.1.0"
-source = "git+https://github.com/stellar-registry/soroban-rule-core?rev=3e181a537b4eaa7c164faec8a5f76f55746c1296#3e181a537b4eaa7c164faec8a5f76f55746c1296"
+source = "git+https://github.com/stellar-registry/soroban-rule-core?rev=1f9fe7468776558e71bb7f383d3cb3568f2d7f08#1f9fe7468776558e71bb7f383d3cb3568f2d7f08"
 dependencies = [
  "rule-eval",
  "serde",
@@ -2743,18 +2674,6 @@ checksum = "8ed6a63f02c8539c91a8685a86f4099661ba3da017932f6ebbea6de3f0fa7c90"
 
 [[package]]
 name = "soroban-builtin-sdk-macros"
-version = "29.0.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d5696749a648fe7f29c5c1a1583d6d395ffbe69f9b9b9a4609801877a1c7d6df"
-dependencies = [
- "itertools",
- "proc-macro2",
- "quote",
- "syn 2.0.119",
-]
-
-[[package]]
-name = "soroban-builtin-sdk-macros"
 version = "30.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3bd91459be794a11fd6eafd7de96a117d0e94ec65f5ef8fc051d1e460d1a41de"
@@ -2767,50 +2686,21 @@ dependencies = [
 
 [[package]]
 name = "soroban-env-common"
-version = "29.0.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bea9253502d02a9068a3d187c003116c97a1e9de6117e76b7382258dada0c4c8"
-dependencies = [
- "arbitrary",
- "crate-git-revision 0.0.9",
- "ethnum",
- "num-derive",
- "num-traits",
- "serde",
- "soroban-env-macros 29.0.1",
- "soroban-wasmi 0.31.1-soroban.29.0.0",
- "static_assertions",
- "stellar-xdr 28.0.0",
- "wasmparser",
-]
-
-[[package]]
-name = "soroban-env-common"
 version = "30.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bc5edacd04539c3fa4190d3edd8b525be5693ccf743020db5b48b2aec34ed972"
 dependencies = [
  "arbitrary",
- "crate-git-revision 0.0.9",
+ "crate-git-revision",
  "ethnum",
  "num-derive",
  "num-traits",
  "serde",
- "soroban-env-macros 30.0.1",
- "soroban-wasmi 29.0.0",
+ "soroban-env-macros",
+ "soroban-wasmi",
  "static_assertions",
- "stellar-xdr 30.0.0",
+ "stellar-xdr",
  "wasmparser",
-]
-
-[[package]]
-name = "soroban-env-guest"
-version = "29.0.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "084dc57a7eb025c86061afe6d81cbe6435bc09a51c7bc6cde65b2f56d540af2e"
-dependencies = [
- "soroban-env-common 29.0.1",
- "static_assertions",
 ]
 
 [[package]]
@@ -2819,45 +2709,8 @@ version = "30.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "729211de769339f49fc8026426d3b7ee5482a9ca39f75c9c1906dbbb77e06afa"
 dependencies = [
- "soroban-env-common 30.0.1",
+ "soroban-env-common",
  "static_assertions",
-]
-
-[[package]]
-name = "soroban-env-host"
-version = "29.0.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e545c3ba835e63894f23dae1e5f1e0221b0b15ae2f119ddeb88c5eb2b4ae9751"
-dependencies = [
- "ark-bls12-381",
- "ark-bn254",
- "ark-ec",
- "ark-ff",
- "ark-serialize",
- "curve25519-dalek 5.0.0",
- "ecdsa",
- "ed25519-dalek",
- "elliptic-curve",
- "generic-array",
- "getrandom 0.2.17",
- "hex-literal",
- "hmac",
- "k256",
- "num-derive",
- "num-integer",
- "num-traits",
- "p256",
- "rand 0.8.7",
- "rand_chacha 0.3.1",
- "sec1",
- "sha2",
- "sha3",
- "soroban-builtin-sdk-macros 29.0.1",
- "soroban-env-common 29.0.1",
- "soroban-wasmi 0.31.1-soroban.29.0.0",
- "static_assertions",
- "stellar-strkey 0.0.13",
- "wasmparser",
 ]
 
 [[package]]
@@ -2890,27 +2743,12 @@ dependencies = [
  "sec1",
  "sha2",
  "sha3",
- "soroban-builtin-sdk-macros 30.0.1",
- "soroban-env-common 30.0.1",
- "soroban-wasmi 29.0.0",
+ "soroban-builtin-sdk-macros",
+ "soroban-env-common",
+ "soroban-wasmi",
  "static_assertions",
- "stellar-strkey 1.0.0",
+ "stellar-strkey",
  "wasmparser",
-]
-
-[[package]]
-name = "soroban-env-macros"
-version = "29.0.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "622821b8a1913f85fe66bbfbf0a0a3b3b4d1c71b5bd3e98afbed73ef7563f1ca"
-dependencies = [
- "itertools",
- "proc-macro2",
- "quote",
- "serde",
- "serde_json",
- "stellar-xdr 28.0.0",
- "syn 2.0.119",
 ]
 
 [[package]]
@@ -2924,32 +2762,32 @@ dependencies = [
  "quote",
  "serde",
  "serde_json",
- "stellar-xdr 30.0.0",
+ "stellar-xdr",
  "syn 2.0.119",
 ]
 
 [[package]]
 name = "soroban-facade"
 version = "0.1.0"
-source = "git+https://github.com/stellar-registry/soroban-rule-core?rev=3e181a537b4eaa7c164faec8a5f76f55746c1296#3e181a537b4eaa7c164faec8a5f76f55746c1296"
+source = "git+https://github.com/stellar-registry/soroban-rule-core?rev=1f9fe7468776558e71bb7f383d3cb3568f2d7f08#1f9fe7468776558e71bb7f383d3cb3568f2d7f08"
 dependencies = [
  "rule-eval",
- "soroban-sdk 29.0.1",
+ "soroban-sdk",
 ]
 
 [[package]]
 name = "soroban-flux"
 version = "0.1.0"
-source = "git+https://github.com/nidohq/soroban-flux?rev=c486b6c1a3dc66e07d08be1a71e30ec002cb04ba#c486b6c1a3dc66e07d08be1a71e30ec002cb04ba"
+source = "git+https://github.com/nidohq/soroban-flux?rev=55753a6d0d3a886bbf894f021b04e9457267c2e6#55753a6d0d3a886bbf894f021b04e9457267c2e6"
 dependencies = [
  "soroban-flux-rs",
- "soroban-sdk 29.0.1",
+ "soroban-sdk",
 ]
 
 [[package]]
 name = "soroban-flux-attrs"
 version = "0.1.0"
-source = "git+https://github.com/nidohq/soroban-flux?rev=c486b6c1a3dc66e07d08be1a71e30ec002cb04ba#c486b6c1a3dc66e07d08be1a71e30ec002cb04ba"
+source = "git+https://github.com/nidohq/soroban-flux?rev=55753a6d0d3a886bbf894f021b04e9457267c2e6#55753a6d0d3a886bbf894f021b04e9457267c2e6"
 dependencies = [
  "soroban-flux-attrs-impl",
 ]
@@ -2957,7 +2795,7 @@ dependencies = [
 [[package]]
 name = "soroban-flux-attrs-impl"
 version = "0.1.0"
-source = "git+https://github.com/nidohq/soroban-flux?rev=c486b6c1a3dc66e07d08be1a71e30ec002cb04ba#c486b6c1a3dc66e07d08be1a71e30ec002cb04ba"
+source = "git+https://github.com/nidohq/soroban-flux?rev=55753a6d0d3a886bbf894f021b04e9457267c2e6#55753a6d0d3a886bbf894f021b04e9457267c2e6"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -2967,91 +2805,45 @@ dependencies = [
 [[package]]
 name = "soroban-flux-rs"
 version = "0.1.0"
-source = "git+https://github.com/nidohq/soroban-flux?rev=c486b6c1a3dc66e07d08be1a71e30ec002cb04ba#c486b6c1a3dc66e07d08be1a71e30ec002cb04ba"
+source = "git+https://github.com/nidohq/soroban-flux?rev=55753a6d0d3a886bbf894f021b04e9457267c2e6#55753a6d0d3a886bbf894f021b04e9457267c2e6"
 dependencies = [
  "soroban-flux-attrs",
 ]
 
 [[package]]
 name = "soroban-ledger-snapshot"
-version = "29.0.1"
+version = "30.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "76086b30da4ad888d991f40ca28215cff394132aeaacecfa42e88d4e2cbcfd2b"
+checksum = "e5b25d7d43a31decb73cbe10ab8710faed60dbcfb859c1ca5c021700a53fc8fa"
 dependencies = [
  "serde",
  "serde_json",
  "serde_with",
- "soroban-env-common 29.0.1",
- "soroban-env-host 29.0.1",
- "thiserror",
-]
-
-[[package]]
-name = "soroban-ledger-snapshot"
-version = "30.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b5367bacca306345a0a2ad2b64f52862ac11f94fd1a51ea889c3f3aec3e9b8d1"
-dependencies = [
- "serde",
- "serde_json",
- "serde_with",
- "soroban-env-common 30.0.1",
- "soroban-env-host 30.0.1",
+ "soroban-env-common",
+ "soroban-env-host",
  "thiserror",
 ]
 
 [[package]]
 name = "soroban-meta"
-version = "30.0.0"
+version = "30.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3cde104af3149c6a19b07c9a2ecba4c3e0747c965e248ffcee838c763fe97c45"
+checksum = "28d6db2c6cc4bf4ba903f4b5ae573062a537bed7d7921ee5bd41a37c4b52644a"
 dependencies = [
- "stellar-xdr 30.0.0",
+ "stellar-xdr",
  "thiserror",
  "wasmparser",
 ]
 
 [[package]]
-name = "soroban-poseidon"
-version = "28.0.0"
-source = "git+https://github.com/bitswell-hq/stellar__rs-soroban-poseidon?rev=f2226191bf442dafa9972ca37db8975013d965a2#f2226191bf442dafa9972ca37db8975013d965a2"
-dependencies = [
- "soroban-sdk 29.0.1",
-]
-
-[[package]]
 name = "soroban-sdk"
-version = "29.0.1"
+version = "30.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6a3b97a76c88f413859bb670903b63af54d7ddb03303a5bd585fee8b9f2a3d8f"
+checksum = "8c35c9cae6129b65e43e80e3780bcb4091583a10f4065d829acd71207ef3c357"
 dependencies = [
  "arbitrary",
  "bytes-lit",
- "crate-git-revision 0.0.9",
- "ctor",
- "derive_arbitrary",
- "ed25519-dalek",
- "rand 0.8.7",
- "rustc_version",
- "serde",
- "serde_json",
- "soroban-env-guest 29.0.1",
- "soroban-env-host 29.0.1",
- "soroban-ledger-snapshot 29.0.1",
- "soroban-sdk-macros 29.0.1",
- "stellar-strkey 0.0.16",
- "visibility",
-]
-
-[[package]]
-name = "soroban-sdk"
-version = "30.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "80af0935fffbfbc58a2ea9ff69ad2922fbc7f5253748f5d8b00803837d6c0bc5"
-dependencies = [
- "arbitrary",
- "bytes-lit",
- "crate-git-revision 0.0.9",
+ "crate-git-revision",
  "ctor",
  "derive_arbitrary",
  "ed25519-dalek",
@@ -3060,21 +2852,21 @@ dependencies = [
  "semver",
  "serde",
  "serde_json",
- "soroban-env-guest 30.0.1",
- "soroban-env-host 30.0.1",
- "soroban-ledger-snapshot 30.0.0",
- "soroban-sdk-macros 30.0.0",
- "soroban-spec 30.0.0",
- "stellar-strkey 1.0.0",
- "stellar-xdr 30.0.0",
+ "soroban-env-guest",
+ "soroban-env-host",
+ "soroban-ledger-snapshot",
+ "soroban-sdk-macros",
+ "soroban-spec",
+ "stellar-strkey",
+ "stellar-xdr",
  "visibility",
 ]
 
 [[package]]
 name = "soroban-sdk-macros"
-version = "29.0.1"
+version = "30.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c4ad070a31d327a4cbe4eca2ead25eb1905ae022ec1d0f5ebd216e1fe00f064e"
+checksum = "c91912855b33305726f701aa76a5a01ea50995a69a2e7703827d8b9153451009"
 dependencies = [
  "darling 0.20.11",
  "heck",
@@ -3083,158 +2875,67 @@ dependencies = [
  "proc-macro2",
  "quote",
  "sha2",
- "soroban-env-common 29.0.1",
- "soroban-spec 29.0.1",
- "soroban-spec-rust 29.0.1",
- "stellar-xdr 28.0.0",
- "syn 2.0.119",
-]
-
-[[package]]
-name = "soroban-sdk-macros"
-version = "30.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e9c86878bfeec9644a79a108bb19ea47b78454fba15fc80b9139eb3a2c97da8e"
-dependencies = [
- "darling 0.20.11",
- "heck",
- "itertools",
- "macro-string",
- "proc-macro2",
- "quote",
- "sha2",
- "soroban-env-common 30.0.1",
- "soroban-spec 30.0.0",
- "soroban-spec-rust 30.0.0",
- "stellar-xdr 30.0.0",
+ "soroban-env-common",
+ "soroban-spec",
+ "soroban-spec-rust",
+ "stellar-xdr",
  "syn 2.0.119",
 ]
 
 [[package]]
 name = "soroban-sdk-tools"
-version = "0.1.5"
+version = "0.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5a318fecd849f3183bc1ec486d07609e3e5682bbbd35c2b3e56f95228b7a993c"
+checksum = "898c9ba93d1d896ffaf74dd28cf045cc769b0fa33fb9a3422262980ba21eda5d"
 dependencies = [
- "soroban-sdk 29.0.1",
+ "soroban-sdk",
  "soroban-sdk-tools-macro",
 ]
 
 [[package]]
 name = "soroban-sdk-tools-macro"
-version = "0.1.5"
+version = "0.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "844dd8d87b712d024c1927771c8668115796a1a8ab54082fa6fb57429db20b53"
+checksum = "21bf1624086be11414b996b8587ccc472639c1b4483c86d79b25c53b7b9392c6"
 dependencies = [
  "darling 0.23.0",
  "heck",
  "proc-macro2",
  "quote",
  "sha2",
- "soroban-spec 28.0.0",
- "soroban-spec-rust 28.0.0",
- "stellar-xdr 28.0.0",
+ "soroban-spec",
+ "soroban-spec-rust",
+ "stellar-xdr",
  "syn 2.0.119",
 ]
 
 [[package]]
 name = "soroban-spec"
-version = "28.0.0"
+version = "30.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2f48c8e183fc140ccd89e1fe1663cc605fb18641967c0bb591f64887599fde59"
+checksum = "5df55fa481f403a3c8dc6b1a80c699aaf5348af2e22518da5d88ffc9cff68e3b"
 dependencies = [
  "base64",
- "sha2",
- "stellar-xdr 28.0.0",
- "thiserror",
- "wasmparser",
-]
-
-[[package]]
-name = "soroban-spec"
-version = "29.0.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "092d55c5563d973c681fb8016fb9bc47a9e8c3d3aa4a5dafcc1c3d4ebc415829"
-dependencies = [
- "base64",
- "sha2",
- "stellar-xdr 28.0.0",
- "thiserror",
- "wasmparser",
-]
-
-[[package]]
-name = "soroban-spec"
-version = "30.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "41b3a65a9bc1f459a3a3d7fa49b527ebeee4d56b9b3ae810b702afda7db529a1"
-dependencies = [
- "base64",
- "stellar-xdr 30.0.0",
+ "stellar-xdr",
  "thiserror",
  "wasmparser",
 ]
 
 [[package]]
 name = "soroban-spec-rust"
-version = "28.0.0"
+version = "30.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "40cd0021887fd047e9f63cea36da35b202881bc0e0dbcc067a146137ca46f192"
-dependencies = [
- "prettyplease",
- "proc-macro2",
- "quote",
- "sha2",
- "soroban-spec 28.0.0",
- "stellar-xdr 28.0.0",
- "syn 2.0.119",
- "thiserror",
-]
-
-[[package]]
-name = "soroban-spec-rust"
-version = "29.0.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "436d5b4febf91dcefec2366436363b1826a0c36e19296eb32bedfe41078d48ff"
-dependencies = [
- "prettyplease",
- "proc-macro2",
- "quote",
- "sha2",
- "soroban-spec 29.0.1",
- "stellar-xdr 28.0.0",
- "syn 2.0.119",
- "thiserror",
-]
-
-[[package]]
-name = "soroban-spec-rust"
-version = "30.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a17cdc378fbcadeb33db717f4704e1a033dc30ce63506ba23980ca2e08347359"
+checksum = "c02c452d59b198fb34dd7eedde99469ee554597ed9cfb181867cc9174f9f7510"
 dependencies = [
  "prettyplease",
  "proc-macro2",
  "quote",
  "sha2",
  "soroban-meta",
- "soroban-spec 30.0.0",
- "stellar-xdr 30.0.0",
+ "soroban-spec",
+ "stellar-xdr",
  "syn 2.0.119",
  "thiserror",
-]
-
-[[package]]
-name = "soroban-wasmi"
-version = "0.31.1-soroban.29.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3c596eadd9cbbbef8a33972972bd3c482de5ad44f42a3e8f2c69be21ec8e6d00"
-dependencies = [
- "smallvec",
- "spin",
- "wasmi_arena",
- "wasmi_core",
- "wasmparser-nostd",
 ]
 
 [[package]]
@@ -3296,33 +2997,12 @@ checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
 
 [[package]]
 name = "stellar-accounts"
-version = "0.7.1"
-source = "git+https://github.com/bitswell-hq/theahaco__stellar-contracts-OZ.git?rev=42089fc90684fdab33a85eac3e8311259b69a61b#42089fc90684fdab33a85eac3e8311259b69a61b"
+version = "0.8.0"
+source = "git+https://github.com/OpenZeppelin/stellar-contracts.git?rev=bb10b0a51dd331e6cacb6adf7bf87b706e413a12#bb10b0a51dd331e6cacb6adf7bf87b706e413a12"
 dependencies = [
  "serde",
  "serde-json-core",
- "soroban-sdk 29.0.1",
-]
-
-[[package]]
-name = "stellar-strkey"
-version = "0.0.13"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ee1832fb50c651ad10f734aaf5d31ca5acdfb197a6ecda64d93fcdb8885af913"
-dependencies = [
- "crate-git-revision 0.0.6",
- "data-encoding",
-]
-
-[[package]]
-name = "stellar-strkey"
-version = "0.0.16"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "084afcb0d458c3d5d5baa2d294b18f881e62cc258ef539d8fdf68be7dbe45520"
-dependencies = [
- "crate-git-revision 0.0.6",
- "data-encoding",
- "heapless 0.8.0",
+ "soroban-sdk",
 ]
 
 [[package]]
@@ -3331,30 +3011,10 @@ version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5038ed2bf4e11842210d118f65791d8ca4747622daddd222338b3d06b6051bc1"
 dependencies = [
- "crate-git-revision 0.0.9",
+ "crate-git-revision",
  "data-encoding",
- "heapless 0.9.4",
+ "heapless",
  "zeroize",
-]
-
-[[package]]
-name = "stellar-xdr"
-version = "28.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f93d09ff8b9f919b084f664003c4c546ac66a76affd5429460dbe29f4b326f8e"
-dependencies = [
- "arbitrary",
- "base64",
- "cfg_eval",
- "crate-git-revision 0.0.9",
- "escape-bytes",
- "ethnum",
- "hex",
- "serde",
- "serde_json",
- "serde_with",
- "sha2",
- "stellar-strkey 0.0.13",
 ]
 
 [[package]]
@@ -3366,14 +3026,15 @@ dependencies = [
  "arbitrary",
  "base64",
  "cfg_eval",
- "crate-git-revision 0.0.9",
+ "crate-git-revision",
  "escape-bytes",
  "ethnum",
  "hex",
  "serde",
+ "serde_json",
  "serde_with",
  "sha2",
- "stellar-strkey 1.0.0",
+ "stellar-strkey",
 ]
 
 [[package]]
@@ -3514,13 +3175,6 @@ name = "typenum"
 version = "1.20.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20"
-
-[[package]]
-name = "ultrahonk_soroban_verifier"
-version = "0.1.0"
-dependencies = [
- "soroban-sdk 29.0.1",
-]
 
 [[package]]
 name = "unarray"

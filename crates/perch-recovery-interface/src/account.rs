@@ -110,7 +110,9 @@ impl UpgradeRequest {
 /// - `rcv_install`: the controller hook the account calls when it installs
 ///   the recovery rule.
 /// - `rcv_complete`: the controller hook that decides a completion.
-/// - `rcv_insert`: the pool's account-bound leaf insertion.
+/// - `rcv_insert`: the ZK pool's account-bound leaf insertion. No recovery
+///   mode calls a pool now, but deployed pools still accept an insertion
+///   authorized by the account, so the name stays reserved.
 /// - `rcv_gate`: the account's own hook through which its adopted
 ///   controller sets or clears the `Protected` freeze mirror. It requires
 ///   the controller's authorization, which only the controller's own code
@@ -152,6 +154,10 @@ pub fn is_reserved_invoker_only(e: &Env, fn_name: &Symbol) -> bool {
 /// - `submit_guardian`: guardian evidence for a recovery attempt (T2).
 /// - `approve_change`: a guardian's approval of a reconfiguration or an
 ///   upgrade.
+///
+/// Key guardians' `submit_key_guardian` and `approve_change_key` are not
+/// listed: they collect no account's authorization, so no account rule can
+/// cast them.
 pub const GUARDIAN_APPROVAL_FNS: [&str; 2] = ["submit_guardian", "approve_change"];
 
 /// Whether `fn_name` is in [`GUARDIAN_APPROVAL_FNS`].
@@ -185,8 +191,6 @@ pub trait RecoveryAccountInterface {
     fn doc_compiler(e: &Env) -> Address;
     /// Whether a credential fingerprint is in the permanent revoked set.
     fn is_revoked(e: &Env, fingerprint: BytesN<32>) -> bool;
-    /// Whether an enrollment id was ever enrolled by this account.
-    fn is_enrolled_id(e: &Env, enrollment_id: BytesN<32>) -> bool;
     /// The `request_id` the next `schedule_upgrade` will use.
     fn next_upgrade_request_id(e: &Env) -> u64;
     /// Set (`frozen_until > 0`) or clear (`0`) the `Protected` freeze
@@ -308,7 +312,6 @@ mod test {
             assert!(!is_reserved_invoker_only(&e, &Symbol::new(&e, name)));
         }
         for name in RESERVED_INVOKER_ONLY_FNS.into_iter().chain([
-            "submit_zk",
             "begin_lost_key",
             "submit_guardian_",
             "approve",

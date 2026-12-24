@@ -7,8 +7,6 @@ export * as legacyAccount from './legacy-account.js';
 export * as legacyDocCompiler from './legacy-doc-compiler.js';
 export * as factory from './factory.js';
 export * as recovery from './recovery.js';
-export * as pool from './pool.js';
-export * as adapter from './adapter.js';
 export * as webauthnVerifier from './webauthn-verifier.js';
 export * as docCompiler from './doc-compiler.js';
 export { addressOf } from './deployment.js';

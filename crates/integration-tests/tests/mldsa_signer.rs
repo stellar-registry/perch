@@ -5,13 +5,13 @@
 //! rule-eval over the rules the account stores. No mocked auth for the signer
 //! under test.
 //!
-//! The verifier is perch-mldsa-verifier 0.1.1 as released, which verifies in
-//! guest wasm ([`GUEST_VERIFIER`]). The crate's own source is built on
-//! soroban-sdk 30 and verifies with the protocol-30 host function, which this
-//! workspace's protocol-29 test host cannot load or run; its key, signature
-//! encoding and context are 0.1.1's, so what this file proves of the account
-//! holds for either. `crates/perch-mldsa-verifier/src/test.rs` checks the new
-//! verifier's refusals reach an account's `__check_auth`.
+//! The verifier is perch-mldsa-verifier's own source, registered in-process,
+//! which verifies with the protocol-30 host function. Its key commitment,
+//! signature encoding and context are restated here, not imported, so the
+//! signing side does not borrow the verifier's code. Released 0.1.1, which
+//! verifies in guest wasm, has the same key, encoding and context.
+//! `crates/perch-mldsa-verifier/src/test.rs` checks the verifier's refusals
+//! reach an account's `__check_auth`.
 //!
 //! - The constructor's admin rule with the ML-DSA key as its signer: it
 //!   authorizes the account; another key's signature, a tampered one, one
@@ -34,6 +34,7 @@ use perch_account::PerchAccount;
 use perch_account_types::{AuthPayload, Signer};
 use perch_doc_compiler::{DocCompilerError, PerchDocCompiler, PerchDocCompilerClient};
 use perch_ed25519_verifier::PerchEd25519Verifier;
+use perch_mldsa_verifier::PerchMlDsaVerifier;
 use perch_smart_account::testutils::{install_rule, remove_rule};
 use perch_testkit::{
     auth_digest, ci_publish_rule, fixture, AnyKeyVerifier, FIXTURE_NETWORK, FIXTURE_VERIFIERS,
@@ -42,13 +43,6 @@ use soroban_sdk::auth::{Context, ContractContext};
 use soroban_sdk::testutils::{Address as _, Ledger as _};
 use soroban_sdk::xdr::ToXdr;
 use soroban_sdk::{contracttype, map, vec, Address, Bytes, BytesN, Env, IntoVal, Map, Symbol, Vec};
-
-/// perch-mldsa-verifier 0.1.1's release wasm (GitHub release
-/// `perch-mldsa-verifier-v0.1.1`), the code published in
-/// `perch/constructorless` under [`GUEST_VERIFIER_SHA256`].
-const GUEST_VERIFIER: &[u8] = include_bytes!("fixtures/perch-mldsa-verifier-0.1.1.wasm");
-const GUEST_VERIFIER_SHA256: &str =
-    "4d460f5bed51cb5ad2e37348e75528be41d958b183e9a262217d1d1b69f89449";
 
 /// The verifier's context string (`perch_mldsa_verifier::SIG_CONTEXT`).
 const SIG_CONTEXT: &[u8] = b"nido-mldsa-v1";
@@ -158,7 +152,7 @@ struct World {
 /// A `PerchAccount` whose constructor admin is the ML-DSA key.
 fn setup() -> World {
     let env = Env::default();
-    let verifier = perch_testkit::verifiers::deploy_wasm(&env, GUEST_VERIFIER);
+    let verifier = perch_testkit::verifiers::deploy(&env, PerchMlDsaVerifier);
     let key = MlDsaKey::from_seed(7);
     let signer = Signer::External(verifier.clone(), key.key_data(&env));
     let account = account_with_admin(&env, vec![&env, signer]);
@@ -232,15 +226,6 @@ impl World {
     }
 }
 
-#[test]
-fn the_verifier_is_the_released_guest_wasm() {
-    use sha2::{Digest, Sha256};
-    assert_eq!(
-        hex::encode(Sha256::digest(GUEST_VERIFIER)),
-        GUEST_VERIFIER_SHA256
-    );
-}
-
 // --- the constructor's admin rule -------------------------------------------
 
 #[test]
@@ -306,7 +291,7 @@ fn the_raw_public_key_is_refused_as_a_signer_key() {
     // itself is over the account's key limit, refused before any verifier
     // is asked.
     let env = Env::default();
-    let verifier = perch_testkit::verifiers::deploy_wasm(&env, GUEST_VERIFIER);
+    let verifier = perch_testkit::verifiers::deploy(&env, PerchMlDsaVerifier);
     let key = MlDsaKey::from_seed(7);
     let raw = Signer::External(verifier, Bytes::from_slice(&env, &key.public_key));
     let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -455,9 +440,9 @@ fn compile_with_ci(key_hex: &str) -> Result<(), DocCompilerError> {
         AnyKeyVerifier,
         "fixture-admin-verifier@1.0.0",
     );
-    let verifier = perch_testkit::verifiers::deploy_wasm_named(
+    let verifier = perch_testkit::verifiers::deploy_named(
         &env,
-        GUEST_VERIFIER,
+        PerchMlDsaVerifier,
         "perch-mldsa-verifier@1.0.0",
     );
     let compiler = env.register(PerchDocCompiler, ());

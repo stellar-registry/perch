@@ -1,6 +1,6 @@
 [package]
 name = "perch-testnet"
-description = "Exercise a deployed perch stack on testnet: passkey owners, G-account guardians, real proofs, enforcing auth, measured transactions"
+description = "Exercise a deployed perch stack on testnet: passkey owners, G-account guardians, enforcing auth, measured transactions"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -21,17 +21,13 @@ perch-recovery = { version = "0.3.0", path = "../perch-recovery" }
 perch-recovery-interface = { version = "0.1.0", path = "../perch-recovery-interface" }
 perch-account = { version = "0.7.0", path = "../perch-account" }
 perch-doc-compiler = { version = "0.5.0", path = "../perch-doc-compiler", default-features = false }
-perch-zk-pool = { version = "0.2.1", path = "../perch-zk-pool" }
-perch-zk-primitives = { version = "0.1.0", path = "../perch-zk-primitives" }
-# Witnesses and real proofs with the pinned nargo/bb.
-perch-zk-prover = { version = "0.1.0", path = "../perch-zk-prover" }
 stellar-accounts = { workspace = true }
 # testutils: a host `Env` encodes contract types to ScVal and runs the
-# statement digest and Poseidon2 exactly as the contracts do.
+# statement digest exactly as the contracts do.
 soroban-sdk = { workspace = true, features = ["testutils"] }
 soroban-sdk-tools = { workspace = true }
-stellar-xdr = { version = "=28.0.0", features = ["base64", "serde", "serde_json"] }
-stellar-strkey = "=0.0.16"
+stellar-xdr = { version = "=30.0.0", features = ["base64", "serde", "serde_json"] }
+stellar-strkey = "=1.0.0"
 ed25519-dalek = "2"
 sha2 = "0.10"
 hex = "0.4"

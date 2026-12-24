@@ -4,35 +4,32 @@ test:
 build:
     cargo build --workspace
 
-# Builds every cdylib package (the deployable contracts and bench-rpn) but
-# perch-mldsa-verifier to target/stellar/$STELLAR_NETWORK/ ("local" when
-# unset). The deployable crates carry [package.metadata.stellar] cargo_inherit,
-# so scaffold injects their name/binver wasm meta; bench-rpn has no metadata
-# section (it is never published) and builds meta-less. Plain
-# `stellar contract build` would produce meta-less wasm for ALL of them — don't
-# mix. perch-mldsa-verifier is on soroban-sdk 30 and builds only with
-# stellar-cli >= 30: `stellar contract build --package perch-mldsa-verifier`.
+# Builds every cdylib package (the deployable contracts and bench-rpn) with
+# `stellar contract build` to target/stellar/$STELLAR_NETWORK/ ("local" when
+# unset): the meta-less wasm CI's source stack runs. soroban-sdk 30's build
+# script refuses a build system older than stellar-cli 30, which scaffold
+# 0.0.27 is, so the wasm carries no scaffold name/binver meta.
 build-contracts:
     #!/usr/bin/env bash
     set -euo pipefail
+    out="target/stellar/${STELLAR_NETWORK:-local}"
     packages=$(cargo metadata --no-deps --format-version 1 | jq -r '
       .packages[]
       | select(any(.targets[]; .crate_types | index("cdylib")))
-      | .name
-      | select(. != "perch-mldsa-verifier")')
+      | .name')
     for package in $packages; do
-      stellar scaffold build --package "$package"
+      stellar contract build --package "$package" --out-dir "$out"
     done
 
 # Regenerate the interpreter TS bindings (packages/perch-interpreter-js/
-# src/index.ts) from the scaffold-built wasm. The committed file is generated,
+# src/index.ts) from the built wasm. The committed file is generated,
 # never hand-edited; the recipe preserves its leading comment header. Run after
 # changing the interpreter's exported surface or `#[contracttype]`s, review the
 # diff, then rerun the package suite (its golden XDR tests catch wire drift).
 bindings-interpreter-js:
     #!/usr/bin/env bash
     set -euo pipefail
-    stellar scaffold build --package perch-interpreter
+    stellar contract build --package perch-interpreter --out-dir "target/stellar/${STELLAR_NETWORK:-local}"
     out=$(mktemp -d)
     stellar contract bindings typescript \
       --wasm "target/stellar/${STELLAR_NETWORK:-local}/perch_interpreter.wasm" \
@@ -50,37 +47,6 @@ bindings-interpreter-js:
 # `cargo test --workspace`). See docs/schema.md.
 schema:
     cargo run -q -p perch-schema --bin perch-schema-gen -- --write
-
-# Build the ZK recovery pool and adapter wasm, plus the depth-24 fallback build
-# of both under target/zk-d24/ (for the depth comparison in docs/zk/). Wasm
-# builds go through `stellar contract build` (soroban-sdk 28+ refuses any
-# build system that does not shake the contract spec); `--optimize=false`
-# keeps the bytes cargo emits.
-zk-wasm:
-    stellar contract build --package perch-zk-pool --optimize=false
-    stellar contract build --package perch-zk-adapter --optimize=false
-    CARGO_TARGET_DIR=target/zk-d24 stellar contract build --package perch-zk-pool \
-      --optimize=false --features tree-depth-24
-    CARGO_TARGET_DIR=target/zk-d24 stellar contract build --package perch-zk-adapter \
-      --optimize=false --features tree-depth-24
-
-# Regenerate (or `just zk-artifacts check`) the circuit artifacts, VKs, proof
-# fixtures, and circuits/manifest.json. Installs the pinned nargo/bb under
-# target/zk-toolchain/ first; never touches a global nargo or bb.
-zk-artifacts mode="generate":
-    #!/usr/bin/env bash
-    set -euo pipefail
-    eval "$(scripts/zk-toolchain.sh)"
-    cargo run -q -p perch-zk-prover --bin perch-zk-fixtures -- {{mode}}
-
-# Measure proving (native bb, both depths) and on-chain costs (metered wasm,
-# both depths) for docs/zk/measurements.md.
-zk-bench runs="7": zk-wasm
-    #!/usr/bin/env bash
-    set -euo pipefail
-    eval "$(scripts/zk-toolchain.sh)"
-    cargo run -q -p perch-zk-prover --bin perch-zk-fixtures -- bench {{runs}}
-    cargo test -q -p perch-zk-adapter --test costs -- --ignored --nocapture --test-threads 1
 
 check:
     cargo fmt --all --check
@@ -120,11 +86,11 @@ drt: formal
       ../testdata/ci-publish-delegated.canonical.json \
       ../testdata/ci-publish-threshold.canonical.json \
       ../testdata/ci-publish-recovery.canonical.json \
-      ../testdata/ci-publish-recovery-combined.canonical.json \
       --recovery \
       ../testdata/recovery/config-guardian-only.canonical.json \
-      ../testdata/recovery/config-zk-only.canonical.json \
-      ../testdata/recovery/config-combined.canonical.json
+      ../testdata/recovery/config-guardian-only-loss.canonical.json \
+      ../testdata/recovery/config-key-guardians.canonical.json \
+      ../testdata/recovery/config-key-guardians-only.canonical.json
 
 # Per-policy SMT prover (needs z3, e.g. `brew install z3`): dead rules,
 # intent conformance, semantic attenuation. Example:

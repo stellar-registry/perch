@@ -80,21 +80,12 @@ pub struct ModelSigner {
     pub signer: Signer,
 }
 
-/// `rule_eval::ZkFactor`.
-#[contracttype]
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct ModelZk {
-    pub adapter: Address,
-    pub pool: Address,
-}
-
-/// `rule_eval::Recovery`.
+/// `rule_eval::Recovery`, whose ZK factor is always absent: perch
+/// recovery has no ZK mode.
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ModelRecovery {
     pub controller: Address,
-    /// Zero or one entries.
-    pub zk: Vec<ModelZk>,
 }
 
 /// `rule_eval::Doc`.
@@ -186,25 +177,15 @@ fn rule(e: &Env, r: &ModelRule, known: &mut Addresses) -> Option<rule_eval::DocR
 }
 
 fn recovery(e: &Env, r: &ModelRecovery, known: &mut Addresses) -> Option<rule_eval::Recovery> {
-    if r.zk.len() > 1 {
-        return None;
-    }
-    let zk = match r.zk.first() {
-        Some(z) => Some(rule_eval::ZkFactor {
-            adapter: known.read(e, &z.adapter)?,
-            pool: known.read(e, &z.pool)?,
-        }),
-        None => None,
-    };
     Some(rule_eval::Recovery {
         controller: known.read(e, &r.controller)?,
-        zk,
+        zk: None,
     })
 }
 
-/// The document `m` mirrors, or `None` when it holds more than one cap,
-/// zero-knowledge factor or recovery configuration where one is the most,
-/// or an address the facade refuses.
+/// The document `m` mirrors, or `None` when it holds more than one cap or
+/// recovery configuration where one is the most, or an address the facade
+/// refuses.
 #[must_use]
 pub fn doc_of(e: &Env, m: &CompiledModel) -> Option<rule_eval::Doc> {
     doc_of_in(e, m, &mut Addresses::default())
@@ -246,12 +227,12 @@ pub use from_ir::{model_of, ModelError};
 mod from_ir {
     use crate::StoredAuthRoot;
     use perch_account_types::Signer;
-    use perch_ir::{ArgPred, PolicyDoc, Principals, RecoveryMode, Scope, SignerMethod};
+    use perch_ir::{ArgPred, PolicyDoc, Principals, Scope, SignerMethod};
     use soroban_sdk::{Address, Bytes, Env, String, Symbol, Vec};
 
     use super::{
         CompiledModel, ModelArg, ModelCap, ModelPred, ModelPrincipals, ModelRecovery, ModelRule,
-        ModelScope, ModelSigner, ModelZk,
+        ModelScope, ModelSigner,
     };
 
     /// Why a validated document has no model.
@@ -370,16 +351,8 @@ mod from_ir {
         }
         let mut recovery = Vec::new(e);
         if let Some(r) = &d.recovery {
-            let mut zk = Vec::new(e);
-            if let RecoveryMode::ZkOnly(z) | RecoveryMode::Combined(_, z) = &r.mode {
-                zk.push_back(ModelZk {
-                    adapter: Address::from_str(e, &z.adapter),
-                    pool: Address::from_str(e, &z.pool),
-                });
-            }
             recovery.push_back(ModelRecovery {
                 controller: Address::from_str(e, &r.controller),
-                zk,
             });
         }
         Ok(CompiledModel {

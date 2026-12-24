@@ -128,25 +128,27 @@ const rule = z
 // being omitted (not `undefined`-but-present) is what keeps recovery-absent
 // documents hash-identical to before this field existed.
 
-const guardianFields = { guardians: z.array(z.string()), quorum: u32 };
-// perch-ir's `ZkFactor`: every field required. The 64-lowercase-hex shape of
-// `circuit-id`/`enrollment-id`/`commitment` (and `commitment` being a
-// canonical BN254 field element) is checked only by Rust `validate()`, like
-// `baseline`'s `doc-hash`.
-const zkFields = {
-  adapter: z.string(),
-  'circuit-id': z.string(),
-  pool: z.string(),
-  'enrollment-id': z.string(),
-  commitment: z.string(),
-};
-
-const guardianOnlyMode = z.object({ type: z.literal('guardian-only'), ...guardianFields }).strict();
-const zkOnlyMode = z.object({ type: z.literal('zk-only'), ...zkFields }).strict();
-const combinedMode = z
-  .object({ type: z.literal('combined'), ...guardianFields, ...zkFields })
+// perch-ir's `KeyGuardian`: a verifier named in `perch/verifiers` and its
+// canonical key data. The name is required: a key guardian's verifier is
+// always resolved (spec D17).
+const keyGuardian = z
+  .object({ 'verifier-name': z.string(), verifier: z.string(), key: z.string() })
   .strict();
-const recoveryMode = z.discriminatedUnion('type', [guardianOnlyMode, zkOnlyMode, combinedMode]);
+
+// perch-ir's `RecoveryMode`: address guardians, key guardians, and their
+// quorum. Each member is optional and non-empty when present: an empty one is
+// spelled by omitting it, so a guardian set has one spelling. That at least
+// one guardian exists, the 64-lowercase-hex shapes of a key guardian's `key`
+// and `baseline`'s `doc-hash`, and distinct keys are checked only by Rust
+// `validate()`.
+const recoveryMode = z
+  .object({
+    type: z.literal('guardian-only'),
+    guardians: z.array(z.string()).min(1).optional(),
+    'key-guardians': z.array(keyGuardian).min(1).optional(),
+    quorum: u32,
+  })
+  .strict();
 
 const baselineCommitment = z.object({ 'doc-hash': z.string() }).strict();
 
@@ -184,6 +186,7 @@ export type AuthRoot = z.infer<typeof authRoot>;
 export type CapConstraint = z.infer<typeof capConstraint>;
 export type RecoveryConfig = z.infer<typeof recoveryConfig>;
 export type RecoveryMode = z.infer<typeof recoveryMode>;
+export type KeyGuardian = z.infer<typeof keyGuardian>;
 
 /** Parse and validate an already-JSON-parsed value into a PolicyDoc, throwing a
  *  ZodError on any shape/version/unknown-field violation (fail-closed). */

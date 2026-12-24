@@ -177,9 +177,9 @@ pub enum Scope {
     /// Administrative operations on the smart account itself
     /// (signer/rule changes, upgrades).
     SelfAdmin(SelfAdminScope),
-    /// Calls into every contract except the contracts the document's
-    /// `recovery` member names (its controller, and its ZK factor's adapter
-    /// and pool), the account itself included, of every function except the
+    /// Calls into every contract except the recovery controller the
+    /// document's `recovery` member names, the account itself included, of
+    /// every function except the
     /// guardian approvals and token-admin functions. It is a shape of the
     /// account's admin rule: an account document's `any-contract` rule must
     /// be one (`all` principals and no other limit), and a grant document
@@ -400,9 +400,7 @@ pub struct RecoveryConfig {
     /// Who may change this configuration, and what the account may do while
     /// an attempt is authorized (spec D1, D4).
     pub profile: RecoveryProfile,
-    /// How a recovery attempt is evidenced: guardians, ZK, or both against
-    /// the same statement. A `guardian-only` document has no ZK-shaped field
-    /// anywhere to leave unset.
+    /// How a recovery attempt is evidenced: a guardian quorum.
     pub mode: RecoveryMode,
     /// The recovery controller instance this account has adopted (a
     /// constructorless, immutable contract's address, C-address strkey).
@@ -440,52 +438,46 @@ pub enum RecoveryProfile {
     Protected,
 }
 
-/// How a recovery attempt is authorized. Tagged with `"type"`:
-/// `"guardian-only"`, `"zk-only"`, or `"combined"`. Combined requires *both*
-/// factors against the same statement, never either alone.
+/// How a recovery attempt is authorized. Tagged with `"type"`; the one
+/// mode is `"guardian-only"`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RecoveryMode {
-    /// Guardian quorum only. No ZK secret, Merkle membership, or proof
-    /// generation is involved anywhere in this mode.
+    /// A guardian quorum.
     GuardianOnly(GuardianSet),
-    /// Zero-knowledge proof only.
-    ZkOnly(ZkFactor),
-    /// Both a valid proof and guardian quorum, over the same statement.
-    Combined(GuardianSet, ZkFactor),
 }
 
 /// An M-of-N guardian quorum: independent principals (not document signers)
-/// that approve a recovery statement by their own on-chain authorization.
+/// that approve a recovery statement. An address guardian approves by its own
+/// on-chain authorization, a key guardian by a signature its verifier accepts.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GuardianSet {
-    /// Guardian addresses (G- or C-address strkey). Must be non-empty and
-    /// contain no address twice.
+    /// Address guardians (G- or C-address strkey), no address twice. Omitted
+    /// from the canonical form when empty.
     pub guardians: Vec<String>,
-    /// How many of `guardians` must authorize. Must satisfy
-    /// `1 <= quorum <= guardians.len()`.
+    /// Key guardians, no key twice. Omitted from the canonical form when
+    /// empty, so a document without key guardians keeps its canonical bytes.
+    pub key_guardians: Vec<KeyGuardian>,
+    /// How many guardians, address or key, must approve. Must satisfy
+    /// `1 <= quorum <= guardians.len() + key_guardians.len()`.
     pub quorum: u32,
 }
 
-/// The zero-knowledge factor of a [`RecoveryMode`] (spec §3.1). Every field
-/// is part of the reviewed configuration text, so `config_hash` binds the
-/// commitment as well as the contracts that check proofs against it.
+/// A guardian that is a key rather than an account (spec D17): a verifier
+/// published in Perch's `perch/verifiers` registry and that verifier's
+/// canonical key data. Its evidence is a signature over the recovery
+/// statement's digest that the verifier accepts.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ZkFactor {
-    /// The ZK adapter the controller calls (C-address strkey). It pins its
-    /// proof verifier at build time.
-    pub adapter: String,
-    /// `sha256` of the verifier's verification key, as 64 lowercase hex
-    /// characters. The adapter refuses any other circuit.
-    pub circuit_id: String,
-    /// The membership pool (C-address strkey) whose roots proofs must use.
-    pub pool: String,
-    /// 32 random bytes naming the enrolled credential, as 64 lowercase hex
-    /// characters. Bound into the credential's leaf and nullifier; an
-    /// account never enrolls the same id twice.
-    pub enrollment_id: String,
-    /// The credential's inner commitment `Poseidon2(DOM_LEAF, secret)`, as 64
-    /// lowercase hex characters encoding a canonical BN254 field element.
-    pub commitment: String,
+pub struct KeyGuardian {
+    /// The verifier's name in `perch/verifiers`, as `<name>@<version>` with
+    /// an exact version ([`crate::verifier::parse_verifier_name`]). The doc
+    /// compiler resolves it on-chain and refuses the document unless it
+    /// resolves to [`Self::verifier`], as for a named external signer.
+    pub verifier_name: String,
+    /// The verifier's contract address (C-address strkey).
+    pub verifier: String,
+    /// The verifier's canonical key data, 32 bytes as 64 lowercase hex: for
+    /// `perch-mldsa-verifier`, `sha256` of the ML-DSA-65 public key.
+    pub key: String,
 }
 
 /// Commitment to a policy document that compromise recovery restores (with

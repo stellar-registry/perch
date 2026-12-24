@@ -164,33 +164,28 @@ export class RuleBuilder {
   }
 }
 
-/** The zero-knowledge factor of a {@link RecoveryModeSpec}, mirroring
- *  perch-ir's `ZkFactor`. Every field is required. */
-export interface ZkFactorSpec {
-  /** The ZK adapter the controller calls (C-strkey). It pins its proof
-   *  verifier at build time. */
-  adapter: string;
-  /** `sha256` of the verifier's verification key, 64 lowercase hex chars. */
-  circuitId: string;
-  /** The membership pool (C-strkey) whose roots proofs must use. */
-  pool: string;
-  /** 32 random bytes naming the enrolled credential, 64 lowercase hex chars.
-   *  An account never enrolls the same id twice. */
-  enrollmentId: string;
-  /** The credential's inner commitment `Poseidon2(DOM_LEAF, secret)`, 64
-   *  lowercase hex chars encoding a canonical BN254 field element. */
-  commitment: string;
+/** A guardian that is a key (spec D17): a verifier published in
+ *  `perch/verifiers` and that verifier's canonical key data (64 lowercase
+ *  hex; for `perch-mldsa-verifier`, `sha256` of the ML-DSA-65 public key). */
+export interface KeyGuardianSpec {
+  /** The verifier's `<name>@<version>` in `perch/verifiers`. */
+  verifierName: string;
+  /** The verifier's address (C-strkey). */
+  verifier: string;
+  key: string;
 }
 
 /** How a recovery attempt is authorized, camelCase like the other builder
  *  inputs; {@link PolicyBuilder.recovery} maps it onto the kebab-case,
- *  type-tagged wire shape. Guardian-only carries no ZK field to leave unset,
- *  and zk-only carries no guardian field — mirroring perch-ir's
- *  `RecoveryMode` enum, so guardian-only recovery needs no ZK machinery. */
-export type RecoveryModeSpec =
-  | { kind: 'guardian-only'; guardians: string[]; quorum: number }
-  | ({ kind: 'zk-only' } & ZkFactorSpec)
-  | ({ kind: 'combined'; guardians: string[]; quorum: number } & ZkFactorSpec);
+ *  type-tagged wire shape, mirroring perch-ir's `RecoveryMode`: address and
+ *  key guardians, at least one in total, and the quorum of their approvals an
+ *  attempt needs. An empty or absent list is left out of the document. */
+export type RecoveryModeSpec = {
+  kind: 'guardian-only';
+  guardians?: string[];
+  keyGuardians?: KeyGuardianSpec[];
+  quorum: number;
+};
 
 /** Opt-in account-recovery enrollment, camelCase like the other builder
  *  inputs; {@link PolicyBuilder.recovery} maps it onto perch-ir's
@@ -227,28 +222,21 @@ export function recoverySpecToWire(spec: RecoverySpec): Record<string, unknown> 
 }
 
 function recoveryModeToWire(mode: RecoveryModeSpec): Record<string, unknown> {
-  switch (mode.kind) {
-    case 'guardian-only':
-      return { type: 'guardian-only', guardians: mode.guardians, quorum: mode.quorum };
-    case 'zk-only':
-      return { type: 'zk-only', ...zkFactorToWire(mode) };
-    case 'combined':
-      return {
-        type: 'combined',
-        guardians: mode.guardians,
-        quorum: mode.quorum,
-        ...zkFactorToWire(mode),
-      };
-  }
-}
-
-function zkFactorToWire(zk: ZkFactorSpec): Record<string, unknown> {
+  const guardians = mode.guardians ?? [];
+  const keyGuardians = mode.keyGuardians ?? [];
   return {
-    adapter: zk.adapter,
-    'circuit-id': zk.circuitId,
-    pool: zk.pool,
-    'enrollment-id': zk.enrollmentId,
-    commitment: zk.commitment,
+    type: mode.kind,
+    ...(guardians.length > 0 ? { guardians } : {}),
+    ...(keyGuardians.length > 0
+      ? {
+          'key-guardians': keyGuardians.map((k) => ({
+            'verifier-name': k.verifierName,
+            verifier: k.verifier,
+            key: k.key,
+          })),
+        }
+      : {}),
+    quorum: mode.quorum,
   };
 }
 

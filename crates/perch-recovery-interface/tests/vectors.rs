@@ -2,13 +2,10 @@
 //! written by `scripts/recovery-statement-vectors.py`, an independent
 //! standard-library implementation of `docs/recovery/statement.md`. Every
 //! vector must match this crate byte for byte. Other implementations
-//! (perch-js, the Noir witness generator, Nido's SDK) assert the same file.
+//! (perch-js, Nido's SDK) assert the same file.
 
-use perch_recovery_interface::credential::{Credential, Replacement, ReplacementSet, ZkEnrollment};
+use perch_recovery_interface::credential::{Credential, Replacement, ReplacementSet};
 use perch_recovery_interface::fragment::rule_hash;
-use perch_recovery_interface::zk::{
-    zk_statement_fields, DOM_AUTH, DOM_BIND, DOM_LEAF, DOM_NULLIFIER,
-};
 use perch_recovery_interface::{
     AttemptSubject, CancelSubject, ConfigBinding, ConfigChange, RecoveryStatement,
     StatementSubject, StatementTiming, UpgradeSubject,
@@ -134,31 +131,6 @@ fn statement_encodings_and_digests_match() {
 }
 
 #[test]
-fn zk_projection_matches() {
-    let e = Env::default();
-    let v = vectors();
-    for sv in v["statements"].as_array().unwrap() {
-        let name = sv["name"].as_str().unwrap();
-        let z = &sv["zk_fields"];
-        let f = zk_statement_fields(&e, &statement(&e, sv), &h32(&e, &z["enrollment_id"])).unwrap();
-        for (field, got) in [
-            ("account_hi", f.account_hi),
-            ("account_lo", f.account_lo),
-            ("enrollment_hi", f.enrollment_hi),
-            ("enrollment_lo", f.enrollment_lo),
-            ("digest_hi", f.digest_hi),
-            ("digest_lo", f.digest_lo),
-        ] {
-            assert_eq!(
-                hex::encode(got),
-                z[field].as_str().unwrap(),
-                "{name}: {field}"
-            );
-        }
-    }
-}
-
-#[test]
 fn credential_fingerprints_match() {
     let e = Env::default();
     let v = vectors();
@@ -187,16 +159,7 @@ fn replacement_set_hash_matches_and_is_what_attempts_bind() {
             credential: credential(&e, &r["credential"]),
         });
     }
-    let set = ReplacementSet {
-        signers,
-        zk_enrollment: soroban_sdk::vec![
-            &e,
-            ZkEnrollment {
-                id: h32(&e, &rv["zk_enrollment"]["id"]),
-                commitment: h32(&e, &rv["zk_enrollment"]["commitment"]),
-            }
-        ],
-    };
+    let set = ReplacementSet { signers };
     assert_eq!(
         bytes_hex(&set.encode(&e).unwrap()),
         rv["encoding"].as_str().unwrap()
@@ -208,24 +171,6 @@ fn replacement_set_hash_matches_and_is_what_attempts_bind() {
         if let Some(rh) = sv["subject"].get("replacements_hash") {
             assert_eq!(h32(&e, rh), hash);
         }
-    }
-}
-
-#[test]
-fn zk_domain_tags_match() {
-    let v = vectors();
-    let d = &v["zk_domains"];
-    for (name, tag) in [
-        ("leaf", DOM_LEAF),
-        ("bind", DOM_BIND),
-        ("nullifier", DOM_NULLIFIER),
-        ("auth", DOM_AUTH),
-    ] {
-        assert_eq!(
-            hex::encode(tag),
-            d[name]["value"].as_str().unwrap(),
-            "{name}"
-        );
     }
 }
 

@@ -20,18 +20,3 @@ packages/perch-js/schemas/** linguist-generated=true
 
 # Generated: deployment records.
 deployments/** linguist-generated=true
-
-# Generated: circuit artifacts, verification keys, and proof fixtures.
-circuits/artifacts/** linguist-generated=true
-circuits/manifest.json linguist-generated=true
-packages/perch-zk/artifacts/** linguist-generated=true
-testdata/zk/** linguist-generated=true
-*.vk linguist-generated=true
-
-# Vendored third-party code (provenance is pinned by checksums and tests).
-vendor/** linguist-vendored=true linguist-generated=true
-circuits/vendor/** linguist-vendored=true linguist-generated=true
-
-# Exception: hand-written perch code that lives under vendor/ and must be
-# reviewed (and audited) like any other source. Later lines win.
-vendor/ultrahonk-soroban-verifier/src/zk.rs -linguist-vendored -linguist-generated

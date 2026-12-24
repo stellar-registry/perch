@@ -19,7 +19,7 @@ use perch_testkit::passkey::SoftPasskey;
 use perch_testkit::FIXTURE_NETWORK;
 use perch_webauthn_verifier::PerchWebAuthnVerifier;
 use soroban_sdk::testutils::{Address as _, Ledger as _};
-use soroban_sdk::{vec, Address, Bytes, Env, String as SString, Vec};
+use soroban_sdk::{vec, Address, Bytes, Env, String as SString};
 
 /// The name the fixture publishes its WebAuthn verifier under: an account
 /// document names its verifiers from `perch/verifiers`.
@@ -180,7 +180,6 @@ fn recovery_refuses_a_non_canonical_replacement_key() {
                 ),
             },
         ],
-        zk_enrollment: Vec::new(&f.env),
     };
 
     let client = PerchDocCompilerClient::new(&f.env, &f.compiler);

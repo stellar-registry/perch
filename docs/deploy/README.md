@@ -32,7 +32,7 @@ address and hash the manifest records, and checked against both
 
 | Tier | Contracts | Pins |
 | --- | --- | --- |
-| 0 | `perch-doc-compiler`, `perch-interpreter`, `perch-spending-limit`, `perch-ed25519-verifier`, `perch-webauthn-verifier`, `perch-zk-pool`, `perch-zk-adapter`, `perch-recovery` | nothing (the adapter compiles in its circuit's VK) |
+| 0 | `perch-doc-compiler`, `perch-interpreter`, `perch-spending-limit`, `perch-ed25519-verifier`, `perch-webauthn-verifier`, `perch-recovery` | nothing |
 | 1 | `perch-account` | compiler, interpreter, spending limit, and the registry they are under |
 | 2 | `perch-account-factory` | the account wasm, the WebAuthn verifier, and the registry |
 
@@ -40,14 +40,15 @@ Tier-0 and tier-2 contracts are constructorless, hold no admin, and are
 deployed content-addressed (`deploy_stateless`, salt = wasm hash), so an
 address is a function of `(network, registry, wasm)` and is known before
 anything is deployed. The account has a constructor and per-user state; it is
-installed (uploaded) for the factory, never deployed on its own. Recovery
-controller, adapter, and pool addresses are not build-time pins at all: the
-account's applied document names them (`recovery.controller`, `adapter`,
-`pool`), and the controller checks the adapter's circuit and depth against
-the pool when a ZK factor is enrolled.
+installed (uploaded) for the factory, never deployed on its own. The
+recovery controller's address is not a build-time pin at all: the account's
+applied document names it (`recovery.controller`). The deployments that
+predate the retirement of ZK recovery (`docs/recovery/spec.md` §13) also hold
+a ZK pool and adapter, built from the tags `perch-zk-pool-v0.2.1` and
+`perch-zk-adapter-v0.2.1`; a stack built from this source has neither.
 
-Every stack contract links a 64 KiB wasm stack (128 KiB for the ZK
-adapter) instead of rustc's 1 MiB default (its `build.rs`): the host charges
+Every stack contract links a 64 KiB wasm stack instead of rustc's 1 MiB
+default (its `build.rs`): the host charges
 each cross-contract call's VM its whole initial memory, and with the default
 a recovery completion at the document caps exceeds the network's memory
 limit ([`budgets.md`](../recovery/budgets.md), "Document caps").
@@ -65,9 +66,9 @@ every consumer reads.
 | `registry` | the content-addressing registry: id, its own wasm hash, admin/manager, root |
 | `contracts.<name>` | `version`, `sha256`, `address` (absent for the account), `tier`, `bytes`, and `pins`: the sha256 of every contract it was built against |
 | `verifiers` | `perch/verifiers`, where a document's `verifier-name` resolves: id, its own wasm hash, admin/manager, root, and under `contracts.<name>` every verifier the stack deploys (each `perch-<scheme>-verifier` in `contracts`): `version`, `sha256`, `bytes`, `name` (the `verifier-name`, `<name>@<version>`), and `address`, its content address in `perch/verifiers`. `contracts.<name>.address` is the stack registry's copy, which no account admits as an admin verifier |
-| `zk` | the circuit id (the adapter's VK hash) and tree depth |
+| `zk` | only in a deployment that holds the retired ZK adapter and pool: the circuit id (the adapter's VK hash) and tree depth |
 | `source`, `toolchain` | the commit the stack was built from, whether the tree was clean, and rustc / stellar-cli / scaffold versions |
-| `deployed_ledger` | where an indexer starts scanning the pool's events |
+| `deployed_ledger` | the ledger the deployment starts at, where an indexer starts scanning |
 
 Every address in it derives from a hash: `contracts.<name>.address` is
 `deployer(registry.id, sha256)`, and `verifiers.contracts` lists every tier-0
@@ -85,19 +86,19 @@ through schema 2.
 
 | Command | Does |
 | --- | --- |
-| `scripts/build-stack.sh` | Records the registry `crates/*/wasm/registry.path` derives on the build's network (`--network-passphrase`, default `$STELLAR_NETWORK_PASSPHRASE` or testnet's), and refuses a `--registry` naming another. Builds tier 0, stages its wasm as the account's pins, builds the account, stages it and the WebAuthn verifier as the factory's pins, builds the factory. `target/stack/build.json` records every hash and the pins each consumer was built against. Deployments build with `stellar scaffold build`; `--builder contract` uses core `stellar contract build`, the same code without scaffold's metadata. `--reuse "<names>"` fetches those tier-0 from that registry by the hash it serves for each crate's version (no key) and pins them instead of rebuilding — the canonical path (see [The canonical registry](#the-canonical-registry-and-publishing-the-stack-to-it)). `--released "<names>"` fetches those the same way and adds them at tier 0, never building them: crates only their own release builds, with another toolchain (`perch-mldsa-verifier`, on soroban-sdk 30), which nothing pins, carried so the deploy publishes and records them in `perch/verifiers`. It overwrites the account's and factory's committed pins: run `fetch-infra-wasm.sh` (or `git checkout crates/*/wasm`) afterwards to pin the deployment again, unless this build is the new deployment. |
+| `scripts/build-stack.sh` | Records the registry `crates/*/wasm/registry.path` derives on the build's network (`--network-passphrase`, default `$STELLAR_NETWORK_PASSPHRASE` or testnet's), and refuses a `--registry` naming another. Builds tier 0, stages its wasm as the account's pins, builds the account, stages it and the WebAuthn verifier as the factory's pins, builds the factory. `target/stack/build.json` records every hash and the pins each consumer was built against. Deployments build with `stellar scaffold build`; `--builder contract` uses core `stellar contract build`, the same code without scaffold's metadata. `--reuse "<names>"` fetches those tier-0 from that registry by the hash it serves for each crate's version (no key) and pins them instead of rebuilding — the canonical path (see [The canonical registry](#the-canonical-registry-and-publishing-the-stack-to-it)). `perch-mldsa-verifier`, which nothing pins, builds at tier 0 after the rest; `--released "<names>"` fetches such crates the same way as `--reuse` and adds them at tier 0 instead of building them, so the deploy publishes and records their release's bytes in `perch/verifiers`. It overwrites the account's and factory's committed pins: run `fetch-infra-wasm.sh` (or `git checkout crates/*/wasm`) afterwards to pin the deployment again, unless this build is the new deployment. |
 | `scripts/deploy-stack.sh --author <address>` | Publishes a built stack (`--stack`, default `target/stack`) into the registry `registry.path` derives on the network, and nowhere else. Builds nothing and runs no compiled code: computes the registry and every content address (`derive-id.py`), checks each wasm against `build.json`, publishes every stack verifier `perch/verifiers` does not serve yet there (authored by `--author`, through its `ci-publish-verifiers` rule) and refuses the deploy, before sending anything, if one still is not served there, then publishes tier 0 and the factory with `publish-wasm.sh` (upload with hash check, `publish_hash`, `deploy_stateless`, code-hash check) and checks each address, installs the account, and writes the manifest. `--author <C…>` binds every name to a smart account whose authorization the delegate (`STELLAR_ACCOUNT`, or `STELLAR_SIGN_WITH_KEY`) signs through the `theahaco/stellar-cli` fork. `--reuse "<names>"` publishes nothing for those tier-0: the registry must already serve the stack's bytes for them. `--plan` simulates every transaction and prints its fee, submitting nothing. Idempotent. Before sending anything it refuses a stack whose record would drop a contract (or its `perch/verifiers` entry) the existing manifest has, unless `--drop "<names>"` names each one; a plan only warns. Run `verify-deployment.sh` on the manifest afterwards. |
 | `scripts/publish-wasm.sh` | Publishes one wasm under its name and version and deploys its content-addressed instance, or (`--plan`) simulates each transaction for its fee. The stack deploy and the mainnet publishes both run it. |
 | `scripts/derive-id.py` | The contract-id derivation every release script uses, in the Python standard library: `content`, `name`, the `registry` and `root` a `registry.path` derives on a network, and its whole `chain`; `key` prints the ed25519 key inside a `G…` address. CI checks it against the account's own (`perch-derive-id`) on every network and every recorded address. |
 | `scripts/bootstrap-registry.sh --network <n> --source <id> <step>` | Creates a network's registry chain, the four tier-0 an author needs, and the perch and nido authors, then binds every name; a dry run unless `--send`. See [Bootstrapping a network's registry chain](#bootstrapping-a-networks-registry-chain). |
 | `scripts/rehearse-bootstrap.sh` | Runs that bootstrap with `--send` on a soroban-sim fork of testnet and mainnet, with throwaway keys, and checks every derived address and the fork's report. Sends nothing to a network. |
 | `scripts/registry-target.sh <network> <passphrase>` | The registry a network's publishes go to: the derived one, or the recorded one while `deployments/pending-registry.json` declares a migration that has not switched; and whether the stack deploys (only into the derived one). See [Registry migration](#registry-migration). |
-| `scripts/verify-deployment.sh` | Read-only, by hash and address only: the registry's code; each contract at its content address, running its recorded wasm, served by the registry for its name and version; the account installed; `perch/verifiers`' code, a `verifiers` record for every verifier the stack deploys, and each one at its content address there, running the stack's bytes, served for its name and version; the manifest's recorded pins equal to the deployed hashes; and what consumers resolve on-chain, from the factory's `account_wasm_hash`/`webauthn_verifier`, the adapter's `circuit_id`/`tree_depth` against the pool's `depth`, to the code hash and `infra()` of every account the exercise report lists. A report from another stack commit is skipped with a notice. |
+| `scripts/verify-deployment.sh` | Read-only, by hash and address only: the registry's code; each contract at its content address, running its recorded wasm, served by the registry for its name and version; the account installed; `perch/verifiers`' code, a `verifiers` record for every verifier the stack deploys, and each one at its content address there, running the stack's bytes, served for its name and version; the manifest's recorded pins equal to the deployed hashes; and what consumers resolve on-chain, from the factory's `account_wasm_hash`/`webauthn_verifier`, the ZK adapter's `circuit_id`/`tree_depth` against the pool's `depth` (in a deployment that holds them), to the code hash and `infra()` of every account the exercise report lists. A report from another stack commit is skipped with a notice. |
 | `scripts/fetch-infra-wasm.sh` | Fetches the account's and factory's pinned wasm from the manifest and rewrites their committed hash pins (`<name>.sha256`), refusing a manifest whose registry is not the one `registry.path` derives on its network, unless `deployments/pending-registry.json` declares that migration. It reads the manifest's view, so each wasm is fetched at its content address (the account by its hash), and refused unless its sha256 matches. `--stack <dir>` fetches every deployed artifact with a `build.json`. |
 | `scripts/check-pins.sh` | The committed `registry.path` derives the manifest's registry id on its network (or a declared pending migration, reported as a warning), and the committed hashes equal the manifest's. A new deployment commits its pins with its manifest. |
 | `scripts/check-git-dep.sh --compare` | Builds the account, the factory, and `perch-smart-account` as cargo git dependencies from cargo's clean checkout, offline and without fetching, and requires the same wasm as this checkout. |
 | `cargo test -p perch-integration-tests --test testnet_pins` | The pins actually compiled into the account and the factory equal the manifest's. |
-| `cargo test -p perch-integration-tests --test release_stack -- --ignored` | Every recovery flow through the stack's wasm, with real proofs (`PERCH_STACK_DIR`, default `target/stack`). |
+| `cargo test -p perch-integration-tests --test release_stack -- --ignored` | Every recovery flow through the stack's wasm (`PERCH_STACK_DIR`, default `target/stack`). |
 | `cargo run -p perch-testnet` | The same flows on the deployed contracts (see [`testnet-exercise.md`](testnet-exercise.md)). |
 | `scripts/bindings-contracts.sh` | Regenerates `packages/perch-contracts` from the deployed wasm and the manifest. |
 | `scripts/check-packages.sh` | Packs every npm package, installs the tarballs into an empty project, imports every entry point, and runs every command they install. Publishes nothing. |
@@ -123,7 +124,7 @@ rebuilt stack would break fails CI. The `packages` job runs
 | A consumer was built against the bytes it names | `build-stack.sh` stages exactly the built tier-0 files; `build.json` records their hashes; `release_stack.rs` refuses a stack whose recorded pins are not the hashes of the wasm it carries |
 | The chain runs those bytes | `deploy-stack.sh`: uploaded hash = built hash, deployed address = offline `deployer(registry, hash)`, deployed code hash = built hash; `verify-deployment.sh` repeats all three later |
 | The registry serves them | `fetch_hash(name, version)` = recorded hash |
-| Consumers resolve them | factory `account_wasm_hash()` and `webauthn_verifier()`, each account's code hash and `infra()`, adapter `circuit_id()`, adapter and pool depth |
+| Consumers resolve them | factory `account_wasm_hash()` and `webauthn_verifier()`, each account's code hash and `infra()`, and in a deployment that holds them the ZK adapter's `circuit_id()` and the adapter and pool depth |
 | A fresh build pins the deployment | `fetch-infra-wasm.sh` checks every fetched byte; `testnet_pins` checks what was compiled |
 | The deployed bytes behave as specified | `release_stack.rs` on the fetched bytes; `perch-testnet` on the chain |
 | The source reproduces them | rebuilding the stack from the deployment commit, in another directory, with the recorded toolchain gives every hash the deployment built; in canonical mode, the reused tier-0 reproduce only through the attested release build (the current deployment's record: [`audit-scope.md`](../audit-scope.md#deployment-provenance)) |
@@ -244,8 +245,7 @@ the same source it produces **different bytes**: `perch-doc-compiler` 0.3.2 is
 against the rebuild would pin a hash the registry never `deploy_stateless`'d.
 So canonical mode `--reuse`s those names — fetching each by the hash the
 registry serves and pinning exactly that — and publishes only the
-recovery-specific names (webauthn verifier, ZK pool/adapter, controller) and
-the factory. Pinning the shared `contract-release` toolchain to a concrete
+recovery-specific names (webauthn verifier, controller) and the factory. Pinning the shared `contract-release` toolchain to a concrete
 rustc + stellar-cli would make the rebuilds byte-identical and remove the need
 to reuse; that is a follow-up (design step 7), tracked outside this
 workstream.
@@ -259,12 +259,10 @@ registry `registry.path` derives, which on testnet is new
 ([Registry migration](#registry-migration)), so there every name the release
 path publishes needs it: the four allow-listed tier-0 (`perch-doc-compiler`,
 `perch-interpreter`, `perch-spending-limit`, `perch-ed25519-verifier`, which
-the earlier `CDX2DMYM…PDA7` already binds) and the five recovery-stack names:
+the earlier `CDX2DMYM…PDA7` already binds) and the three recovery-stack names:
 
 - `perch-webauthn-verifier`
 - `perch-recovery`
-- `perch-zk-pool`
-- `perch-zk-adapter`
 - `perch-account-factory`
 
 (`perch-account` is install-only — uploaded, never `publish_hash`'d, because
@@ -861,13 +859,12 @@ publishing → GitHub Actions**, and enter:
 
 The environment name is what keeps a workflow on another branch from
 publishing: without it, any branch's copy of `release.yml` with `id-token:
-write` would be trusted. The six packages:
+write` would be trusted. The five packages:
 
 | Directory | npm package |
 | --- | --- |
 | `packages/perch-js` | `@stellar-registry/perch` |
 | `packages/perch-interpreter-js` | `@stellar-registry/perch-interpreter` |
-| `packages/perch-zk` | `@stellar-registry/perch-zk` |
 | `packages/perch-relay` | `@stellar-registry/perch-relay` |
 | `packages/perch-contracts` | `@stellar-registry/perch-contracts` |
 | `packages/perch-artifacts` | `@stellar-registry/perch-artifacts` |
@@ -1022,9 +1019,9 @@ Once it is merged to that repository's `main`:
 
 A completion is `apply_doc` of the attempt's target, authorized through the
 zero-signer recovery rule. The controller recognizes it from a marker its
-`enforce` writes inside the account's `__check_auth`. Recording-mode
+`rcv_complete` writes inside the account's `__check_auth`. Recording-mode
 simulation, the default way a client learns a transaction's auth entries,
-never runs `__check_auth`, so `enforce` never runs, `rcv_sync` sees no
+never runs `__check_auth`, so `rcv_complete` never runs, `rcv_sync` sees no
 marker, and the simulation fails with `AttemptAuthorized`, as if the call
 were a policy change during the window.
 
@@ -1057,12 +1054,11 @@ hashes do not change unless the source does.
 | --- | --- |
 | `@stellar-registry/perch` (`packages/perch-js`) | PolicyDoc schemas, builder, canonical JSON and hashes, statement encodings, and the consumer interface ([`packages/perch-js/README.md`](../../packages/perch-js/README.md)) |
 | `@stellar-registry/perch-interpreter` | interpreter bindings |
-| `@stellar-registry/perch-zk` | commitments, witnesses, bb.js proving; `/indexer`: the trust-free pool indexer, serving witnesses from `PoolWitnessIndex` (one chunk of leaves per witness; node stores and a snapshot to resume) |
 | `@stellar-registry/perch-relay` | the guardian-approval relay: admits an approval only once authenticated (enforcing simulation of the controller call, or a `G...` guardian's own signature with the call rebuilt from the posted statement), including CAP-0071 delegated entries; `/node` and the `perch-relay` command serve it from one process |
 | `@stellar-registry/perch-contracts` | bindings for every stack contract, from the deployed wasm, and the manifests |
-| `@stellar-registry/perch-artifacts` | the deployment manifests, Noir circuits and their manifest, test vectors, and document and program limits as files; `perch-fetch-infra-wasm --stack` and `perch-zk-toolchain` run the repository's scripts against them. Changing a shipped file re-releases it |
+| `@stellar-registry/perch-artifacts` | the deployment manifests, test vectors, and document and program limits as files; `perch-fetch-infra-wasm --stack` runs the repository's script against them. Changing a shipped file re-releases it |
 
-All six are published to npm by `release.yml`'s `npm-pack` and
+All five are published to npm by `release.yml`'s `npm-pack` and
 `npm-publish` jobs: merging a bump of a package's manifest version (the
 release PR proposes one from its conventional commits) tags
 `<pkg>-v<version>`, `npm-pack` tests and packs it with no credential, and

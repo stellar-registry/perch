@@ -218,7 +218,7 @@ while a testnet [registry migration](#registry-migration) is pending.
 | Job | Runs | Holds |
 | --- | --- | --- |
 | `deploy-plan` | which recovery-stack contracts the run released, and whether the stack may deploy (`registry-target.sh`) | nothing |
-| `deploy-stack-build` | `build-stack.sh --reuse --released`: fetches the reused tier-0 and the released ones (`perch-mldsa-verifier`), compiles the rest of the stack; hands on only its wasm and `build.json` | no secret, no environment |
+| `deploy-stack-build` | `build-stack.sh --builder contract --reuse --released` (stellar-cli 30.0.1): fetches the reused tier-0 and the released ones (`perch-mldsa-verifier`), compiles the rest of the stack; hands on only its wasm and `build.json` | no secret, no environment |
 | `deploy-stack` | `deploy-stack.sh`: computes the registry and every content address, uploads, publishes, deploys, writes the manifest; compiles nothing and runs no compiled code | the delegate seed (`testnet` environment), in the environment only, never argv |
 | `deploy-stack-attest` | attests each freshly built wasm (not the reused or released tier-0, which carry their own release's attestation); checks out nothing and runs no repository code | the attestation token (`id-token`, `attestations: write`), no secret |
 | `deploy-stack-record` | settles a completed registry migration (`manifest-registry.sh --settle`), `verify-deployment.sh`, `bindings-contracts.sh` (which also rewrites the hash pins from the manifest), the perch-artifacts bump, and the PR; compiles nothing | no secret |

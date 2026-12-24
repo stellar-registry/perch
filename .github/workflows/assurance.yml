@@ -255,12 +255,13 @@ jobs:
       - name: Install Komet (pinned)
         run: nix profile install github:runtimeverification/komet/v0.1.88
       # komet reads the contract ABI via `stellar contract info interface`
-      # (from the wasm's contractspecv0 section — no rebuild). Pin v27.1.0, the
-      # version komet v0.1.88's flake tracks.
+      # (from the wasm's contractspecv0 section — no rebuild). v30.0.1: the
+      # contract is on soroban-sdk 30, which refuses an older build system.
       - name: Install stellar-cli
         run: |
           curl -fsSL -o /tmp/stellar.tar.gz \
-            https://github.com/stellar/stellar-cli/releases/download/v27.1.0/stellar-cli-27.1.0-x86_64-unknown-linux-gnu.tar.gz
+            https://github.com/stellar/stellar-cli/releases/download/v30.0.1/stellar-cli-30.0.1-x86_64-unknown-linux-gnu.tar.gz
+          echo "48c70074020e09af0a3ebbd2bf62d53c9aec47935e49a112d3cd90fb4e37658f  /tmp/stellar.tar.gz" | sha256sum -c -
           mkdir -p "$HOME/.local/bin"
           tar -xzf /tmp/stellar.tar.gz -C "$HOME/.local/bin" stellar
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"

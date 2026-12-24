@@ -1474,7 +1474,8 @@ class MainnetJobs(unittest.TestCase):
         reuse = set(env_words(jobs["deploy-stack-build"], "REUSE")[0].split())
         self.assertTrue(released and released <= set(allow) - reuse, released)
         self.assertTrue(released <= set(env_words(mainnet["mainnet-deploy-stack"], "RELEASED")[0].split()))
-        self.assertIn('scripts/build-stack.sh --reuse "$REUSE" --released "$RELEASED"', jobs["deploy-stack-build"])
+        self.assertIn('scripts/build-stack.sh --builder contract --reuse "$REUSE" --released "$RELEASED"',
+                      jobs["deploy-stack-build"])
         self.assertIn('case " $REUSE $RELEASED " in *" $pkg "*) continue ;; esac', jobs["deploy-stack-attest"])
 
 

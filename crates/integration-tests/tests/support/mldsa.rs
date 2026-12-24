@@ -1,10 +1,9 @@
-//! An ML-DSA-65 key guardian (spec D17) and the released verifier it names.
+//! An ML-DSA-65 key guardian (spec D17) and the verifier it names.
 //!
-//! The verifier is perch-mldsa-verifier 0.1.1 as released, which verifies in
-//! guest wasm. The crate's own source verifies with the protocol-30 host
-//! function, which this workspace's protocol-29 test host cannot run
-//! (`mldsa_signer.rs`); its key commitment, signature encoding and context
-//! are 0.1.1's.
+//! The verifier is perch-mldsa-verifier's own source, registered in-process,
+//! which verifies with the protocol-30 host function. Its key commitment,
+//! signature encoding and context are restated here, not imported
+//! (`mldsa_signer.rs`).
 
 use fips204::ml_dsa_65;
 use fips204::traits::{KeyGen, SerDes, Signer as _};
@@ -18,14 +17,19 @@ use super::{KeyGuardianDecl, World};
 /// A controller call's refusal, as the try-client returns it.
 pub type Refusal = Result<(), Result<RecoveryError, InvokeError>>;
 
-/// The released verifier, deployed and named in the world's
-/// `perch/verifiers` like any verified verifier.
+/// The verifier, deployed and named in the world's `perch/verifiers` like
+/// any verified verifier.
 pub fn deploy_verifier(w: &World) -> Address {
-    perch_testkit::verifiers::deploy_wasm_named(
+    perch_testkit::verifiers::deploy_named(
         &w.env,
-        VERIFIER,
-        &std::format!("{VERIFIER_PACKAGE}@{VERIFIER_VERSION}"),
+        perch_mldsa_verifier::PerchMlDsaVerifier,
+        &verifier_name(),
     )
+}
+
+/// The `verifier-name` [`deploy_verifier`] publishes the verifier under.
+pub fn verifier_name() -> std::string::String {
+    std::format!("{VERIFIER_PACKAGE}@{VERIFIER_VERSION}")
 }
 
 /// Three key guardians, the keys every key-guardian suite uses.
@@ -37,11 +41,8 @@ pub fn guardians() -> [MlDsaGuardian; 3] {
     ]
 }
 
-/// perch-mldsa-verifier 0.1.1's release wasm (GitHub release
-/// `perch-mldsa-verifier-v0.1.1`).
-pub const VERIFIER: &[u8] = include_bytes!("../fixtures/perch-mldsa-verifier-0.1.1.wasm");
 pub const VERIFIER_PACKAGE: &str = "perch-mldsa-verifier";
-pub const VERIFIER_VERSION: &str = "0.1.1";
+pub const VERIFIER_VERSION: &str = "0.2.0";
 
 /// The verifier's FIPS 204 context (`perch_mldsa_verifier::SIG_CONTEXT`).
 pub const SIG_CONTEXT: &[u8] = b"nido-mldsa-v1";
@@ -113,10 +114,11 @@ impl MlDsaGuardian {
             .map(|r| r.unwrap())
     }
 
-    /// This key as a document's key guardian under `verifier`.
-    pub fn decl(&self, env: &Env, verifier: &Address) -> KeyGuardianDecl {
+    /// This key as a document's key guardian under `verifier`, which the
+    /// world's `perch/verifiers` publishes as `name`.
+    pub fn decl(&self, env: &Env, name: &str, verifier: &Address) -> KeyGuardianDecl {
         KeyGuardianDecl {
-            name: std::format!("{VERIFIER_PACKAGE}@{VERIFIER_VERSION}"),
+            name: name.into(),
             verifier: verifier.clone(),
             key: self.key(env).to_array(),
         }

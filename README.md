@@ -175,7 +175,7 @@ Run from the repository root:
 just build             # Native workspace build.
 just test              # Rust workspace tests; some need the pinned Wasm below.
 just check             # rustfmt check and clippy with warnings denied.
-just build-contracts   # Scaffold Wasm build to target/stellar/$STELLAR_NETWORK/.
+just build-contracts   # Wasm build (stellar contract build) to target/stellar/$STELLAR_NETWORK/.
 ```
 
 Tests that load deployment artifacts need `scripts/fetch-infra-wasm.sh`

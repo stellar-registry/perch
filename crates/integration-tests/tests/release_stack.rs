@@ -298,10 +298,11 @@ struct World {
     /// `verifier-name` a document names it by.
     webauthn: Address,
     webauthn_name: String,
-    /// perch-mldsa-verifier 0.1.1 as released, published and
-    /// `deploy_stateless`'d through `perch/verifiers` like the WebAuthn
-    /// verifier: what an ML-DSA key guardian names.
+    /// The stack's perch-mldsa-verifier, published and `deploy_stateless`'d
+    /// through `perch/verifiers` like the WebAuthn verifier, and the
+    /// `verifier-name` an ML-DSA key guardian names it by.
     mldsa: Address,
+    mldsa_name: String,
     compiler: Address,
     controller: Address,
     target: Address,
@@ -394,12 +395,14 @@ fn world() -> World {
         reg.publish_hash(&name, &manager, &hash, &version);
         reg.deploy_stateless(&name, &Some(version), &None)
     };
+    let mldsa_package = support::mldsa::VERIFIER_PACKAGE;
+    let mldsa_version = stack.versions[mldsa_package].clone();
     let mldsa = {
-        let name = soroban_sdk::String::from_str(&env, support::mldsa::VERIFIER_PACKAGE);
-        let version = soroban_sdk::String::from_str(&env, support::mldsa::VERIFIER_VERSION);
+        let name = soroban_sdk::String::from_str(&env, mldsa_package);
+        let version = soroban_sdk::String::from_str(&env, &mldsa_version);
         let hash = env
             .deployer()
-            .upload_contract_wasm(support::mldsa::VERIFIER);
+            .upload_contract_wasm(stack.wasm[mldsa_package].as_slice());
         let reg =
             perch_constructorless_registry::ConstructorlessRegistryClient::new(&env, &verifiers);
         reg.publish_hash(&name, &manager, &hash, &version);
@@ -420,6 +423,7 @@ fn world() -> World {
         webauthn,
         webauthn_name: format!("perch-webauthn-verifier@{webauthn_version}"),
         mldsa,
+        mldsa_name: format!("{mldsa_package}@{mldsa_version}"),
         compiler,
         controller,
         target,
@@ -915,7 +919,7 @@ impl World {
         );
         let keys: std::vec::Vec<String> = keys
             .iter()
-            .map(|k| k.decl(&self.env, &self.mldsa).json())
+            .map(|k| k.decl(&self.env, &self.mldsa_name, &self.mldsa).json())
             .collect();
         let address = if with_address {
             format!(r#""guardians":[{}],"#, guardians.join(","))
@@ -1315,9 +1319,8 @@ fn protected_guardian_freeze_and_cancellation() {
 
 /// Key guardians under `Protected`, the same flow as
 /// [`protected_guardian_freeze_and_cancellation`]: three ML-DSA-65 key
-/// guardians, quorum 2, whose signatures anyone submits and the released
-/// perch-mldsa-verifier 0.1.1 checks in guest wasm (the costliest published
-/// ML-DSA verifier; 0.2.0's host-function verification is cheaper).
+/// guardians, quorum 2, whose signatures anyone submits and
+/// perch-mldsa-verifier checks with the protocol-30 host function.
 #[test]
 #[ignore = "needs the built stack"]
 fn protected_key_guardian_freeze_and_cancellation() {

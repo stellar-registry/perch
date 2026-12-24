@@ -1474,7 +1474,8 @@ class MainnetJobs(unittest.TestCase):
         reuse = set(env_words(jobs["deploy-stack-build"], "REUSE")[0].split())
         self.assertTrue(released and released <= set(allow) - reuse, released)
         self.assertTrue(released <= set(env_words(mainnet["mainnet-deploy-stack"], "RELEASED")[0].split()))
-        self.assertIn('scripts/build-stack.sh --reuse "$REUSE" --released "$RELEASED"', jobs["deploy-stack-build"])
+        self.assertIn('scripts/build-stack.sh --builder contract --reuse "$REUSE" --released "$RELEASED"',
+                      jobs["deploy-stack-build"])
         self.assertIn('case " $REUSE $RELEASED " in *" $pkg "*) continue ;; esac', jobs["deploy-stack-attest"])
 
 
@@ -2739,7 +2740,8 @@ else:
 class BuildStack(unittest.TestCase):
     """scripts/build-stack.sh in a scratch checkout, against a fake `stellar`
     that builds each package as its name: a --released name is in the stack
-    at tier 0 as the bytes its registry serves, and is never built."""
+    at tier 0 as the bytes its registry serves, and is never built; without
+    --released, the ML-DSA verifier is built at tier 0."""
 
     TIER0 = ("perch-doc-compiler", "perch-interpreter", "perch-spending-limit", "perch-ed25519-verifier",
              "perch-webauthn-verifier", "perch-zk-pool", "perch-zk-adapter", "perch-recovery")
@@ -2811,10 +2813,16 @@ class BuildStack(unittest.TestCase):
         for consumer in ("perch-account", "perch-account-factory"):
             self.assertNotIn("perch-mldsa-verifier", artifacts[consumer]["pins"])
 
-    def test_without_released_the_stack_leaves_it_out(self):
+    def test_without_released_the_stack_builds_it_at_tier_0(self):
         self.build("--reuse", "perch-doc-compiler")
-        self.assertNotIn("perch-mldsa-verifier", self.artifacts())
-        self.assertNotIn("perch-mldsa-verifier", self.built())
+        artifacts = self.artifacts()
+        self.assertIn("perch-mldsa-verifier", self.built())
+        mldsa = artifacts["perch-mldsa-verifier"]
+        self.assertEqual((mldsa["version"], mldsa["tier"], mldsa["pins"]), ("0.2.0", 0, {}))
+        self.assertNotEqual(mldsa["sha256"], self.hash["perch-mldsa-verifier"])
+        self.assertEqual([p for p, a in artifacts.items() if a["tier"] == 0], [*self.TIER0, "perch-mldsa-verifier"])
+        for consumer in ("perch-account", "perch-account-factory"):
+            self.assertNotIn("perch-mldsa-verifier", artifacts[consumer]["pins"])
 
     def test_a_released_name_must_be_a_crate_not_built_here_and_published(self):
         cases = {

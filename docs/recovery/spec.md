@@ -298,7 +298,6 @@ points extend existing entries without changing their meaning:
 | Account | Instance storage: applied `doc_hash`, adopted controller, recovery-rule id, freeze mirror (§9), recovery generation, pending upgrade and request counter (§12), configuration revision (§15) | `renew(fingerprints)`; writes do not extend the instance |
 | Account | Applied document bytes and fingerprints; the revoked set, one entry per fingerprint | The same `renew`, for the entries it names |
 | Account | Installed-rule records (§7.5) | Not by `renew`; extended when written |
-| Account (OZ storage) | Context-rule, signer, and policy entries | Not by `renew`. OZ extends an entry it reads to 30 days when fewer than 29 remain; nothing else extends them. |
 
 An attempt record lists the key guardians counted on it, by key and
 domain; a change approval lists them beside its address guardians. Neither
@@ -875,49 +874,27 @@ target's rules to the installed ones **by slot: the recovery rule by its
 role; a document rule by its name and compiled scope (context type)**:
 
 - A slot whose compiled rule is identical is left untouched. "Compiled
-  rule" means scope, signers as resolved credentials, `valid_until`, and
-  every attached policy with its install parameters, which carry the
-  rule's `rule_hash` (§3.2). Equal `rule_hash` alone is not enough: rotating
-  a signer's key leaves the rule text unchanged but changes its compiled
-  signers.
-- A slot that differs is reconciled whichever of two ways a deterministic
-  cost model prices lower, the in-place edit on a tie:
-  - (a) **edited in place** under its existing rule id:
-    - a changed `valid_until` is updated;
-    - signers and policies present in both are kept;
-    - the signer set changes in one `reconcile_signers` call, which checks
-      the final set as a whole and keeps retained signers' registry ids;
-    - when the target has signers, the swap runs first and then the
-      policies, removals first, so their count never exceeds OZ's
-      per-rule limit; when it has none, the policies change first and the
-      signers go last, so the rule is never empty;
-    - a policy whose install parameters change counts as removed and
-      re-added.
-  - or (b) **replaced whole** under a new rule id: the rule is removed and
-    the target rule added.
-
-  The model prices the exact OZ operation sequence each way would run, from
-  the diff and the signer and policy registry reference counts at that point.
-  Every OZ mutation runs through its `_no_events` variant (the account emits
-  one `DocApplied` per apply instead), so the price is the ledger entries
-  each operation writes. An in-place edit costs one rule write for the
-  signer swap plus each changed signer's and policy's entries; a
-  replacement costs a rule removal and addition plus deregistering,
-  re-registering, and reinstalling everything the rule keeps.
-- Replacement is the only way when no in-place order keeps the rule
-  non-empty within OZ's per-rule limits (`MAX_SIGNERS` 15, `MAX_POLICIES`
-  5): neither side has signers, nothing survives, and the new policies
-  cannot be added first. Example: the recovery rule, which has no signers,
-  when its only policy's parameters change. Adding first is impossible (one
-  policy per address) and removing first would empty it. A changed scope
-  is a different slot (removed and added).
+  rule" means scope, signers as resolved credentials in document order,
+  `valid_until`, and every attached policy with its install parameters,
+  which carry the rule's `rule_hash` (§3.2). Equal `rule_hash` alone is not
+  enough: rotating a signer's key leaves the rule text unchanged but
+  changes its compiled signers.
+- A slot that differs is **edited in place** under its existing rule id: the
+  account rewrites that rule's record (`rules.rs`). It keeps the id, and
+  with it the rule's spending record when its cap is unchanged. The one
+  exception is the recovery rule when its controller stays and its
+  configuration changes: it is installed again under a new id, the id
+  OpenZeppelin's context-rule registry gave the same documents, so the ids
+  wallets select are unchanged. Either way the rule is checked against
+  OpenZeppelin's install-time limits (`MAX_SIGNERS` 15, `MAX_POLICIES` 5, at
+  least one signer or policy), which a compiled document always meets. A
+  changed scope is a different slot (removed and added).
 - An installed rule whose slot the target lacks is removed, before
   anything is added; a target rule whose slot is not installed is added.
 - A document rule whose `not-after-ledger` has already passed at the
   applying ledger is **dropped** rather than installed: its lowered
-  `valid_until` is below the current sequence, so it authorizes nothing and
-  OZ's `add_context_rule` would refuse it (`PastValidUntil`). Dropping it
-  instead of trapping is what keeps "a document that compiles also installs"
+  `valid_until` is below the current sequence, so it authorizes nothing.
+  Dropping it instead of trapping is what keeps "a document that compiles also installs"
   true for time-bounded rules, and keeps a recovery target installable when
   one of its bounded rules (a session or CI key) expires between the
   baseline's publish and the completion: the completion installs the
@@ -937,23 +914,20 @@ The installed rule set that results has the same normalized structure and
 installation parameters as a full replace; its authorization matches a full
 replace except for retained runtime policy state (a kept spending-limit window,
 see [`implementation.md`](implementation.md)) and expiry-sensitive behavior. A
-full replace takes replacement for every rule and deregisters and
-re-registers every signer and policy, so taking the cheaper way per rule
-means no apply writes more ledger entries than a full replace. Writes are
-not the only limit: the in-place path can cost more instructions than a
-replacement, so the document caps are sized with flows that force each
-path (`budgets.md`). The account keeps one record per installed rule (id,
+full replace rewrites every rule's record, so touching only the rules that
+differ means no apply writes more than a full replace. The document caps are
+sized with flows that change every rule (`budgets.md`). The account keeps one
+record per installed rule (id,
 slot, valid_until, signers, and each policy with a digest of its install
 parameters), bounded by the rule cap plus the recovery rule. It never scans
 historical rule ids, which grow without bound with every past apply.
 
-**Policy state.** A replaced rule gets a new id and its policies are
-reinstalled, which resets their state (a spending limit's window). So does
-a policy reinstalled because its parameters changed. An in-place edit keeps
-the id and the kept policies' state. A completion is an `apply_doc` like any
-other: a recovery that replaces a rule, or changes its spending limit's
-parameters, gives that rule a fresh window, which under compromise recovery
-includes retained baseline signers. A spending window that persists across
+**Spending state.** A rule removed and added (a changed scope) gets a new
+id and a fresh spending record, and so does a rule that keeps its id under
+another cap (`gate::drop_records`). An in-place edit that keeps the cap keeps
+the record. A completion is an `apply_doc` like any other: a recovery that
+replaces a rule, or changes its cap, gives that rule a fresh window, which
+under compromise recovery includes retained baseline signers. A spending window that persists across
 a replacement is not supported
 ([`DEFERRED.md`](../DEFERRED.md#persistent-spending-budgets-across-replacements)).
 
@@ -1293,7 +1267,7 @@ The account must therefore:
    `account::RESERVED_INVOKER_ONLY_FNS` (`install`, `uninstall`, `enforce`,
    `rcv_sync`, `rcv_cancel`, `rcv_upgrade`, `rcv_install`, `rcv_complete`,
    `rcv_insert`, `rcv_gate`), on
-   any contract, before OZ's `do_check_auth`
+   any contract, before any rule is evaluated
    (`PerchAuthError::ReservedFunction`). Names match exactly. Matching by
    name also covers controllers and policies the account adopted in the
    past;
@@ -1310,12 +1284,13 @@ the controller's sensitive entry points.
 `cap-0071.md` pins the host behaviour this relies on (properties C5, C6,
 and C7).
 
-**External-signer digest binds the account address.** Before OZ's
-`do_check_auth`, the account's `check_auth` re-binds the host's
-`signature_payload` to the account's own 32-byte contract id —
+**External-signer digest binds the account address.** The account's
+`check_auth` re-binds the host's `signature_payload` to the account's own
+32-byte contract id —
 `sha256(AUTH_ADDR_DOMAIN || account_id || signature_payload)`, where
-`AUTH_ADDR_DOMAIN = "perch/account/auth-addr-v1"` — and OZ then layers the
-selected rule ids on top. The digest an `External` signer authenticates
+`AUTH_ADDR_DOMAIN = "perch/account/auth-addr-v1"` — and then layers the
+selected rule ids on top, as OZ's `do_check_auth` did before
+`AuthDigestPreimage`: `sha256(bound || context_rule_ids XDR)` (`gate.rs`). The digest an `External` signer authenticates
 against is therefore unique to this account, and `capabilities().auth_digest`
 reports the scheme as `addr_oz_v1` so a client knows which digest to sign.
 This is necessary because Soroban's authorization preimage
@@ -1388,7 +1363,7 @@ the deployed contract (`apply_doc.rs::piecemeal_mutation_entry_points_do_not_exi
 | Contract | Entry point | Authorization |
 | --- | --- | --- |
 | Account | `__constructor(admin_signers)` | Deploy time only. Installs rule 0, `admin`, with the given signers: the any-contract admin rule (OZ `Default`), on every contract but its recovery controller and every function but the six excluded ones (`submit_guardian`, `approve_change`, `mint`, `clawback`, `set_admin`, `set_authorized`). An account built before that rule has the self-admin rule there, scoped to the account. |
-| Account | `__check_auth` | Reserved names (rule 1), then the freeze (§9), then OZ `do_check_auth`. The order does not matter for security: each step only refuses. |
+| Account | `__check_auth` | Reserved names (rule 1), then the freeze (§9), then rule-eval's `check_auth` over the stored rules, or the controller's `rcv_complete` for a completion (T5). The order does not matter for security: each step only refuses. |
 | Account | `apply_doc(doc_json, approval_valid_until, expected_revision)` | Owner authorization, or the recovery rule (completion only); refused with `StaleRevision` when `expected_revision` is set and the account is at another configuration revision. Then, in order: compile (`Compiler(..)` errors), `AdminLockout`, `RevokedCredential`, the controller's `rcv_sync` (`Recovery(..)` errors), rule reconciliation, completion effects. Emits `DocApplied`. |
 | Account | `execute(target, fn, args)` | Owner authorization; reserved names refused |
 | Account | `schedule_upgrade`, `execute_upgrade`, `cancel_upgrade` | Owner authorization (§12) |

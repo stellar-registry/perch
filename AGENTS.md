@@ -33,7 +33,7 @@ A contract's version also moves when a build input outside every crate tree
 changes: `scripts/release-deps.py` feeds `release-pr` one `fix(deps)` commit
 per locked external package it links that moved since its last tag, and per
 change to an inherited workspace pin, `[profile]`, `[patch]`, or the
-toolchain. A workspace-wide re-pin (the OZ fork, `soroban-sdk`) touches no
+toolchain. A workspace-wide re-pin (`stellar-accounts`, `soroban-sdk`) touches no
 `paths_for()` path and usually lands as a `chore(deps)` commit git-cliff
 skips. `scripts/test-release-scripts.py` (CI's `release-scripts` job) also
 fails when a `paths_for()` list misses a crate its contract links.

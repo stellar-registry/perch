@@ -4,35 +4,32 @@ test:
 build:
     cargo build --workspace
 
-# Builds every cdylib package (the deployable contracts and bench-rpn) but
-# perch-mldsa-verifier to target/stellar/$STELLAR_NETWORK/ ("local" when
-# unset). The deployable crates carry [package.metadata.stellar] cargo_inherit,
-# so scaffold injects their name/binver wasm meta; bench-rpn has no metadata
-# section (it is never published) and builds meta-less. Plain
-# `stellar contract build` would produce meta-less wasm for ALL of them — don't
-# mix. perch-mldsa-verifier is on soroban-sdk 30 and builds only with
-# stellar-cli >= 30: `stellar contract build --package perch-mldsa-verifier`.
+# Builds every cdylib package (the deployable contracts and bench-rpn) with
+# `stellar contract build` to target/stellar/$STELLAR_NETWORK/ ("local" when
+# unset): the meta-less wasm CI's source stack runs. soroban-sdk 30's build
+# script refuses a build system older than stellar-cli 30, which scaffold
+# 0.0.27 is, so the wasm carries no scaffold name/binver meta.
 build-contracts:
     #!/usr/bin/env bash
     set -euo pipefail
+    out="target/stellar/${STELLAR_NETWORK:-local}"
     packages=$(cargo metadata --no-deps --format-version 1 | jq -r '
       .packages[]
       | select(any(.targets[]; .crate_types | index("cdylib")))
-      | .name
-      | select(. != "perch-mldsa-verifier")')
+      | .name')
     for package in $packages; do
-      stellar scaffold build --package "$package"
+      stellar contract build --package "$package" --out-dir "$out"
     done
 
 # Regenerate the interpreter TS bindings (packages/perch-interpreter-js/
-# src/index.ts) from the scaffold-built wasm. The committed file is generated,
+# src/index.ts) from the built wasm. The committed file is generated,
 # never hand-edited; the recipe preserves its leading comment header. Run after
 # changing the interpreter's exported surface or `#[contracttype]`s, review the
 # diff, then rerun the package suite (its golden XDR tests catch wire drift).
 bindings-interpreter-js:
     #!/usr/bin/env bash
     set -euo pipefail
-    stellar scaffold build --package perch-interpreter
+    stellar contract build --package perch-interpreter --out-dir "target/stellar/${STELLAR_NETWORK:-local}"
     out=$(mktemp -d)
     stellar contract bindings typescript \
       --wasm "target/stellar/${STELLAR_NETWORK:-local}/perch_interpreter.wasm" \

@@ -18,24 +18,23 @@ doctest = false
 # parse names / upload wasm bytes on-chain.
 soroban-sdk = { workspace = true, features = ["alloc"] }
 
-# The importable registry contracttraits (crate `registry-traits`, from the
-# unmerged stellar-registry/contracts PR #33) moved to soroban-sdk 29, pinned
-# to a commit until https://github.com/stellar-registry/contracts/pull/83 is
-# merged and the crate is released. `default-features` (`alloc`)
+# The importable registry contracttraits (crate `registry-traits`) on
+# soroban-sdk 30, pinned to a commit until
+# https://github.com/stellar-registry/contracts/pull/90 is merged and the
+# crate is released. `default-features` (`alloc`)
 # are what the trait bodies need (name parsing / wasm upload on-chain).
 # Optional + gated behind `contract` so `--no-default-features` yields an
 # empty library. Tracked in perch#37.
-registry-traits = { version = "0.1.0", git = "https://github.com/stellar-registry/contracts", rev = "4925aeb68dc41c3152e07c1ab030fff3c06c22d0", optional = true }
+registry-traits = { version = "0.1.0", git = "https://github.com/stellar-registry/contracts", rev = "1aa15eed19f801d5fb30316ab4b9e4048ca3e87c", optional = true }
 
 # admin-sep ships the real `Administratable`/`Upgradable` `#[contracttrait]`s
 # that the canonical `registry` contract composes. It stores the admin at the
 # same instance key — `symbol_short!("ADMIN")` (`admin_sep::STORAGE_KEY`) —
 # that `registry-traits`' internal auth reads
 # (`registry_traits::admin::ADMIN_KEY`, documented as byte-identical), so the
-# two interoperate on a single admin key. 0.28.2 is the soroban-sdk 29
-# release (https://github.com/theahaco/admin-sep/pull/22). Optional + gated
-# behind `contract` for the same reason as above.
-admin-sep = { version = "0.28.2", optional = true }
+# two interoperate on a single admin key. 0.28.3 is the soroban-sdk 30
+# release. Optional + gated behind `contract` for the same reason as above.
+admin-sep = { version = "0.28.3", optional = true }
 
 [dev-dependencies]
 soroban-sdk = { workspace = true, features = ["testutils"] }

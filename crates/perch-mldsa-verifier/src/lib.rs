@@ -47,8 +47,8 @@
 //! its encoding.
 //!
 //! The entry points are OZ's `stellar_accounts::verifiers::Verifier`
-//! interface, implemented directly rather than through the trait because
-//! stellar-accounts is built on soroban-sdk 29.
+//! interface, implemented directly rather than through the trait, so the
+//! verifier links no stellar-accounts code.
 //!
 //! Constructorless and stateless, with no admin and no upgrade path: every
 //! instance of one wasm verifies identically, so it is deployed

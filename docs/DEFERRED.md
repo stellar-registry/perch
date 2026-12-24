@@ -149,7 +149,7 @@ authority unchanged:
   and no key guardian that is also an external signer of the document —
   `perch-ir::validate`; whether a key guardian's `verifier-name` resolves and
   its key is canonical — the compiler;
-- signatures and authorization — `__check_auth` / OZ policy enforcement.
+- signatures and authorization — `__check_auth` / rule-eval.
 
 **Why it is safe to defer:** the parser, compiler, and account remain the
 authority for every check the schema leaves out, so no check is lost — only
@@ -183,11 +183,10 @@ rules and the cross-language parity vectors.
 materialization, selected by version, and document limits above the current
 caps.
 
-**Current behaviour:** the account materializes each document rule as one OZ
-`stellar-accounts` context rule (the pinned fork,
-[`audit-scope.md`](audit-scope.md#explicit-dependency-review)): policy-free,
-or with the Perch interpreter, plus OZ `spending_limit` for a rule with a
-`cap`. `apply_doc` reconciles the installed rules as a delta (spec §7.5).
+**Current behaviour:** the account materializes each document rule as one
+record in its own rule registry, holding the rule-eval rule that decides what
+it allows, a `cap` included (`rules.rs`). `apply_doc` reconciles the
+installed rules as a delta (spec §7.5).
 The doc compiler refuses with `DocTooLarge`, on every `compile_doc` and
 `derive_target`, a document with more than 8 declared signers
 (`MAX_DOC_SIGNERS`), more than 10 rules (`MAX_DOC_RULES`), more than 8,192
@@ -233,7 +232,7 @@ of the same document included) and every executed upgrade, and on nothing
 else. `apply_doc(doc_json, approval_valid_until, expected_revision)` refuses
 with `StaleRevision` when `expected_revision` is set and the account is at
 another revision. An ordinary signature binds the invocation and the
-selected rule ids (OZ's `sha256(signature_payload || xdr(context_rule_ids))`),
+selected rule ids (`sha256(bound || xdr(context_rule_ids))`, OZ's earlier binding),
 not a revision. Between signing and inclusion, a selected rule that was
 removed or replaced fails closed (`ContextRuleNotFound`), and a selected
 rule that was edited in place keeps its id and the transaction is evaluated
@@ -268,10 +267,11 @@ signers).
 **Deferred:** a promise that a rule keeps one numeric id across document
 changes.
 
-**Current behaviour:** rule ids are OZ context-rule ids. An in-place edit
-keeps a rule's id. A replacement gives it a new one: a changed scope, a
-rename, a removal and re-addition, or the cost model choosing replacement
-(spec §7.5). OZ never reuses an id, so A → B → A restores the `doc_hash` but
+**Current behaviour:** rule ids come from the account's counter, the ids
+OpenZeppelin's context-rule registry gives the same documents. An in-place
+edit keeps a rule's id. A replacement gives it a new one: a changed scope, a
+rename, a removal and re-addition, or a recovery rule reconfigured at the
+same controller (spec §7.5). No id is reused, so A → B → A restores the `doc_hash` but
 not the ids (`a_b_a_restores_the_doc_hash_but_not_the_selection` in
 `revision.rs`). Consumers select rules by name and scope from
 `configuration()` at one revision (perch-js `selectRules`) and do not keep
@@ -297,17 +297,16 @@ it. The current audit contract makes no id-stability promise.
 **Deferred:** a spending budget that survives rule replacement and policy
 reinstallation.
 
-**Current behaviour:** a rule with a `cap` carries OZ `spending_limit`
-(deployed as `perch-spending-limit`), which keys its rolling window by
-`(account, context rule id)` and starts an empty window on `install`. When
-`apply_doc` edits a rule in place, every policy whose install parameters are
-unchanged keeps its state: a signer change or a change to the rule's other
-text keeps the window. Changing the cap's own parameters reinstalls the
-spending limit, and replacing the rule reinstalls every policy; both start
-an empty window. Whether a changed rule is edited or replaced is the cost
-model's choice (spec §7.5), so a document change that touches a capped rule
-can reset its window. A compromise recovery that restores a baseline can
-therefore give the baseline's retained signers a fresh window.
+**Current behaviour:** the account charges a rule's `cap` in its
+`__check_auth` (rule-eval, `gate.rs`) and keeps the spending record by rule
+id. When `apply_doc` edits a rule in place and its cap is unchanged, the
+record is kept: a signer change or a change to the rule's other text keeps
+the window. A rule that keeps its id under another cap, and a rule removed
+and added (a changed name or scope), start an empty record
+(`gate::drop_records`, spec §7.5), so a document change that touches a
+capped rule's cap or slot resets its window. A compromise recovery that
+restores a baseline can therefore give the baseline's retained signers a
+fresh window.
 
 **Why it is safe to defer:** every reset needs the authority to change the
 document, and that authority could remove the cap outright, so a reset
@@ -317,9 +316,9 @@ document changes is wrong, and a compromise restore can give retained
 baseline signers up to one further window's limit. Nido's threat model and
 user-facing cap explanation must state this.
 
-**Exit criterion and follow-up review:** new schema, policy, and state
-semantics for a persistent budget, with their own audit: the policy, how
-existing windows migrate, and the delta reconcile that installs it.
+**Exit criterion and follow-up review:** new schema and state semantics for
+a persistent budget, with their own audit: how it is charged, how existing
+windows migrate, and the delta reconcile that installs it.
 
 **Owner:** Perch and Nido.
 
@@ -335,7 +334,7 @@ proves T1–T8: the per-invocation evaluator and its lowering, and the CANON
 v1 canonical form and fragment hashes. Its link to the Rust code is
 empirical (shared vectors, round-trips, fuzzing), not deductive. There is no
 formal model of the recovery controller's state machine, account
-authorization (`__check_auth`, OZ rule selection, the delta `apply_doc`, the
+authorization (`__check_auth`, rule selection, the delta `apply_doc`, the
 revision), the doc compiler
 beyond canonical bytes and `config_hash` (validation, `derive_target`), or
 the recovery statement encoding. Tests cover these instead
@@ -355,43 +354,30 @@ and wasm-level properties beyond Komet's three.
 
 **Tracking:** none yet.
 
-## OZ quiet-events fork pull requests
+## OpenZeppelin `stellar-accounts` release pin
 
-**Deferred:** merging theahaco/stellar-contracts-OZ
-[#4](https://github.com/theahaco/stellar-contracts-OZ/pull/4) (`_no_events`
-variants of every context-rule, signer, and policy mutation) and
-[#5](https://github.com/theahaco/stellar-contracts-OZ/pull/5)
-(`reconcile_signers`), re-basing the CAP-0071 delegation change they stack
-on ([#3](https://github.com/theahaco/stellar-contracts-OZ/pull/3)) onto
-upstream OpenZeppelin, and re-pinning to the merged code.
+**Deferred:** pinning `stellar-accounts` to the v0.9.0 release tag.
 
-**Current behaviour:** `Cargo.toml` pins `stellar-accounts` 0.7.1 to git rev
-`33726766a1fd5e7e3d2977d79f64ee29e1ea3ca9` of theahaco/stellar-contracts-OZ,
-the head of #5, which is stacked on #4, which is stacked on #3 (CAP-0071
-delegated authentication). The pinned commit is upstream OpenZeppelin
-`fbfde38` (the fork's `main`) plus three commits, one per pull request. All
-three pull requests are open. Cargo builds the pinned commit
-whatever their state (`Cargo.lock` records it), so the audited code is that
-rev: the fork's changes are reviewed as the diff from upstream `fbfde38` to
-`33726766` ([`audit-scope.md`](audit-scope.md#explicit-dependency-review)).
+**Current behaviour:** `Cargo.toml` pins `stellar-accounts` 0.8.0 to
+upstream OpenZeppelin/stellar-contracts `main` at
+`bb10b0a51dd331e6cacb6adf7bf87b706e413a12`, a commit on soroban-sdk 30
+(from #1021). No release is on soroban-sdk 30 yet. No account contract
+links it: it backs the ed25519 and WebAuthn verifiers, the legacy
+interpreter and spending-limit policies, and test and tooling oracles.
+Cargo builds the pinned commit (`Cargo.lock` records it), so the audited
+code is that rev.
 
-**Why it is safe to defer:** the state of a pull request does not change the
-pinned bytes. The residual risk is that the code that eventually merges
-differs from the pinned rev, through review changes or a rebase onto newer
-upstream code.
+**Why it is safe to defer:** a tag does not change the pinned bytes. The
+residual risk is that the tagged release differs from the pinned commit.
 
-**Exit criterion and follow-up review:** the pull requests merge, into the
-fork or upstream into OpenZeppelin/stellar-contracts (the CAP-0071 change
-re-based onto upstream), and Perch re-pins.
-Review the diff from `33726766` to the new pin. If the source differs, every
-contract that links `stellar-accounts` gets a new Wasm: new builds, a new
-deployment and manifest, and an account upgrade for deployed accounts.
+**Exit criterion and follow-up review:** v0.9.0 is tagged and Perch
+re-pins to it. Review the diff from `bb10b0a` to the tag. If the source of
+a module Perch links differs, every contract that links it gets a new Wasm:
+new builds, a new deployment and manifest.
 
 **Owner:** Perch.
 
-**Tracking:** [theahaco/stellar-contracts-OZ#4](https://github.com/theahaco/stellar-contracts-OZ/pull/4)
-and [#5](https://github.com/theahaco/stellar-contracts-OZ/pull/5), stacked
-on [#3](https://github.com/theahaco/stellar-contracts-OZ/pull/3).
+**Tracking:** OpenZeppelin/stellar-contracts's "Release v0.9.0" milestone.
 
 ## Completion input-byte binding
 

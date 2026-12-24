@@ -1,7 +1,9 @@
-//! OZ smart-account auth-entry signing: the rule-id-bound digest and the
-//! `AuthPayload` ScVal that becomes `credentials.address.signature`. The wire
-//! shapes are pinned byte-for-byte against `stellar_accounts` in the tests
-//! below — a `#[contracttype]` derive change upstream fails here, not on chain.
+//! Perch account auth-entry signing: the address- and rule-id-bound digest
+//! and the `AuthPayload` ScVal that becomes `credentials.address.signature`.
+//! The tests below pin the digest against the account's own `check_auth`, and
+//! the wire shapes byte-for-byte against `stellar_accounts`, whose types the
+//! account's match — a `#[contracttype]` derive change fails here, not on
+//! chain.
 
 use anyhow::{bail, Result};
 use ed25519_dalek::Signer as _;
@@ -22,7 +24,8 @@ pub fn network_id(passphrase: &str) -> [u8; 32] {
 
 /// `sha256(signature_payload || ScVec[ScU32(id), …] XDR)`. Rule selection is
 /// bound into the signed digest so a relayer cannot downgrade the auth to a
-/// weaker rule (OZ storage.rs `do_check_auth`).
+/// weaker rule. OZ's `do_check_auth` introduced the binding; the Perch account
+/// keeps it (`perch-smart-account` `gate.rs`).
 pub fn oz_auth_digest(signature_payload: &[u8; 32], rule_ids: &[u32]) -> Result<[u8; 32]> {
     let ids: Vec<ScVal> = rule_ids.iter().map(|id| ScVal::U32(*id)).collect();
     let ids_xdr = scv::vec(ids)?.to_xdr(Limits::none())?;
@@ -250,44 +253,32 @@ pub fn sign_auth_entry(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use perch_account::PerchAccount;
     use soroban_sdk::auth::{Context, ContractContext};
-    use soroban_sdk::testutils::Address as _;
     use soroban_sdk::xdr::ToXdr;
-    use soroban_sdk::{contract, map, vec as svec, Address, Bytes, Env, Map, Symbol};
-    use stellar_accounts::smart_account::{
-        add_context_rule, do_check_auth, AuthPayload, ContextRuleType, Signer,
-    };
+    use soroban_sdk::{map, vec as svec, Address, Bytes, Env, IntoVal, Map, Symbol};
+    use stellar_accounts::smart_account::{AuthPayload, Signer};
+    use stellar_strkey::Contract;
 
     const VERIFIER: &str = "CD4IF75DNQJKCT35PAJAQDPW3K337EK6SJZDMQEVLXAH65K7ZVZMLXYN";
 
-    #[contract]
-    struct Account;
-
     /// The real pin: a signature produced by THIS crate's pure-Rust path
-    /// (signature payload → `oz_auth_digest` → ed25519) must be accepted by
-    /// `stellar_accounts::do_check_auth` running against the real deployable
+    /// (signature payload → `perch_auth_digest` → ed25519) must be accepted by
+    /// the Perch account's own `check_auth` running against the real deployable
     /// verifier — not by a local re-statement of the digest formula.
     #[test]
-    fn signature_accepted_by_oz_do_check_auth() {
+    fn signature_accepted_by_the_accounts_check_auth() {
         let env = Env::default();
-        env.mock_all_auths();
-        let account = env.register(Account, ());
-        let verifier = env.register(perch_ed25519_verifier::PerchEd25519Verifier, ());
-        let target = Address::generate(&env);
-
+        let verifier =
+            perch_testkit::verifiers::deploy(&env, perch_ed25519_verifier::PerchEd25519Verifier);
         let sk = ed25519_dalek::SigningKey::from_bytes(&[3u8; 32]);
         let pk = sk.verifying_key().to_bytes();
-        let signer = Signer::External(verifier.clone(), Bytes::from_array(&env, &pk));
-        let rule = env.as_contract(&account, || {
-            add_context_rule(
-                &env,
-                &ContextRuleType::CallContract(target.clone()),
-                &soroban_sdk::String::from_str(&env, "e2e"),
-                None,
-                &svec![&env, signer.clone()],
-                &Map::new(&env),
-            )
-        });
+        let signer = perch_account_types::Signer::External(verifier, Bytes::from_array(&env, &pk));
+        // The constructor's admin rule is rule 0.
+        let account = env.register(PerchAccount, (svec![&env, signer.clone()],));
+        let account_id = Contract::from_string(&perch_testkit::delta::strkey(&account))
+            .unwrap()
+            .0;
 
         // The host-supplied signature payload; compute its raw bytes with sha2
         // so the signing side never touches soroban.
@@ -297,41 +288,44 @@ mod tests {
             .sha256(&Bytes::from_array(&env, b"perch e2e digest pin"));
         assert_eq!(payload_hash.to_bytes().to_array(), payload_bytes);
 
-        let digest = oz_auth_digest(&payload_bytes, &[rule.id]).unwrap();
-        let sig = sk.sign(&digest).to_bytes();
-        let payload = AuthPayload {
-            signers: map![&env, (signer, Bytes::from_array(&env, &sig))],
-            context_rule_ids: svec![&env, rule.id],
-        };
         let ctx = Context::Contract(ContractContext {
-            contract: target.clone(),
-            fn_name: Symbol::new(&env, "any_fn"),
-            args: svec![&env],
-        });
-        env.as_contract(&account, || {
-            do_check_auth(&env, &payload_hash, &payload, &svec![&env, ctx.clone()]).unwrap();
-        });
-
-        // Negative control: a digest bound to the wrong rule id must be
-        // rejected — proves the rule-id binding is live, not vacuous.
-        let bad_digest = oz_auth_digest(&payload_bytes, &[rule.id + 1]).unwrap();
-        let bad_sig = sk.sign(&bad_digest).to_bytes();
-        let bad_payload = AuthPayload {
-            signers: map![
+            contract: account.clone(),
+            fn_name: Symbol::new(&env, "apply_doc"),
+            args: svec![
                 &env,
-                (
-                    Signer::External(verifier.clone(), Bytes::from_array(&env, &pk)),
-                    Bytes::from_array(&env, &bad_sig)
-                )
+                soroban_sdk::String::from_str(&env, "x").into_val(&env)
             ],
-            context_rule_ids: svec![&env, rule.id],
+        });
+        let check = |digest: [u8; 32]| {
+            let auth = perch_account_types::AuthPayload {
+                signers: map![
+                    &env,
+                    (
+                        signer.clone(),
+                        Bytes::from_array(&env, &sk.sign(&digest).to_bytes())
+                    )
+                ],
+                context_rule_ids: svec![&env, 0u32],
+            };
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                env.as_contract(&account, || {
+                    perch_smart_account::check_auth(
+                        &env,
+                        &payload_hash,
+                        &auth,
+                        &svec![&env, ctx.clone()],
+                    )
+                })
+            }))
         };
-        let denied = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            env.as_contract(&account, || {
-                do_check_auth(&env, &payload_hash, &bad_payload, &svec![&env, ctx]).unwrap();
-            });
-        }));
-        assert!(denied.is_err());
+
+        let digest = perch_auth_digest(&account_id, &payload_bytes, &[0]).unwrap();
+        assert!(matches!(check(digest), Ok(Ok(()))));
+
+        // Negative control: a digest bound to another rule id must be
+        // rejected — proves the rule-id binding is live, not vacuous.
+        let bad_digest = perch_auth_digest(&account_id, &payload_bytes, &[1]).unwrap();
+        assert!(!matches!(check(bad_digest), Ok(Ok(()))));
     }
 
     /// The delegated AuthPayload (empty sig bytes, Signer::Delegated) must

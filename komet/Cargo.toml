@@ -14,8 +14,8 @@
 members = ["."]
 
 [workspace.dependencies]
-soroban-sdk = "29.0.1"
-soroban-flux = { version = "0.1.0", git = "https://github.com/nidohq/soroban-flux", rev = "c486b6c1a3dc66e07d08be1a71e30ec002cb04ba" }
+soroban-sdk = "30.1.0"
+soroban-flux = { version = "0.1.0", git = "https://github.com/nidohq/soroban-flux", rev = "55753a6d0d3a886bbf894f021b04e9457267c2e6" }
 
 [package]
 name = "perch-komet-tests"

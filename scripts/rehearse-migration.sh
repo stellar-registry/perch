@@ -40,7 +40,7 @@
 #                 contract's paths_for() scope, against
 #                 stellar-registry/perch's release tags), with its pin and
 #                 lockfile sync. Each released ALLOW-listed tier-0 is built
-#                 (stellar scaffold build) and published, SA-authored, into
+#                 (stellar contract build) and published, SA-authored, into
 #                 the registry scripts/registry-target.sh names
 #                 (constructorless-publish). The stack is built reusing them
 #                 (build-stack.sh --reuse, and --released for the ones only
@@ -99,9 +99,11 @@
 #      otherwise the script installs SOROBAN_SIM_REV below under
 #      target/soroban-sim/. The release (step 3)
 #      needs the theahaco/stellar-cli fork as `stellar`
-#      (.github/actions/setup-stellar-fork) with its scaffold plugin,
-#      git-cliff, and this checkout's whole history. CARGO_TARGET_DIR
-#      (default target/) is where the scratch clone builds.
+#      (.github/actions/setup-stellar-fork), which signs; STELLAR_BUILD, a
+#      stock stellar-cli 30 or later, which builds every contract, as
+#      release.yml does (soroban-sdk 30 refuses an older one, and the fork
+#      is older); git-cliff; and this checkout's whole history.
+#      CARGO_TARGET_DIR (default target/) is where the scratch clone builds.
 #
 # It reads the live networks (each fork's base, public release assets, and
 # stellar-registry/perch's release tags), so a run reflects them as they are
@@ -161,7 +163,14 @@ if ! $bootstrap_only; then
     command -v git-cliff >/dev/null || die "git-cliff not found on PATH: the release's versions are release-pr's (release.yml)"
     stellar --version 2>/dev/null | grep -q 'aha' \
         || die "the release publishes as the perch author, which only the theahaco/stellar-cli fork signs for (.github/actions/setup-stellar-fork)"
-    stellar scaffold --help >/dev/null 2>&1 || die "the 'stellar scaffold' plugin is required: the release builds with stellar scaffold build"
+    STELLAR_BUILD="$(command -v "${STELLAR_BUILD:-}" || true)"
+    [ -n "$STELLAR_BUILD" ] \
+        || die "set STELLAR_BUILD to a stock stellar-cli 30 or later: the release builds every contract with stellar contract build (.github/actions/setup-stellar)"
+    [ "$("$STELLAR_BUILD" --version 2>/dev/null | sed -n '1s/^stellar \([0-9]*\)\..*/\1/p')" -ge 30 ] 2>/dev/null \
+        || die "STELLAR_BUILD ($STELLAR_BUILD) is not stellar-cli 30 or later: soroban-sdk 30 refuses an older build system"
+    # build-stack.sh runs `stellar`: this directory puts STELLAR_BUILD first.
+    build_bin="$REPO/target/rehearse-build-bin"
+    mkdir -p "$build_bin" && ln -sf "$STELLAR_BUILD" "$build_bin/stellar"
     [ "$(git -C "$REPO" rev-parse --is-shallow-repository)" = false ] || die "this checkout is shallow: git-cliff needs its whole history"
 fi
 mkdir -p "$out_base"
@@ -311,7 +320,10 @@ prepare_release() {
         next="$(released "$c")"
         [ -n "$next" ] || continue
         log "release: building $c $next"
-        (cd "$src" && stellar scaffold build --package "$c" --out-dir "$rel/build" >&2)
+        # contract-release (builder: stellar) adds the binver and name meta
+        # scaffold added; the mainnet leg checks binver, as release-mainnet.yml does.
+        (cd "$src" && "$STELLAR_BUILD" contract build --package "$c" --out-dir "$rel/build" \
+            --meta "binver=$next" --meta "name=$c" >&2)
         cp "$rel/build/${c//-/_}.wasm" "$(asset_of "$c")"
     done
 }
@@ -741,8 +753,9 @@ release_testnet() {
     [ "$(sed -n 's/^stack=//p' <<<"$target")" = true ] \
         || die "testnet: deployments/pending-registry.json declares a pending migration: deploy-plan would skip the stack"
 
-    log "testnet: deploy-stack-build (build-stack.sh --reuse --released)"
-    (cd "$src" && as_ci scripts/build-stack.sh --reuse "$REUSE" --released "$RELEASED" --out "$rel/stack") >>"$out/release.log" 2>&1 \
+    log "testnet: deploy-stack-build (build-stack.sh --builder contract --reuse --released)"
+    (cd "$src" && PATH="$build_bin:$PATH" as_ci scripts/build-stack.sh --builder contract --reuse "$REUSE" --released "$RELEASED" \
+        --out "$rel/stack") >>"$out/release.log" 2>&1 \
         || { tail -n 30 "$out/release.log" >&2; die "testnet: build-stack.sh failed"; }
     deploy_stack "$author" "$rel/stack"
 }

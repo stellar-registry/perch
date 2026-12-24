@@ -39,13 +39,13 @@
 //! [`registry-traits`](https://github.com/stellar-registry/contracts) (PR #33):
 //! [`Publishable`], [`Manageable`], and the content-addressed
 //! [`StatelessDeployable`]; plus [`Administratable`] and [`Upgradable`] from
-//! [`admin-sep`](https://github.com/theahaco/admin-sep) (`v0.28.1`, on soroban-sdk 29).
+//! [`admin-sep`](https://github.com/theahaco/admin-sep) (`v0.28.3`, on soroban-sdk 30).
 //!
 //! ## Admin: a single `ADMIN` key shared with registry-traits
 //!
 //! The canonical `registry` contract composes `Administratable` and
-//! `Upgradable` from **`admin-sep`**. This workspace builds it at a pinned commit
-//! moved to soroban-sdk 29, so it composes the same real
+//! `Upgradable` from **`admin-sep`**. This workspace builds its soroban-sdk 30
+//! release, so it composes the same real
 //! `#[contracttrait]`s for its public `admin` / `set_admin` / `upgrade` entry
 //! points — no local glue.
 //!

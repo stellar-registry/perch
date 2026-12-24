@@ -14,7 +14,7 @@ A contract's wasm is its workspace crates (the `paths_for()` scope in
   - the root [profile.release] and [patch] tables;
   - rust-toolchain.toml and .cargo/config(.toml).
 
-A re-pin of the OZ fork, soroban-sdk, or any other dependency changes every
+A re-pin of stellar-accounts, soroban-sdk, or any other dependency changes every
 contract that links it without touching a crate tree, and often in a
 `chore(deps)` commit git-cliff skips. release.yml feeds each change this
 prints to git-cliff as a `fix(deps)` commit, so the contract gets at least a

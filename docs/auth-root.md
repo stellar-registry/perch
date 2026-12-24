@@ -13,7 +13,7 @@ The root condition travels with the transfer rule; removing or renaming a
 companion game rule cannot erase it.
 
 The account derives the root from `contexts[0]` in this account's current
-host-authenticated authorization entry. Soroban's pinned 29.0.1 host supplies
+host-authenticated authorization entry. Soroban's pinned 30.0.1 host supplies
 that entry in preorder. A losing game call uses `[game.guess, token.transfer]`
 and selects one rule id per context. Its transfer consumes the cap. A winning
 game call still authenticates the guesser, but the game pays by invoker

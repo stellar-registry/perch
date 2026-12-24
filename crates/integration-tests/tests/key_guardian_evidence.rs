@@ -3,12 +3,10 @@
 //! signature, and it counts toward the same quorum as address guardians once
 //! the key guardian's verifier accepts it.
 //!
-//! The verifier is perch-mldsa-verifier 0.1.1 as released, which verifies in
-//! guest wasm; the crate's own source verifies with the protocol-30 host
-//! function, which this workspace's protocol-29 test host cannot run (see
-//! `mldsa_signer.rs`). Its key commitment, signature encoding and context are
-//! the same. The account, compiler and controller are the real contracts, and
-//! address guardians authorize through enforcing auth (`support/mod.rs`).
+//! The verifier is perch-mldsa-verifier, which verifies with the protocol-30
+//! host function (`support/mldsa.rs`). The account, compiler and controller
+//! are the real contracts, and address guardians authorize through enforcing
+//! auth (`support/mod.rs`).
 
 mod support;
 
@@ -24,7 +22,9 @@ use perch_recovery_interface::config::{
 use perch_recovery_interface::{ConfigChange, RecoveryAction, StatementSubject};
 use soroban_sdk::testutils::Address as _;
 use soroban_sdk::{vec, Address, Bytes, BytesN, Env, String};
-use support::mldsa::{deploy_verifier, guardians, sig_data, MlDsaGuardian as Guardian, Refusal};
+use support::mldsa::{
+    deploy_verifier, guardians, sig_data, verifier_name, MlDsaGuardian as Guardian, Refusal,
+};
 use support::*;
 
 use EvidenceDomain::{Cancel, Initiate};
@@ -45,7 +45,10 @@ fn setup(profile: &'static str, address_guardians: bool, quorum: u32) -> Setup {
     if !address_guardians {
         r.guardians = Some(std::vec![]);
     }
-    r.key_guardians = keys.iter().map(|k| k.decl(&w.env, &verifier)).collect();
+    r.key_guardians = keys
+        .iter()
+        .map(|k| k.decl(&w.env, &verifier_name(), &verifier))
+        .collect();
     r.quorum = quorum;
     w.enroll(&w.doc(Some(r)));
     Setup { w, keys }

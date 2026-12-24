@@ -17,11 +17,9 @@ use soroban_sdk::{
     Symbol, Val,
 };
 use stellar_accounts::smart_account::{
-    add_context_rule, remove_context_rule, AuthPayload, ContextRuleType, Signer,
+    add_context_rule, do_check_auth, remove_context_rule, AuthDigestPreimage, AuthPayload,
+    ContextRuleType, Signer,
 };
-
-use soroban_sdk::xdr::ToXdr;
-use stellar_accounts::smart_account::do_check_auth;
 
 use perch_testkit::{fixture, FIXTURE_REGISTRY as REGISTRY};
 
@@ -92,13 +90,17 @@ fn setup(valid_until: Option<u32>) -> World {
     }
 }
 
-/// A signed auth payload from the ci key for `rule_id`, over OZ's digest
-/// `sha256(payload || rule_ids)`.
+/// A signed auth payload from the ci key for `rule_id`, over OZ's digest of
+/// the account, the payload and the rule ids (`AuthDigestPreimage`).
 fn signed_payload(w: &World, payload: &Hash<32>) -> AuthPayload {
     let ids = vec![&w.env, w.rule_id];
-    let mut preimage = payload.to_bytes().to_bytes();
-    preimage.append(&ids.clone().to_xdr(&w.env));
-    let digest = w.env.crypto().sha256(&preimage).to_array();
+    let digest = AuthDigestPreimage {
+        account: w.account.clone(),
+        signature_payload: payload.to_bytes(),
+        context_rule_ids: ids.clone(),
+    }
+    .digest(&w.env)
+    .to_array();
     let sig = w.signing_key.sign(&digest).to_bytes();
     let sig_bytes = Bytes::from_array(&w.env, &sig);
     let signer = Signer::External(w.verifier.clone(), w.pubkey.clone().into());

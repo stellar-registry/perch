@@ -13,8 +13,8 @@ the budgets from it instead of re-deriving them in JavaScript.
 For the ledger entries given and the ledger sequence given, assuming every
 payload signer that the request does not mark unverified authenticates, the
 verdict equals the account's `__check_auth` result on that state at that
-ledger. The account here is `perch_smart_account::check_auth` on the fork's
-`dev` branch, which `perch-account` deploys.
+ledger. The account here is `perch_smart_account::check_auth`, which
+`perch-account` deploys.
 
 The verdict depends on five assumptions:
 
